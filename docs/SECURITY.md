@@ -1,7 +1,7 @@
 # IntentFlow — Security Architecture & Threat Model (`SECURITY.md`)
 
 **Owner**: RBAC Permission Matrix, Trust Boundaries, Threat Mitigations, and Known Security Limitations  
-**Status**: Planned (Phase 00)
+**Status**: Auth, PostgreSQL `AuthSession` Revocation, Signed Double-Submit CSRF, and RBAC `PermissionEngine` / Middleware Implemented & Verified (`Phase 03`); Business APIs, Approval Engine, Action Registry, and Workflow Audit Persistence Remain `PLANNED` (`Phases 04–12`)
 
 ---
 
@@ -106,7 +106,7 @@ flowchart TD
 | **Unauthorized Action Execution / Privilege Escalation** | Planner rejects any path containing an action whose `requiredPermissions` the authenticated user lacks; Execution Engine re-validates permissions immediately before every step. |
 | **SQL Injection** | 100% parameterized Prisma ORM queries; zero raw SQL string concatenation; no AI-generated SQL. |
 | **Cross-Site Scripting (XSS)** | React default escaping; result rendering uses allowlisted typed React components—never `dangerouslySetInnerHTML` or AI-generated HTML/JS; strict Helmet CSP. |
-| **Cross-Site Request Forgery (CSRF)** | Non-HttpOnly CSRF token cookie + mandatory `X-CSRF-Token` header verification on all state-changing endpoints; `SameSite` cookie policy. |
+| **Cross-Site Request Forgery (CSRF)** | Origin/Referer/Sec-Fetch-Site validation + `HttpOnly` nonce cookie (`intentflow_csrf`) verified against HMAC-signed scope-bound `X-CSRF-Token` header (`preauth` vs `sessionId`). |
 | **Broken Access Control / IDOR** | Ownership checks (`workflow.userId === req.user.id || role === 'ADMIN'`) on `/workflows/:id`, `/events`, `/clarify`, `/approve`, `/reject`, `/cancel`, `/reports/:id/download`. |
 | **JWT Misuse & Credential Leakage** | `HttpOnly` cookies (never `localStorage`), short expiration, `bcrypt` (`>= 10` rounds), no secrets in `VITE_*`, no `.env` committed. |
 | **Mass Assignment** | Strict Zod schemas (`.strict()` / explicit field pickers) on all DTOs and Prisma writes. |

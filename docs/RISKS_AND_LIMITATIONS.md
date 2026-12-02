@@ -14,7 +14,7 @@
 | `RSK-03` | **Cross-origin cookie blocking (`Vercel` → backend host)** in strict browsers | Medium | High | Prefer same-site Vercel `/api/*` proxy rewrite in Phase 16, or `SameSite=None; Secure` HTTPS with explicit CORS + CSRF header verification. |
 | `RSK-04` | **SSE buffering by reverse proxies** in cloud deployment | Medium | Medium | Emit `X-Accel-Buffering: no`, `Cache-Control: no-cache`, `15s` heartbeats, and initial state snapshot on connect + `Last-Event-ID` support. |
 | `RSK-05` | **Stale approvals or duplicate mutations** during demo clicks | Low | High | `Idempotency-Key` uniqueness, `snapshotHash` + `version` optimistic lock, atomic `APPROVED -> CONSUMED` transition inside `$transaction`. |
-| `RSK-06` | **Dev-CLI transitive advisory `GHSA-7589-6fvf-x4pw` (`effect <=3.22.0`)** under `@prisma/config@7.10.1` | Low (CLI only) | Low | `@prisma/config@7.10.1` exact-pins `effect@3.20.0` for `prisma.config.ts` CLI loading; never invoked in Express/React runtime. Monitor upstream Prisma 7.x patches rather than downgrading to 6.12.0 or using 8.0.0-rc. |
+| `RSK-06` | **Dev-CLI transitive advisory `GHSA-7589-6fvf-x4pw` (`effect <=3.22.0`)** under `@prisma/config@7.10.1` | **Mitigated (Closed via Override)** | Low | Remediated via scoped root `package.json` override (`"@prisma/config": { "effect": "3.22.6" }`, verified by `npm ci`, isolated Prisma 7 migration/client tests, and `0` audit vulnerabilities; see `ADR-005` and `RSK_06_REMEDIATION_REPORT.md`). Remove override once Prisma updates upstream. |
 
 ---
 

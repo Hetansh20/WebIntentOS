@@ -1,7 +1,10 @@
+import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
+import { PrismaClient } from "../generated/prisma/client.js";
 import type { AppLogger } from "../utils/logger.js";
 
 let pool: Pool | null = null;
+let prisma: PrismaClient | null = null;
 
 export function initDatabasePool(connectionString: string, logger?: AppLogger): Pool {
   if (!pool) {
@@ -14,7 +17,7 @@ export function initDatabasePool(connectionString: string, logger?: AppLogger): 
     });
 
     // Prevent unhandled 'error' events on idle clients from crashing the server
-    // when PostgreSQL restarts or closes idle connections.
+    // when PostgreSQL restarts or terminates idle connections.
     pool.on("error", (err) => {
       if (logger) {
         logger.warn(
@@ -23,6 +26,9 @@ export function initDatabasePool(connectionString: string, logger?: AppLogger): 
         );
       }
     });
+
+    const adapter = new PrismaPg(pool);
+    prisma = new PrismaClient({ adapter });
   }
   return pool;
 }
@@ -31,14 +37,21 @@ export function getDatabasePool(): Pool | null {
   return pool;
 }
 
+export function getPrismaClient(): PrismaClient {
+  if (!prisma) {
+    throw new Error("Database client has not been initialized. Call initDatabasePool first.");
+  }
+  return prisma;
+}
+
 export async function checkDatabaseReadiness(timeoutMs = 2_000): Promise<boolean> {
-  if (!pool) {
+  if (!prisma) {
     return false;
   }
 
   let timer: NodeJS.Timeout | undefined;
   try {
-    const queryPromise = pool.query("SELECT 1");
+    const queryPromise = prisma.$queryRaw`SELECT 1`;
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         reject(new Error("Database readiness check timed out"));
@@ -56,9 +69,15 @@ export async function checkDatabaseReadiness(timeoutMs = 2_000): Promise<boolean
 }
 
 export async function closeDatabase(): Promise<void> {
-  if (pool) {
-    const current = pool;
-    pool = null;
-    await current.end();
+  const currentPrisma = prisma;
+  const currentPool = pool;
+  prisma = null;
+  pool = null;
+
+  if (currentPrisma) {
+    await currentPrisma.$disconnect();
+  }
+  if (currentPool) {
+    await currentPool.end();
   }
 }

@@ -1,7 +1,7 @@
 # IntentFlow — REST & SSE API Specification (`API_SPECIFICATION.md`)
 
 **Owner**: Versioned HTTP (`/api/v1`) and SSE Contracts, Validation, Auth/CSRF, Pagination, and Error Envelopes  
-**Status**: Planned (Phase 00)
+**Status**: System Probes (`Phase 01`) & Authentication (`Phase 03`) Implemented; Business/Intent/Workflow Endpoints `Planned` (`Phases 04–14`)
 
 ---
 
@@ -10,8 +10,8 @@
 - **Base Prefix**: `/api/v1` (except `/health` and `/ready` at root).
 - **Content-Type**: `application/json; charset=utf-8` (except CSV downloads `text/csv; charset=utf-8` and SSE `text/event-stream`).
 - **Request Correlation**: Accepts `X-Correlation-Id` or generates a UUID v4; echoed in every response header (`X-Correlation-Id`) and error body.
-- **Authentication**: `HttpOnly` cookie (`intentflow_token`) carrying signed JWT (`sub`, `role`, `iat`, `exp`).
-- **CSRF Protection**: State-changing endpoints (`POST`, `PUT`, `PATCH`, `DELETE`) require `X-CSRF-Token` matching the non-HttpOnly `intentflow_csrf` cookie issued on login / `/auth/me` (or CSRF endpoint).
+- **Authentication**: `HttpOnly`, `SameSite=Lax` cookie (`intentflow_token`) carrying `jose` `HS256` JWT (`sub`, `sid`, `jti`, `sv`, `iss`, `aud`, `iat`, `exp`) backed by PostgreSQL `AuthSession` checks.
+- **CSRF Protection**: State-changing endpoints (`POST`, `PUT`, `PATCH`, `DELETE`) verify `Origin`/`Referer` allowlist plus `X-CSRF-Token` (`v1.<nonce>.<scopeId>.<expiresAtMs>.<hmac>`) matching the `HttpOnly` `intentflow_csrf` cookie nonce and current scope (`"preauth"` or `sessionId`).
 - **Idempotency**: Mutation & intent creation endpoints support `Idempotency-Key` header (UUID/string max 128 chars).
 
 ### Standard Success Envelope
@@ -56,12 +56,13 @@
 | `GET /health` *(and `/api/v1/health`)* | Public | Liveness check (`200 OK`, returns `{ ok: true, correlationId, data: { service: "intentflow-api", status: "ok", version, timestamp } }`, independent of DB). |
 | `GET /ready` *(and `/api/v1/ready`)* | Public | Readiness check (`200 OK` with `{ ok: true, correlationId, data: { status: "ready", checks: { database: "connected" } } }` on `SELECT 1`; `503` with `{ ok: false, correlationId, data: { status: "not_ready", checks: { database: "unavailable" } }, error: { code: "DATABASE_UNAVAILABLE", message } }` if unavailable). |
 
-### 2.2 Authentication (`/api/v1/auth`)
+### 2.2 Authentication (`/api/v1/auth` — Implemented in Phase 03)
 | Method & Path | Auth | Permission | Description |
 |---|---|---|---|
-| `POST /api/v1/auth/login` | Public (Rate-limited) | — | Validates `{ email, password }`, sets `HttpOnly` JWT cookie + CSRF cookie, returns user profile & role permissions. |
-| `POST /api/v1/auth/logout` | Authenticated + CSRF | — | Clears auth cookies and logs logout audit event. |
-| `GET /api/v1/auth/me` | Authenticated | — | Returns current authenticated user, role, permissions, and refreshes CSRF token if needed. |
+| `GET /api/v1/auth/csrf` | Public / Optional Session | — | Sets `intentflow_csrf` `HttpOnly` nonce cookie and returns signed scope-bound `csrfToken` (`Cache-Control: no-store`). |
+| `POST /api/v1/auth/login` | Public (Rate-limited + CSRF) | — | Validates `{ email, password }`, creates PostgreSQL `AuthSession`, sets `intentflow_token` `HttpOnly` JWT cookie + rotated CSRF cookie, returns `{ user }`. |
+| `GET /api/v1/auth/me` | Authenticated | — | Validates JWT + unrevoked/unexpired DB `AuthSession` + active user, returns `{ user }` with DB-backed role & permissions (`Cache-Control: no-store`). |
+| `POST /api/v1/auth/logout` | Optional Session + CSRF | — | Marks `AuthSession.revokedAt` in PostgreSQL, clears `intentflow_token` & `intentflow_csrf` cookies, returns `{ loggedOut: true }`. |
 
 ### 2.3 Business Modules (`/api/v1/...`)
 All read endpoints support pagination (`page`, `pageSize` max `100`), sorting (`sortBy`, `sortOrder`), and typed query filters validated via Zod.

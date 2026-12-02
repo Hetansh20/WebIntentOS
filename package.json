@@ -13,6 +13,11 @@
     "backend",
     "frontend"
   ],
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
+  },
   "scripts": {
     "build:shared": "npm run build --workspace=@intentflow/shared",
     "dev:shared": "npm run dev --workspace=@intentflow/shared",
@@ -28,7 +33,15 @@
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "db:logs": "docker compose logs --tail=100 postgres",
-    "db:status": "docker compose ps"
+    "db:status": "docker compose ps",
+    "db:generate": "npm run db:generate --workspace=@intentflow/backend",
+    "db:migrate": "npm run db:migrate --workspace=@intentflow/backend",
+    "db:migrate:status": "npm run db:migrate:status --workspace=@intentflow/backend",
+    "db:seed": "npm run db:seed --workspace=@intentflow/backend",
+    "db:verify": "npm run db:verify --workspace=@intentflow/backend",
+    "auth:provision-demo": "npm run auth:provision-demo --workspace=@intentflow/backend",
+    "db:studio": "npm run db:studio --workspace=@intentflow/backend",
+    "test:db": "npm run build:shared && npm run test:db --workspace=@intentflow/backend"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

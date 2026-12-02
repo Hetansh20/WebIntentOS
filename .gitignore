@@ -8,6 +8,8 @@ dist/
 build/
 out/
 *.tsbuildinfo
+backend/prisma/generated/
+backend/src/generated/
 
 # Test & coverage artifacts
 coverage/
@@ -15,7 +17,7 @@ playwright-report/
 test-results/
 blob-report/
 
-# Local environment files (never commit real secrets)
+# Local environment & demo credentials files (never commit real secrets)
 .env
 .env.local
 .env.development.local
@@ -24,6 +26,8 @@ blob-report/
 backend/.env
 frontend/.env
 packages/*/.env
+.demo-credentials*
+backend/.demo-credentials*
 
 # Allow template environment files
 !.env.example

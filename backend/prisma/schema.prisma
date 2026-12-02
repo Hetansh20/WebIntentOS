@@ -1,11 +1,554 @@
-// Phase 01 Prisma Schema Foundation
-// Business, authentication, and workflow models will be added in Phase 02.
+// IntentFlow — Phase 02 Core Relational Schema (PostgreSQL 16 + Prisma 7)
 
 generator client {
   provider = "prisma-client"
-  output   = "./generated"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum RoleName {
+  ADMIN
+  MANAGER
+  VIEWER
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  FULFILLED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  UPI
+  CARD
+  NETBANKING
+  WALLET
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  APPROVED_LOCAL
+  CANCELLED
+}
+
+enum ReportType {
+  FAILED_PAYMENTS
+  INVENTORY_REPLENISHMENT
+  SALES_SUMMARY
+  CUSTOM_QUERY
+}
+
+enum ReportFormat {
+  CSV
+  JSON
+}
+
+enum ReportStatus {
+  PENDING
+  GENERATED
+  FAILED
+}
+
+enum WorkflowStatus {
+  CREATED
+  INTERPRETING
+  AWAITING_CLARIFICATION
+  PLANNING
+  VALIDATING
+  AWAITING_APPROVAL
+  EXECUTING
+  VERIFYING
+  RECOVERING
+  COMPLETED
+  FAILED
+  BLOCKED
+  CANCELLED
+}
+
+enum VerificationStatus {
+  PENDING
+  PASSED
+  MISMATCH
+  NOT_REQUIRED
+}
+
+enum StepStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  RETRYING
+  SKIPPED
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CONSUMED
+}
+
+enum AuditOutcome {
+  INFO
+  ALLOWED
+  DENIED
+  SUCCEEDED
+  FAILED
+  VERIFIED
+}
+
+// ============================================================================
+// 1–4. AUTHENTICATION & ACCESS CONTROL MODELS
+// ============================================================================
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        RoleName @unique
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  users           User[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  description String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String?  @map("password_hash")
+  roleId       String   @map("role_id") @db.Uuid
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  role               Role               @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  workflows          Workflow[]
+  purchaseOrders     PurchaseOrder[]
+  reports            Report[]
+  requestedApprovals WorkflowApproval[] @relation("ApprovalRequestedBy")
+  decidedApprovals   WorkflowApproval[] @relation("ApprovalDecidedBy")
+  auditLogs          AuditLog[]
+  authSessions       AuthSession[]
+
+  @@index([roleId])
+  @@map("users")
+}
+
+model AuthSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  sessionVersion Int       @default(1) @map("session_version")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+// ============================================================================
+// 5–15. BUSINESS ADMINISTRATION MODELS
+// ============================================================================
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique
+  name        String
+  description String
+  isPremium   Boolean  @default(false) @map("is_premium")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Supplier {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique
+  name         String
+  contactName  String   @map("contact_name")
+  contactEmail String   @map("contact_email")
+  contactPhone String   @map("contact_phone")
+  leadTimeDays Int      @map("lead_time_days")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  products       Product[]
+  purchaseOrders PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+model Product {
+  id                String   @id @default(uuid()) @db.Uuid
+  sku               String   @unique
+  name              String
+  description       String
+  categoryId        String   @map("category_id") @db.Uuid
+  defaultSupplierId String   @map("default_supplier_id") @db.Uuid
+  priceInr          Decimal  @map("price_inr") @db.Decimal(12, 2)
+  isPremium         Boolean  @default(false) @map("is_premium")
+  isActive          Boolean  @default(true) @map("is_active")
+  version           Int      @default(1)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  defaultSupplier    Supplier            @relation(fields: [defaultSupplierId], references: [id], onDelete: Restrict)
+  inventory          Inventory?
+  orderItems         OrderItem[]
+  purchaseOrderItems PurchaseOrderItem[]
+
+  @@index([categoryId, isActive])
+  @@index([isPremium])
+  @@index([defaultSupplierId])
+  @@index([name])
+  @@map("products")
+}
+
+model Inventory {
+  id               String   @id @default(uuid()) @db.Uuid
+  productId        String   @unique @map("product_id") @db.Uuid
+  quantityOnHand   Int      @map("quantity_on_hand")
+  reservedQuantity Int      @default(0) @map("reserved_quantity")
+  reorderThreshold Int      @default(10) @map("reorder_threshold")
+  targetStockLevel Int      @default(50) @map("target_stock_level")
+  version          Int      @default(1)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([quantityOnHand])
+  @@map("inventory")
+}
+
+model Customer {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  fullName  String   @map("full_name")
+  email     String   @unique
+  city      String
+  segment   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  orders Order[]
+
+  @@map("customers")
+}
+
+model Order {
+  id          String      @id @default(uuid()) @db.Uuid
+  orderNumber String      @unique @map("order_number")
+  customerId  String      @map("customer_id") @db.Uuid
+  status      OrderStatus
+  subtotalInr Decimal     @map("subtotal_inr") @db.Decimal(12, 2)
+  discountInr Decimal     @default(0) @map("discount_inr") @db.Decimal(12, 2)
+  taxInr      Decimal     @default(0) @map("tax_inr") @db.Decimal(12, 2)
+  totalInr    Decimal     @map("total_inr") @db.Decimal(12, 2)
+  currency    String      @default("INR") @db.VarChar(3)
+  placedAt    DateTime    @map("placed_at") @db.Timestamptz(6)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer Customer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items    OrderItem[]
+  payments Payment[]
+
+  @@index([status, placedAt])
+  @@index([customerId, placedAt])
+  @@index([placedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  orderId      String  @map("order_id") @db.Uuid
+  productId    String  @map("product_id") @db.Uuid
+  quantity     Int
+  unitPriceInr Decimal @map("unit_price_inr") @db.Decimal(12, 2)
+  discountInr  Decimal @default(0) @map("discount_inr") @db.Decimal(12, 2)
+  lineTotalInr Decimal @map("line_total_inr") @db.Decimal(12, 2)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  paymentRef    String        @unique @map("payment_ref")
+  orderId       String        @map("order_id") @db.Uuid
+  amountInr     Decimal       @map("amount_inr") @db.Decimal(12, 2)
+  currency      String        @default("INR") @db.VarChar(3)
+  method        PaymentMethod
+  status        PaymentStatus
+  failureCode   String?       @map("failure_code")
+  failureReason String?       @map("failure_reason")
+  transactedAt  DateTime      @map("transacted_at") @db.Timestamptz(6)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([status, transactedAt])
+  @@index([amountInr])
+  @@index([transactedAt])
+  @@index([orderId])
+  @@map("payments")
+}
+
+model PurchaseOrder {
+  id                String              @id @default(uuid()) @db.Uuid
+  poNumber          String              @unique @map("po_number")
+  supplierId        String              @map("supplier_id") @db.Uuid
+  createdByUserId   String              @map("created_by_user_id") @db.Uuid
+  workflowId        String?             @map("workflow_id") @db.Uuid
+  status            PurchaseOrderStatus @default(DRAFT)
+  totalEstimatedInr Decimal             @map("total_estimated_inr") @db.Decimal(12, 2)
+  idempotencyKey    String?             @map("idempotency_key")
+  notes             String?
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplier      Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdByUser User                @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  workflow      Workflow?           @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  items         PurchaseOrderItem[]
+
+  @@unique([createdByUserId, idempotencyKey])
+  @@index([supplierId])
+  @@index([status])
+  @@index([createdByUserId])
+  @@index([workflowId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id                   String  @id @default(uuid()) @db.Uuid
+  purchaseOrderId      String  @map("purchase_order_id") @db.Uuid
+  productId            String  @map("product_id") @db.Uuid
+  currentStockSnapshot Int     @map("current_stock_snapshot")
+  targetStockSnapshot  Int     @map("target_stock_snapshot")
+  orderQuantity        Int     @map("order_quantity")
+  unitCostInr          Decimal @map("unit_cost_inr") @db.Decimal(12, 2)
+  lineTotalInr         Decimal @map("line_total_inr") @db.Decimal(12, 2)
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([purchaseOrderId, productId])
+  @@index([productId])
+  @@map("purchase_order_items")
+}
+
+model Report {
+  id             String       @id @default(uuid()) @db.Uuid
+  ownerUserId    String       @map("owner_user_id") @db.Uuid
+  workflowId     String?      @map("workflow_id") @db.Uuid
+  title          String
+  reportType     ReportType   @map("report_type")
+  format         ReportFormat
+  status         ReportStatus @default(GENERATED)
+  fileName       String       @map("file_name")
+  mimeType       String       @map("mime_type")
+  contentBytes   String?      @map("content_bytes") @db.Text
+  rowCount       Int          @map("row_count")
+  checksumSha256 String?      @map("checksum_sha256")
+  filtersJson    Json         @map("filters_json")
+  expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  ownerUser User      @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  workflow  Workflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+
+  @@index([ownerUserId, createdAt(sort: Desc)])
+  @@index([workflowId])
+  @@map("reports")
+}
+
+// ============================================================================
+// 16–19. WORKFLOW ORCHESTRATION, APPROVAL & AUDIT MODELS
+// ============================================================================
+
+model Workflow {
+  id                       String             @id @default(uuid()) @db.Uuid
+  ownerUserId              String             @map("owner_user_id") @db.Uuid
+  rawObjective             String             @map("raw_objective") @db.Text
+  interpretedGoalJson      Json?              @map("interpreted_goal_json")
+  intentType               String?            @map("intent_type")
+  status                   WorkflowStatus     @default(CREATED)
+  clarificationPrompt      String?            @map("clarification_prompt") @db.Text
+  clarificationMetaJson    Json?              @map("clarification_meta_json")
+  planJson                 Json?              @map("plan_json")
+  totalPlannedCost         Int?               @map("total_planned_cost")
+  resultDescriptorsJson    Json?              @map("result_descriptors_json")
+  verificationStatus       VerificationStatus @default(PENDING) @map("verification_status")
+  verificationEvidenceJson Json?              @map("verification_evidence_json")
+  failureCategory          String?            @map("failure_category")
+  failureCode              String?            @map("failure_code")
+  failureMessage           String?            @map("failure_message") @db.Text
+  idempotencyKey           String?            @map("idempotency_key")
+  version                  Int                @default(1)
+  startedAt                DateTime?          @map("started_at") @db.Timestamptz(6)
+  completedAt              DateTime?          @map("completed_at") @db.Timestamptz(6)
+  createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  ownerUser      User               @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  steps          WorkflowStep[]
+  approvals      WorkflowApproval[]
+  auditLogs      AuditLog[]
+  purchaseOrders PurchaseOrder[]
+  reports        Report[]
+
+  @@unique([ownerUserId, idempotencyKey])
+  @@index([ownerUserId, status, createdAt(sort: Desc)])
+  @@index([status])
+  @@index([updatedAt])
+  @@map("workflows")
+}
+
+model WorkflowStep {
+  id                   String     @id @default(uuid()) @db.Uuid
+  workflowId           String     @map("workflow_id") @db.Uuid
+  stepIndex            Int        @map("step_index")
+  logicalStepId        String     @map("logical_step_id")
+  actionId             String     @map("action_id")
+  dependsOnStepIndices Int[]      @map("depends_on_step_indices")
+  status               StepStatus @default(PENDING)
+  inputJson            Json       @map("input_json")
+  outputJson           Json?      @map("output_json")
+  checkpointJson       Json?      @map("checkpoint_json")
+  verificationMetaJson Json?      @map("verification_meta_json")
+  attemptCount         Int        @default(0) @map("attempt_count")
+  maxRetries           Int        @default(2) @map("max_retries")
+  cost                 Int
+  idempotencyKey       String?    @map("idempotency_key")
+  errorCategory        String?    @map("error_category")
+  errorCode            String?    @map("error_code")
+  errorMessage         String?    @map("error_message") @db.Text
+  durationMs           Int?       @map("duration_ms")
+  startedAt            DateTime?  @map("started_at") @db.Timestamptz(6)
+  completedAt          DateTime?  @map("completed_at") @db.Timestamptz(6)
+  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+
+  @@unique([workflowId, stepIndex])
+  @@unique([workflowId, logicalStepId])
+  @@unique([workflowId, idempotencyKey])
+  @@index([workflowId, status])
+  @@index([status])
+  @@map("workflow_steps")
+}
+
+model WorkflowApproval {
+  id                   String         @id @default(uuid()) @db.Uuid
+  workflowId           String         @map("workflow_id") @db.Uuid
+  requestedByUserId    String         @map("requested_by_user_id") @db.Uuid
+  decidedByUserId      String?        @map("decided_by_user_id") @db.Uuid
+  status               ApprovalStatus @default(PENDING)
+  actionId             String         @map("action_id")
+  payloadJson          Json           @map("payload_json")
+  payloadHash          String         @map("payload_hash")
+  snapshotHash         String         @map("snapshot_hash")
+  expectedVersionsJson Json           @map("expected_versions_json")
+  previewJson          Json           @map("preview_json")
+  expiresAt            DateTime       @map("expires_at") @db.Timestamptz(6)
+  decidedAt            DateTime?      @map("decided_at") @db.Timestamptz(6)
+  consumedAt           DateTime?      @map("consumed_at") @db.Timestamptz(6)
+  decisionComment      String?        @map("decision_comment") @db.Text
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workflow        Workflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  requestedByUser User     @relation("ApprovalRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  decidedByUser   User?    @relation("ApprovalDecidedBy", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([workflowId, status])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("workflow_approvals")
+}
+
+model AuditLog {
+  id            String       @id @default(uuid()) @db.Uuid
+  workflowId    String?      @map("workflow_id") @db.Uuid
+  actorUserId   String?      @map("actor_user_id") @db.Uuid
+  correlationId String       @map("correlation_id")
+  eventType     String       @map("event_type")
+  actorRole     String?      @map("actor_role")
+  actionId      String?      @map("action_id")
+  targetEntity  String?      @map("target_entity")
+  targetId      String?      @map("target_id")
+  outcome       AuditOutcome
+  detailsJson   Json         @map("details_json")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workflow  Workflow? @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  actorUser User?     @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([workflowId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([eventType])
+  @@map("audit_logs")
 }

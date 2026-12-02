@@ -1,7 +1,7 @@
 # IntentFlow — Acceptance Criteria (`ACCEPTANCE_CRITERIA.md`)
 
 **Owner**: Authoritative Phase-by-Phase and Product Acceptance Gates  
-**Status**: Phase 00 Ready for Check; Phases 01–17 `NOT STARTED`
+**Status**: Phases 00–03 Verified; Phases 04–17 `NOT STARTED`
 
 ---
 
@@ -30,8 +30,8 @@
 | Phase | Mandatory Exit Gate |
 |---|---|
 | **01** | Monorepo workspaces compile (`tsc --noEmit`), Vite builds, `/health` (`200`) & `/ready` (`200` on live Docker PostgreSQL / `503` on outage), `21/21` foundation tests & headless Edge checks pass, zero `.env` or `VITE_*` secrets. *(Verified in [PHASE_00_01_VERIFICATION_REPORT.md](phases/PHASE_00_01_VERIFICATION_REPORT.md))* |
-| **02** | Prisma migrations apply cleanly on fresh DB; `seed.ts` produces deterministic counts (~100 products, 10 categories, ~200 customers, ~500 orders/payments, ~15 suppliers, 3 users/roles, 16 permissions). |
-| **03** | Login sets `HttpOnly` JWT + CSRF cookies; `ADMIN`/`MANAGER`/`VIEWER` permission checks and rate limits pass Supertest security tests. |
+| **02** | **VERIFIED**: Prisma migrations apply cleanly on fresh/test DB; `seed.ts` produces exact deterministic counts (`100` products, `10` categories, `200` customers, `500` orders/payments, `15` suppliers, `3` users/roles, `16` permissions); `db:verify` and `test:db` (`6/6` real DB suites) pass. *(See [PHASE_02_REPORT.md](phases/PHASE_02_REPORT.md) & [PHASE_02_VERIFICATION_REPORT.md](phases/PHASE_02_VERIFICATION_REPORT.md))* |
+| **03** | **VERIFIED**: Login sets `HttpOnly` JWT + CSRF cookies backed by PostgreSQL `AuthSession`; signed CSRF & Origin protection, `ADMIN`/`MANAGER`/`VIEWER` RBAC, session revocation/replay rejection, rate limiting (`429`), real DB tests (`3/3`), unit/security tests, and headless Edge verification pass. *(See [PHASE_03_REPORT.md](phases/PHASE_03_REPORT.md) & [PHASE_03_VERIFICATION_REPORT.md](phases/PHASE_03_VERIFICATION_REPORT.md))* |
 | **04** | All `/api/v1` business routes operate over PostgreSQL via Layer 7 services; `VIEWER` payment access blocked; CSV formula neutralization passes tests. |
 | **05** | Conventional 12-page React UI runs end-to-end with real API data and remains functional when AI provider is disabled. |
 | **06** | All 14 actions registered with Zod I/O, cost, permissions, and handlers; unknown action IDs rejected with `UNREGISTERED_ACTION`. |

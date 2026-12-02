@@ -13,6 +13,7 @@ export default tseslint.config(
       "**/coverage/**",
       "**/.vite/**",
       "backend/prisma/generated/**",
+      "backend/src/generated/**",
     ],
   },
   js.configs.recommended,

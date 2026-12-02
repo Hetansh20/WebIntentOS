@@ -1,18 +1,31 @@
+import cookieParser from "cookie-parser";
 import cors from "cors";
-import express, { type Express } from "express";
+import express, { type Express, type Router } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import type { ApiErrorResponse } from "@intentflow/shared";
-import { parseAllowedOrigins } from "./config/env.js";
+import { parseAllowedOrigins, type AuthEnvConfig } from "./config/env.js";
 import { checkDatabaseReadiness } from "./database/client.js";
 import { createErrorMiddleware } from "./middleware/error.middleware.js";
 import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
 import { requestIdMiddleware } from "./middleware/request-id.middleware.js";
+import {
+  buildAuthRuntime,
+  type AuthRuntimeContext,
+  type AuthStore,
+} from "./modules/auth/auth.wiring.js";
 import { SystemController } from "./modules/system/system.controller.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { SystemService, type DatabaseReadinessProbe } from "./modules/system/system.service.js";
 import { createLogger, type AppLogger } from "./utils/logger.js";
+
+export interface AuthAppOptions {
+  authConfig: AuthEnvConfig;
+  authStore: AuthStore;
+  /** Test-only hook for mounting temporary RBAC/CSRF probe routes in automated test suites. */
+  mountTestRoutes?: (app: Router, authContext: AuthRuntimeContext) => void;
+}
 
 export interface CreateAppOptions {
   nodeEnv?: "development" | "test" | "production";
@@ -20,6 +33,7 @@ export interface CreateAppOptions {
   logger?: AppLogger;
   checkDatabaseReady?: DatabaseReadinessProbe;
   rateLimitMax?: number;
+  auth?: AuthAppOptions;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -89,6 +103,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
     pinoHttp({
       logger,
       genReqId: (req) => req.correlationId,
+      redact: [
+        "req.headers.cookie",
+        "req.headers.authorization",
+        "req.headers['x-csrf-token']",
+        "res.headers['set-cookie']",
+      ],
       customLogLevel: (_req, res, err) => {
         if (err || res.statusCode >= 500) return "error";
         if (res.statusCode >= 400) return "warn";
@@ -106,6 +126,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
     }),
   );
 
+  app.use(cookieParser());
   app.use(express.json({ limit: "100kb" }));
   app.use(express.urlencoded({ extended: false, limit: "100kb" }));
 
@@ -113,9 +134,22 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const systemController = new SystemController(systemService);
   app.use(createSystemRouter(systemController));
 
-  // Versioned /api/v1 base probe placeholder (business routes added in Phase 03/04)
   app.get("/api/v1/health", systemController.getHealth);
   app.get("/api/v1/ready", systemController.getReady);
+
+  if (options.auth) {
+    const authRuntime = buildAuthRuntime({
+      authConfig: options.auth.authConfig,
+      authStore: options.auth.authStore,
+      allowedOrigins,
+      logger,
+    });
+    app.use("/api/v1/auth", authRuntime.authRouter);
+
+    if (options.auth.mountTestRoutes && nodeEnv === "test") {
+      options.auth.mountTestRoutes(app, authRuntime);
+    }
+  }
 
   app.use(notFoundMiddleware);
   app.use(createErrorMiddleware(logger, isProduction));

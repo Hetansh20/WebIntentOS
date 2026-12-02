@@ -1,19 +1,26 @@
 import type { Server } from "node:http";
 import { createApp } from "./app.js";
-import { parseEnv } from "./config/env.js";
-import { closeDatabase, initDatabasePool } from "./database/client.js";
+import { parseFullEnv } from "./config/env.js";
+import { closeDatabase, getPrismaClient, initDatabasePool } from "./database/client.js";
+import { AuthRepository } from "./modules/auth/auth.repository.js";
 import { createLogger } from "./utils/logger.js";
 
 async function startServer(): Promise<void> {
-  const env = parseEnv(process.env);
+  const env = parseFullEnv(process.env);
   const logger = createLogger(env.LOG_LEVEL);
 
   initDatabasePool(env.DATABASE_URL, logger);
+  const prisma = getPrismaClient();
+  const authStore = new AuthRepository(prisma);
 
   const app = createApp({
     nodeEnv: env.NODE_ENV,
     appOrigin: env.APP_ORIGIN,
     logger,
+    auth: {
+      authConfig: env,
+      authStore,
+    },
   });
 
   const server: Server = app.listen(env.PORT, () => {

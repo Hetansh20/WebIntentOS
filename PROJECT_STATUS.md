@@ -11,12 +11,14 @@ Last Updated: 2026-12-02
 | **Project Name** | IntentFlow (*From human intent to verified action*) |
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
 | **Submission Deadline** | 2026-12-06 |
-| **Current Phase** | `01` — Project initialization and foundation |
-| **Phase Status** | `COMPLETE` (Verified via [PHASE_00_01_VERIFICATION_REPORT.md](docs/phases/PHASE_00_01_VERIFICATION_REPORT.md)) |
-| **Application Implementation** | `PHASE 01 COMPLETE & VERIFIED (Business/Auth/AI Phases 02–17 NOT STARTED)` |
-| **Next Phase** | `02` — Database design and seed data |
+| **Current Phase** | `03` — Authentication and access control |
+| **Phase Status** | `COMPLETE` (Verified via [PHASE_03_REPORT.md](docs/phases/PHASE_03_REPORT.md) & [PHASE_03_VERIFICATION_REPORT.md](docs/phases/PHASE_03_VERIFICATION_REPORT.md)) |
+| **Application Implementation** | `PHASES 01–03 COMPLETE & VERIFIED (Business APIs/Dashboard/AI Phases 04–17 NOT STARTED)` |
+| **Next Phase** | `04` — Business backend APIs |
 | **Ready for Phase 01** | `COMPLETE` |
-| **Ready for Phase 02** | `YES` *(subject to user authorization and acknowledgment of dev-only `GHSA-7589-6fvf-x4pw` advisory)* |
+| **Ready for Phase 02** | `COMPLETE` |
+| **Ready for Phase 03** | `COMPLETE` |
+| **Ready for Phase 04** | `YES` |
 
 ---
 
@@ -26,8 +28,8 @@ Last Updated: 2026-12-02
 |---|---|---|---|---|
 | 00 | Project planning and specifications | P0 | `COMPLETE` | [PHASE_00_REPORT.md](docs/phases/PHASE_00_REPORT.md) |
 | 01 | Project initialization and foundation | P0 | `COMPLETE` | [PHASE_01_REPORT.md](docs/phases/PHASE_01_REPORT.md) / [PHASE_00_01_VERIFICATION_REPORT.md](docs/phases/PHASE_00_01_VERIFICATION_REPORT.md) |
-| 02 | Database design and seed data | P0 | `NOT STARTED` | — |
-| 03 | Authentication and access control | P0 | `NOT STARTED` | — |
+| 02 | Database design and seed data | P0 | `COMPLETE` | [PHASE_02_REPORT.md](docs/phases/PHASE_02_REPORT.md) / [PHASE_02_VERIFICATION_REPORT.md](docs/phases/PHASE_02_VERIFICATION_REPORT.md) |
+| 03 | Authentication and access control | P0 | `COMPLETE` | [PHASE_03_REPORT.md](docs/phases/PHASE_03_REPORT.md) / [PHASE_03_VERIFICATION_REPORT.md](docs/phases/PHASE_03_VERIFICATION_REPORT.md) |
 | 04 | Business backend APIs | P0 | `NOT STARTED` | — |
 | 05 | Frontend and admin dashboard | P0 | `NOT STARTED` | — |
 | 06 | Action registry engine | P0 | `NOT STARTED` | — |
@@ -65,10 +67,21 @@ Last Updated: 2026-12-02
 - `@intentflow/frontend` React 19 + Vite 8 + Tailwind CSS v4 + shadcn/ui dark theme, TanStack Query, React Router, typed `api-client.ts`, Vite dev proxy, and System Diagnostics page
 - `21/21` Vitest/Supertest/Testing Library tests, `typecheck`, `lint`, `format:check`, `prisma validate`, `docker compose config --quiet`, clean workspace builds, live Docker PostgreSQL (`127.0.0.1:5433`) `SELECT 1` + outage/recovery lifecycle, headless Edge browser verification (`1440`, `1280`, `768`, `390`), and `13/13` Mermaid SVG render validations
 
-### Pending Implementation Tasks (`Phases 02–17`)
+### Completed in Phase 02 (Verified)
+- Remediated `RSK-06` (`GHSA-7589-6fvf-x4pw`) via scoped override (`@prisma/config -> effect@3.22.6`, `ADR-005`, `0` npm audit vulnerabilities)
+- Implemented 19 core Prisma models & 13 enums (`backend/prisma/schema.prisma`), versioned migration `20261202164258_init_intentflow_core_schema` with PostgreSQL `CHECK` constraints, and Prisma 7 Client (`@prisma/adapter-pg`)
+- Implemented deterministic synthetic seed (`3` roles, `16` permissions, `3` non-authenticatable demo users, `10` categories, `15` suppliers, `100` products, `100` inventory rows, `200` customers, `500` orders, `501` order items, `500` payments)
+- Verified `npm run db:verify`, double-seed repeatability, and `6/6` real PostgreSQL integration suites (`25` database invariants) against isolated `intentflow_test`
 
-- Prisma schema models, migrations, and deterministic seed script (`Phase 02`)
-- JWT/cookie auth, CSRF protection, and 16-permission RBAC enforcement (`Phase 03`)
+### Completed in Phase 03 (Verified)
+- Additive PostgreSQL `AuthSession` model & migration `20261202171810_add_auth_sessions` (`session_version >= 1`, `expires_at > created_at`, `onDelete: Restrict`)
+- `npm run auth:provision-demo` (`backend/prisma/provision-demo.ts`): unique strong random passwords hashed via `bcrypt@^6.0.0`, preserved across reruns unless `--rotate`, stored locally in gitignored `backend/.demo-credentials.local.json`
+- Backend authentication & security services (`jose` `HS256` JWTs in `HttpOnly` cookies, signed scope-bound double-submit CSRF `X-CSRF-Token`, `SessionService` server-side revocation, `PermissionEngine`, `requireAuth` / `requirePermission` / `requireCsrf` / auth rate limiter, `POST /login`, `POST /logout`, `GET /me`, `GET /csrf`)
+- Frontend auth & shell (`AuthProvider`, `LoginPage` with React Hook Form + Zod, `ProtectedRoute` with open-redirect guard, `PermissionGate`, `ForbiddenPage`, `AppShell`, `UserMenu`, `WorkspaceHomePage`, `/app/system`)
+- Verified `35/35` unit/security tests, `9/9` sequential real PostgreSQL integration suites (`test:db`), headless Edge E2E scenarios (`1440`/`1280`/`768`/`390`), `typecheck`, `lint` (`0` warnings), `format:check`, `build`, and `0` audit vulnerabilities
+
+### Pending Implementation Tasks (`Phases 04–17`)
+
 - Business service layer and REST endpoints (`Phase 04`)
 - Conventional React/Vite admin dashboard (`Phase 05`)
 - 10 core workflow engines, 14-action registry, Gemini structured intent provider, SSE progress stream, and Intent Workspace UI (`Phases 06–13`)
@@ -82,12 +95,14 @@ Last Updated: 2026-12-02
 2. **ADR-002**: Custom TypeScript Action Registry + deterministic BFS/Dijkstra Workflow Planner + Topological Executor instead of LangChain/LangGraph.
 3. **ADR-003**: Google Gemini API behind a provider abstraction returning Zod-validated structured JSON (`intentType`, parameters, missing fields), treated strictly as untrusted input.
 4. **ADR-004**: Allowlisted action execution with mandatory server-side RBAC, explicit before/after human approval binding, transactional mutations, and independent post-write state verification.
+5. **ADR-005**: Temporary scoped npm override (`"@prisma/config": { "effect": "3.22.6" }`) resolving `GHSA-7589-6fvf-x4pw` (`RSK-06`) while keeping Prisma `7.10.1` intact.
+6. **ADR-006**: `jose` `HS256` `HttpOnly` JWTs paired with stateful PostgreSQL `AuthSession` revocation (`auth_sessions`) and signed scope-bound double-submit CSRF (`preauth` vs `sessionId`).
 
 ---
 
 ## 6. Known Risks & Blockers
 
-- **Residual Dev-CLI Advisory (`GHSA-7589-6fvf-x4pw`)**: `prisma@7.10.1` → `@prisma/config@7.10.1` exact-pins `effect@3.20.0` (ReDoS in `Schema.TemplateLiteral`, `<=3.22.0`). Not invoked in Express/React runtime (`prisma.config.ts` CLI only); tracked for upstream Prisma 7.x patch rather than downgrading to `6.12.0` or upgrading to `8.0.0-rc.36`.
+- **Scoped Override Maintenance (`ADR-005`)**: Root `package.json` includes `"@prisma/config": { "effect": "3.22.6" }` until Prisma 7.x updates its upstream `effect` pin (`npm audit` and `npm audit --omit=dev` both currently report `0` vulnerabilities).
 - **Host Port `5432` Occupied**: An unrelated host `postgres` process occupies `5432`; IntentFlow Docker PostgreSQL runs cleanly on `127.0.0.1:5433->5432` per local `.env` / `backend/.env`.
 - **Timeline Compression**: Remaining time until the `2026-12-06` submission deadline is ~4 days; strict adherence to P0 vertical slice delivery before P1 features is critical.
 - **External Dependencies Deferred**: Gemini API key, managed PostgreSQL host, and backend Node.js hosting provider are not yet provisioned (to be configured in Phase 07/16 without committing secrets).

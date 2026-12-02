@@ -1,7 +1,7 @@
 # IntentFlow — Core Engines & Workflow Specification (`WORKFLOW_ENGINE.md`)
 
 **Owner**: Detailed Design of All 10 Core Engines, Action Registry Contract, Planner Algorithm, Cost Model, State Machine, Approval, Recovery, and Verification  
-**Status**: Planned (Phase 00)
+**Status**: Permission Engine (`Engine 5`) Implemented (`Phase 03`); Remaining 9 Workflow Engines `PLANNED` (`Phases 06–12`); Persistence tables (`workflows`, `workflow_steps`, `workflow_approvals`, `audit_logs`) & `auth_sessions` implemented in `Phases 02–03`.
 
 ---
 
@@ -210,11 +210,11 @@ stateDiagram-v2
 
 ---
 
-## 5. Engine 5 — Permission Engine (`Layer 5`)
+## 5. Engine 5 — Permission Engine (`Layer 5` — `PermissionEngine` Implemented in Phase 03)
 
 - **Purpose**: Centralized server-side authorization for users, roles, actions, and resources.
-- **Responsibilities**: Load role permissions from PostgreSQL; evaluate action `requiredPermissions`; enforce resource ownership (`workflow.userId`, `report.createdByUserId`); prevent privilege escalation across multi-step workflows; record `ALLOWED`/`DENIED` audit decisions.
-- **Inputs**: Authenticated `UserContext { userId, role, permissions }`, target `requiredPermissions[]`, optional resource ownership metadata (`ownerId`).
+- **Responsibilities**: Load role permissions from PostgreSQL; evaluate action `requiredPermissions`; enforce resource ownership (`workflow.userId`, `report.createdByUserId`); prevent privilege escalation across multi-step workflows; record `ALLOWED`/`DENIED` audit decisions (AuditEngine integration added in Phase 12).
+- **Inputs**: Authenticated `AuthenticatedUser { userId, sessionId, name, email, role, permissions }`, target `requiredPermissions[]`, optional resource ownership metadata (`resourceOwnerId`).
 - **Outputs**: `{ allowed: boolean, missingPermissions: string[], reason?: string }`.
 - **Dependencies**: PostgreSQL (`User`, `Role`, `RolePermission`, `Permission`), `AuditEngine`.
 - **Internal Design**: Evaluates `(userId, role, permissions, action.requiredPermissions, resourceOwnerId, workflowState)`. Guarantees multi-step plans cannot escalate privilege because every action in a path is checked individually. (See Diagram 8 in `docs/SECURITY.md`).

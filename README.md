@@ -4,8 +4,8 @@
 
 An intent-native business operating platform built for **SpectoV National Hackathon 2026 (SNH'26)** — Web Development Track, Problem Statement **SNH-WD-05 (`WebIntentOS: Intent-Based Web Navigation`)**.
 
-> **Current Status — Phase 00 & Phase 01 Complete and Verified (Ready for Phase 02 Authorization)**
-> Phase 00 specifications and Phase 01 full-stack monorepo (`@intentflow/shared`, `@intentflow/backend`, `@intentflow/frontend`), Express `/health` & `/ready` endpoints, React System Diagnostics page, Vite proxy, ESLint/Prettier, Docker PostgreSQL 16 (`127.0.0.1:5433`), Prisma 7 validation, 21 automated tests, 13/13 Mermaid SVG validations, and headless Edge browser checks are complete and verified. Business models, auth, and AI engines remain `NOT STARTED` (`Phases 02–17`). See [PHASE_00_01_VERIFICATION_REPORT.md](docs/phases/PHASE_00_01_VERIFICATION_REPORT.md).
+> **Current Status — Phases 00–03 Complete and Verified (Ready for Phase 04 Authorization)**
+> Phase 00 specifications, Phase 01 full-stack monorepo (`@intentflow/shared`, `@intentflow/backend`, `@intentflow/frontend`), Phase 02 PostgreSQL 16 + Prisma 7 relational schema & synthetic seed (`DEMO_DATASET.md`), and Phase 03 authentication (`HttpOnly` JWTs, PostgreSQL `AuthSession` revocation, signed scope-bound CSRF, 16-permission RBAC, demo credential provisioning, and protected React workspace shell) are complete and verified. Business REST APIs (`Phase 04`) and AI/workflow engines (`Phases 06–13`) remain `NOT STARTED`. See [PHASE_03_REPORT.md](docs/phases/PHASE_03_REPORT.md).
 
 ---
 
@@ -86,11 +86,31 @@ Copy the templates into ignored `.env` files and set a local development databas
 - `backend/.env` (from `backend/.env.example`): `NODE_ENV`, `PORT`, `APP_ORIGIN`, `DATABASE_URL`, `LOG_LEVEL`.
 - `frontend/.env.example`: contains only non-secret `VITE_API_BASE_URL=/api/v1`.
 
-### 3. Start PostgreSQL (Docker Compose)
+### 3. Start PostgreSQL, Migrate, Seed & Provision Local Demo Auth (Phases 01–03)
 
 ```powershell
 npm run db:up
 npm run db:status
+npm run db:generate
+npm run db:migrate
+npm run db:migrate:status
+npm run db:seed
+npm run auth:provision-demo
+npm run db:verify
+```
+
+`npm run auth:provision-demo` writes generated random local passwords to gitignored `backend/.demo-credentials.local.json` without printing credentials to stdout. Pass `-- --rotate` to rotate passwords.
+
+For isolated PostgreSQL integration tests (requires `TEST_DATABASE_URL` pointing to `intentflow_test` in `backend/.env`):
+
+```powershell
+npm run test:db
+```
+
+To inspect data locally via Prisma Studio (bound to `localhost:5555`):
+
+```powershell
+npm run db:studio
 ```
 
 ### 4. Start Development Servers
@@ -99,11 +119,12 @@ npm run db:status
 npm run dev
 ```
 
-- **Frontend (Vite + React)**: `http://localhost:5173` (System Diagnostics page)
+- **Frontend (Vite + React)**: `http://localhost:5173` (`/login`, `/app`, `/app/system`)
 - **Backend (Express API)**: `http://localhost:4000`
-- **System Endpoints**:
+- **System & Auth Endpoints**:
   - `GET /health` (and `/api/v1/health`) — liveness check (`200 OK`, independent of DB)
   - `GET /ready` (and `/api/v1/ready`) — readiness check (`200 OK` when PostgreSQL `SELECT 1` succeeds; `503` otherwise)
+  - `GET /api/v1/auth/csrf`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` — cookie + CSRF + PostgreSQL `AuthSession` auth endpoints
 
 ### 5. Verification Commands
 
