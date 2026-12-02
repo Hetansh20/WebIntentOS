@@ -30,13 +30,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? "authenticated"
         : "unauthenticated";
 
+  const clearBusinessCaches = React.useCallback(async () => {
+    await queryClient.cancelQueries({
+      predicate: (query) => query.queryKey[0] !== "auth",
+    });
+    queryClient.removeQueries({
+      predicate: (query) => query.queryKey[0] !== "auth",
+    });
+  }, [queryClient]);
+
   const login = React.useCallback(
     async (input: LoginRequest): Promise<AuthenticatedUserDto> => {
+      await clearBusinessCaches();
       const authenticatedUser = await loginWithCredentials(input);
       queryClient.setQueryData(AUTH_ME_QUERY_KEY, authenticatedUser);
       return authenticatedUser;
     },
-    [queryClient],
+    [queryClient, clearBusinessCaches],
   );
 
   const logout = React.useCallback(async (): Promise<void> => {
@@ -44,12 +54,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await logoutSession();
     } finally {
       clearCachedCsrfToken();
+      await clearBusinessCaches();
       queryClient.setQueryData(AUTH_ME_QUERY_KEY, null);
-      queryClient.removeQueries({
-        predicate: (query) => query.queryKey[0] !== "auth",
-      });
     }
-  }, [queryClient]);
+  }, [queryClient, clearBusinessCaches]);
 
   const retryAuthCheck = React.useCallback(async (): Promise<void> => {
     await authQuery.refetch();

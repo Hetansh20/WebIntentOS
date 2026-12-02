@@ -11,14 +11,15 @@ Last Updated: 2026-12-02
 | **Project Name** | IntentFlow (*From human intent to verified action*) |
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
 | **Submission Deadline** | 2026-12-06 |
-| **Current Phase** | `03` — Authentication and access control |
-| **Phase Status** | `COMPLETE` (Verified via [PHASE_03_REPORT.md](docs/phases/PHASE_03_REPORT.md) & [PHASE_03_VERIFICATION_REPORT.md](docs/phases/PHASE_03_VERIFICATION_REPORT.md)) |
-| **Application Implementation** | `PHASES 01–03 COMPLETE & VERIFIED (Business APIs/Dashboard/AI Phases 04–17 NOT STARTED)` |
-| **Next Phase** | `04` — Business backend APIs |
+| **Current Phase** | `04` — Business backend APIs |
+| **Phase Status** | `COMPLETE` (Verified via [PHASE_04_REPORT.md](docs/phases/PHASE_04_REPORT.md) & [PHASE_04_VERIFICATION_REPORT.md](docs/phases/PHASE_04_VERIFICATION_REPORT.md)) |
+| **Application Implementation** | `PHASES 01–04 COMPLETE & VERIFIED (Dashboard UI/AI/Workflow Engines Phases 05–17 NOT STARTED)` |
+| **Next Phase** | `05` — Frontend and admin dashboard |
 | **Ready for Phase 01** | `COMPLETE` |
 | **Ready for Phase 02** | `COMPLETE` |
 | **Ready for Phase 03** | `COMPLETE` |
-| **Ready for Phase 04** | `YES` |
+| **Ready for Phase 04** | `COMPLETE` |
+| **Ready for Phase 05** | `YES` |
 
 ---
 
@@ -30,7 +31,7 @@ Last Updated: 2026-12-02
 | 01 | Project initialization and foundation | P0 | `COMPLETE` | [PHASE_01_REPORT.md](docs/phases/PHASE_01_REPORT.md) / [PHASE_00_01_VERIFICATION_REPORT.md](docs/phases/PHASE_00_01_VERIFICATION_REPORT.md) |
 | 02 | Database design and seed data | P0 | `COMPLETE` | [PHASE_02_REPORT.md](docs/phases/PHASE_02_REPORT.md) / [PHASE_02_VERIFICATION_REPORT.md](docs/phases/PHASE_02_VERIFICATION_REPORT.md) |
 | 03 | Authentication and access control | P0 | `COMPLETE` | [PHASE_03_REPORT.md](docs/phases/PHASE_03_REPORT.md) / [PHASE_03_VERIFICATION_REPORT.md](docs/phases/PHASE_03_VERIFICATION_REPORT.md) |
-| 04 | Business backend APIs | P0 | `NOT STARTED` | — |
+| 04 | Business backend APIs | P0 | `COMPLETE` | [PHASE_04_REPORT.md](docs/phases/PHASE_04_REPORT.md) / [PHASE_04_VERIFICATION_REPORT.md](docs/phases/PHASE_04_VERIFICATION_REPORT.md) |
 | 05 | Frontend and admin dashboard | P0 | `NOT STARTED` | — |
 | 06 | Action registry engine | P0 | `NOT STARTED` | — |
 | 07 | AI intent understanding engine | P0 | `NOT STARTED` | — |
@@ -80,9 +81,14 @@ Last Updated: 2026-12-02
 - Frontend auth & shell (`AuthProvider`, `LoginPage` with React Hook Form + Zod, `ProtectedRoute` with open-redirect guard, `PermissionGate`, `ForbiddenPage`, `AppShell`, `UserMenu`, `WorkspaceHomePage`, `/app/system`)
 - Verified `35/35` unit/security tests, `9/9` sequential real PostgreSQL integration suites (`test:db`), headless Edge E2E scenarios (`1440`/`1280`/`768`/`390`), `typecheck`, `lint` (`0` warnings), `format:check`, `build`, and `0` audit vulnerabilities
 
-### Pending Implementation Tasks (`Phases 04–17`)
+### Completed in Phase 04 (Verified)
+- Additive PostgreSQL `OperationConfirmation` model (`operation_confirmations`, migration `20261202180512_add_operation_confirmations`) binding confirmations to `(userId, sessionId, payloadHash, snapshotHash, expiresAt)` with single-use atomic consumption & `Idempotency-Key` support (`ADR-007`)
+- Reusable Layer 7 Business Services (`backend/src/modules/*`) and domain utilities (`backend/src/business/*`: integer-paise `HALF_UP` money math, `Asia/Kolkata` half-open IST dates, pagination, RFC-4180 formula-neutralized CSV export, `BusinessAuthorizationContext`)
+- Authorized REST endpoints across `/api/v1/{categories,suppliers,products,inventory,orders,payments,sales,purchase-orders,reports,dashboard}` plus Swagger/OpenAPI docs (`/api-docs`, `/api-docs/openapi.json`)
+- Verified `43/43` unit tests, `18/18` sequential real PostgreSQL integration & security suites (`test:db`), live server canonical fixture checks, `typecheck`, `lint` (`0` warnings), `format:check`, `build`, `db:verify`, and `0` npm audit vulnerabilities
 
-- Business service layer and REST endpoints (`Phase 04`)
+### Pending Implementation Tasks (`Phases 05–17`)
+
 - Conventional React/Vite admin dashboard (`Phase 05`)
 - 10 core workflow engines, 14-action registry, Gemini structured intent provider, SSE progress stream, and Intent Workspace UI (`Phases 06–13`)
 - P1 differentiators (`Phase 14`), E2E/security/benchmark suite (`Phase 15`), production deployment (`Phase 16`), and final video/submission package (`Phase 17`)
@@ -97,6 +103,7 @@ Last Updated: 2026-12-02
 4. **ADR-004**: Allowlisted action execution with mandatory server-side RBAC, explicit before/after human approval binding, transactional mutations, and independent post-write state verification.
 5. **ADR-005**: Temporary scoped npm override (`"@prisma/config": { "effect": "3.22.6" }`) resolving `GHSA-7589-6fvf-x4pw` (`RSK-06`) while keeping Prisma `7.10.1` intact.
 6. **ADR-006**: `jose` `HS256` `HttpOnly` JWTs paired with stateful PostgreSQL `AuthSession` revocation (`auth_sessions`) and signed scope-bound double-submit CSRF (`preauth` vs `sessionId`).
+7. **ADR-007**: Scoped `OperationConfirmation` preview/confirm concurrency gate, `purchase_orders:create` ownership scoping, and DB-backed `Report.contentBytes` CSV storage.
 
 ---
 

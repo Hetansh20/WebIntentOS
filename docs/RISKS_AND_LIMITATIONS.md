@@ -1,7 +1,7 @@
 # IntentFlow — Risks, Assumptions, and Limitations (`RISKS_AND_LIMITATIONS.md`)
 
 **Owner**: Honest Risk Register, Unverified Assumptions, and System Boundaries  
-**Status**: Phase 00 Baseline
+**Status**: Phases 00–04 Verified Baseline (`ADR-007` Confirmation & DB-Report Boundaries Added)
 
 ---
 
@@ -33,3 +33,6 @@
 3. **No Cryptographic Audit Immutability**: `AuditLog` uses application-level append-only rules in PostgreSQL rather than external WORM storage or cryptographic hash chaining.
 4. **Prompt Injection Boundary**: Strict schemas and RBAC prevent prompt injection from executing unregistered actions or unauthorized writes, but an adversarial prompt could still misdirect a user's own permitted read query.
 5. **Simulated External Side Effects**: Purchase orders remain local `DRAFT` records and payments are synthetic historical records—no external ERP/payment APIs are called.
+6. **DB-Backed Report Payload Bound (`<= 5,000` rows)**: Synchronously generated CSV reports are persisted in PostgreSQL `reports.content_bytes` with SHA-256 verification and `5,000`-row export caps (`ADR-007`); migrating high-volume exports to object storage is straightforward post-MVP.
+7. **Procurement Unit Cost Availability**: Because catalog `Product` records model retail selling price (`priceInr`) rather than supplier wholesale cost, replenishment previews and PO drafts report `estimatedCostAvailable: false` / `null` rather than substituting retail selling price.
+8. **Scoped Confirmation Gate & Deferred Stock Endpoint**: Price and PO draft public writes use `OperationConfirmation`; public inventory stock mutation HTTP endpoint remains intentionally deferred beyond Phase 04 while the protected service `InventoryService.adjustInventoryStock` exists for verified future action handlers.

@@ -1,7 +1,7 @@
 # IntentFlow — Database Design (`DATABASE_DESIGN.md`)
 
 **Owner**: Implemented PostgreSQL 16 + Prisma 7 Schema, Constraints, Indexes, Concurrency, and Seed Strategy  
-**Status**: Implemented & Verified (`Phases 02–03` — `backend/prisma/schema.prisma`, migrations `20261202164258_init_intentflow_core_schema` & `20261202171810_add_auth_sessions`)
+**Status**: Implemented & Verified (`Phases 02–04` — `backend/prisma/schema.prisma`, migrations `20261202164258_init_intentflow_core_schema`, `20261202171810_add_auth_sessions`, & `20261202180512_add_operation_confirmations`)
 
 ---
 
@@ -33,6 +33,7 @@
 3. **`Permission`** (`permissions`): `id (UUID PK)`, `code (UNIQUE string, e.g., products:read)`, `description`, `createdAt`
 4. **`RolePermission`** (`role_permissions`): `roleId (FK)`, `permissionId (FK)`, `createdAt` — composite PK `(roleId, permissionId)`
 5. **`AuthSession`** (`auth_sessions` — added Phase 03): `id (UUID PK, matching JWT sid/jti)`, `userId (FK -> User)`, `sessionVersion (Int >= 1)`, `expiresAt (TIMESTAMPTZ > createdAt)`, `revokedAt (nullable TIMESTAMPTZ)`, `lastSeenAt (nullable TIMESTAMPTZ)`, `createdAt (TIMESTAMPTZ)` — indexed `(userId, revokedAt, expiresAt)` for active session revocation and replay prevention.
+6. **`OperationConfirmation`** (`operation_confirmations` — added Phase 04): `id (UUID PK)`, `userId (FK -> User)`, `sessionId (FK -> AuthSession)`, `operationType (enum: PRICE_UPDATE | PURCHASE_ORDER_DRAFT | INVENTORY_ADJUSTMENT)`, `payloadHash`, `snapshotHash`, `previewJson`, `status (enum: PENDING | CONSUMED | EXPIRED | CANCELLED)`, `idempotencyKey (nullable unique with userId, operationType)`, `resultJson`, `expiresAt (TIMESTAMPTZ > createdAt)`, `consumedAt`, `createdAt`.
 
 ### 2.2 Business Entities
 5. **`Category`** (`categories`): `id (UUID PK)`, `slug (UNIQUE)`, `name`, `description`, `isPremium (Boolean)`, `isActive (Boolean)`, `createdAt`, `updatedAt`

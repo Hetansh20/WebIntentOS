@@ -6,6 +6,8 @@ const alertVariants = cva("flex items-start gap-3 rounded-lg border p-4 text-sm"
   variants: {
     variant: {
       default: "border-border bg-surface text-foreground",
+      info: "border-primary/40 bg-primary/10 text-foreground",
+      success: "border-success/40 bg-success/10 text-foreground",
       warning: "border-warning/40 bg-warning/10 text-foreground",
       error: "border-error/40 bg-error/10 text-foreground",
     },

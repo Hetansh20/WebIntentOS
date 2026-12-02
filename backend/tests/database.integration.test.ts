@@ -34,6 +34,7 @@ async function cleanTestTables(): Promise<void> {
   await prisma.product.deleteMany();
   await prisma.supplier.deleteMany();
   await prisma.category.deleteMany();
+  await prisma.operationConfirmation.deleteMany();
   await prisma.authSession.deleteMany();
   await prisma.user.deleteMany();
   await prisma.rolePermission.deleteMany();
@@ -71,6 +72,7 @@ describe("Phase 02 Real PostgreSQL Integration Suite", () => {
       "role_permissions",
       "users",
       "auth_sessions",
+      "operation_confirmations",
       "categories",
       "suppliers",
       "products",

@@ -42,6 +42,7 @@ export interface MutateJsonOptions extends RequestJsonOptions {
   method?: "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   skipCsrf?: boolean;
+  headers?: Record<string, string>;
 }
 
 function parseRetryAfter(response: Response): number | undefined {
@@ -92,12 +93,25 @@ function buildHttpError(
   );
 }
 
+export function buildQueryString(
+  params: Record<string, string | number | boolean | undefined | null>,
+): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      search.set(key, String(value));
+    }
+  }
+  const str = search.toString();
+  return str ? `?${str}` : "";
+}
+
 export async function requestAndValidate<TSchema extends z.ZodTypeAny>(
   url: string,
   schema: TSchema,
   options: RequestJsonOptions = {},
 ): Promise<{ status: number; data: z.infer<TSchema>; correlationId?: string }> {
-  const timeoutMs = options.timeoutMs ?? 5_000;
+  const timeoutMs = options.timeoutMs ?? 8_000;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
@@ -165,7 +179,7 @@ export async function mutateJsonAndValidate<TSchema extends z.ZodTypeAny>(
   schema: TSchema,
   options: MutateJsonOptions = {},
 ): Promise<{ status: number; data: z.infer<TSchema>; correlationId?: string }> {
-  const timeoutMs = options.timeoutMs ?? 8_000;
+  const timeoutMs = options.timeoutMs ?? 10_000;
   const method = options.method ?? "POST";
   const csrfToken = options.skipCsrf ? undefined : await ensureCsrfToken(options);
 
@@ -178,6 +192,7 @@ export async function mutateJsonAndValidate<TSchema extends z.ZodTypeAny>(
   try {
     const headers: Record<string, string> = {
       Accept: "application/json",
+      ...options.headers,
     };
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
@@ -229,6 +244,100 @@ export async function mutateJsonAndValidate<TSchema extends z.ZodTypeAny>(
       throw new ApiClientError(0, "REQUEST_TIMEOUT", "Backend request timed out or was cancelled.");
     }
     throw new ApiClientError(0, "NETWORK_ERROR", "Unable to reach the IntentFlow backend server.");
+  } finally {
+    window.clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onExternalAbort);
+  }
+}
+
+function extractSafeFileName(disposition: string | null, fallbackName: string): string {
+  if (!disposition) return fallbackName;
+  const match = /filename="?([^";\r\n]+)"?/i.exec(disposition);
+  const candidate = match?.[1]?.trim();
+  if (!candidate) return fallbackName;
+  const cleaned = candidate.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, ".");
+  return cleaned || fallbackName;
+}
+
+/**
+ * Performs an authenticated cookie-aware CSV download via fetch + Blob URL so
+ * JSON errors (401/403/404/410) are surfaced cleanly before triggering a file save.
+ */
+export async function downloadProtectedCsvFile(
+  url: string,
+  fallbackFileName: string,
+  options: RequestJsonOptions = {},
+): Promise<{ fileName: string; sha256?: string; byteLength: number }> {
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  options.signal?.addEventListener("abort", onExternalAbort, { once: true });
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      credentials: "include",
+      headers: {
+        Accept: "text/csv, application/json",
+      },
+      signal: controller.signal,
+    });
+
+    const headerCorrelationId = response.headers.get("x-correlation-id") ?? undefined;
+    const contentType = response.headers.get("content-type") ?? "";
+
+    if (!response.ok) {
+      let rawBody: unknown = null;
+      if (contentType.includes("application/json")) {
+        rawBody = await parseJsonResponse(response, headerCorrelationId);
+      }
+      throw buildHttpError(response, rawBody, headerCorrelationId);
+    }
+
+    if (!contentType.toLowerCase().includes("text/csv")) {
+      throw new ApiClientError(
+        response.status,
+        "INVALID_RESPONSE",
+        "Expected CSV content from report download endpoint.",
+        headerCorrelationId,
+      );
+    }
+
+    const blob = await response.blob();
+    const fileName = extractSafeFileName(
+      response.headers.get("content-disposition"),
+      fallbackFileName,
+    );
+    const sha256 = response.headers.get("x-report-sha256") ?? undefined;
+
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = fileName;
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 100);
+    }
+
+    return {
+      fileName,
+      sha256,
+      byteLength: blob.size,
+    };
+  } catch (err) {
+    if (err instanceof ApiClientError) {
+      throw err;
+    }
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiClientError(0, "REQUEST_TIMEOUT", "Report download timed out or was cancelled.");
+    }
+    throw new ApiClientError(0, "NETWORK_ERROR", "Unable to download report from backend.");
   } finally {
     window.clearTimeout(timer);
     options.signal?.removeEventListener("abort", onExternalAbort);

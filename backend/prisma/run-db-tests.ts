@@ -56,6 +56,8 @@ const vitest = spawnSync(
     "--no-file-parallelism",
     "tests/database.integration.test.ts",
     "tests/auth.integration.test.ts",
+    "tests/business.integration.test.ts",
+    "tests/business.security.test.ts",
   ],
   {
     cwd: backendDir,

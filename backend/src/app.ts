@@ -4,9 +4,11 @@ import express, { type Express, type Router } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
 import { pinoHttp } from "pino-http";
+import swaggerUi from "swagger-ui-express";
 import type { ApiErrorResponse } from "@intentflow/shared";
 import { parseAllowedOrigins, type AuthEnvConfig } from "./config/env.js";
 import { checkDatabaseReadiness } from "./database/client.js";
+import type { PrismaClient } from "./generated/prisma/client.js";
 import { createErrorMiddleware } from "./middleware/error.middleware.js";
 import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
 import { requestIdMiddleware } from "./middleware/request-id.middleware.js";
@@ -15,9 +17,11 @@ import {
   type AuthRuntimeContext,
   type AuthStore,
 } from "./modules/auth/auth.wiring.js";
+import { buildBusinessServices, createBusinessApiRouter } from "./modules/business.wiring.js";
 import { SystemController } from "./modules/system/system.controller.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { SystemService, type DatabaseReadinessProbe } from "./modules/system/system.service.js";
+import { buildOpenApiSpec } from "./openapi/openapi.spec.js";
 import { createLogger, type AppLogger } from "./utils/logger.js";
 
 export interface AuthAppOptions {
@@ -33,6 +37,8 @@ export interface CreateAppOptions {
   logger?: AppLogger;
   checkDatabaseReady?: DatabaseReadinessProbe;
   rateLimitMax?: number;
+  prisma?: PrismaClient;
+  enableApiDocs?: boolean;
   auth?: AuthAppOptions;
 }
 
@@ -45,6 +51,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
   );
   const logger = options.logger ?? createLogger(nodeEnv === "test" ? "silent" : undefined);
   const checkDatabaseReady = options.checkDatabaseReady ?? (() => checkDatabaseReadiness(2_000));
+  const enableApiDocs = options.enableApiDocs ?? !isProduction;
 
   const app = express();
   app.disable("x-powered-by");
@@ -137,6 +144,15 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.get("/api/v1/health", systemController.getHealth);
   app.get("/api/v1/ready", systemController.getReady);
 
+  if (enableApiDocs) {
+    const openApiDocument = buildOpenApiSpec();
+    app.get("/api-docs/openapi.json", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json(openApiDocument);
+    });
+    app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  }
+
   if (options.auth) {
     const authRuntime = buildAuthRuntime({
       authConfig: options.auth.authConfig,
@@ -145,6 +161,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
       logger,
     });
     app.use("/api/v1/auth", authRuntime.authRouter);
+
+    if (options.prisma) {
+      const businessServices = buildBusinessServices(options.prisma, authRuntime);
+      app.use("/api/v1", createBusinessApiRouter(businessServices, authRuntime));
+    }
 
     if (options.auth.mountTestRoutes && nodeEnv === "test") {
       options.auth.mountTestRoutes(app, authRuntime);

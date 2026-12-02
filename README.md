@@ -4,8 +4,8 @@
 
 An intent-native business operating platform built for **SpectoV National Hackathon 2026 (SNH'26)** — Web Development Track, Problem Statement **SNH-WD-05 (`WebIntentOS: Intent-Based Web Navigation`)**.
 
-> **Current Status — Phases 00–03 Complete and Verified (Ready for Phase 04 Authorization)**
-> Phase 00 specifications, Phase 01 full-stack monorepo (`@intentflow/shared`, `@intentflow/backend`, `@intentflow/frontend`), Phase 02 PostgreSQL 16 + Prisma 7 relational schema & synthetic seed (`DEMO_DATASET.md`), and Phase 03 authentication (`HttpOnly` JWTs, PostgreSQL `AuthSession` revocation, signed scope-bound CSRF, 16-permission RBAC, demo credential provisioning, and protected React workspace shell) are complete and verified. Business REST APIs (`Phase 04`) and AI/workflow engines (`Phases 06–13`) remain `NOT STARTED`. See [PHASE_03_REPORT.md](docs/phases/PHASE_03_REPORT.md).
+> **Current Status — Phases 00–04 Complete and Verified (Ready for Phase 05 Authorization)**
+> Phase 00 specifications, Phase 01 monorepo (`@intentflow/shared`, `@intentflow/backend`, `@intentflow/frontend`), Phase 02 PostgreSQL 16 + Prisma 7 schema & synthetic seed (`DEMO_DATASET.md`), Phase 03 authentication (`HttpOnly` JWTs, PostgreSQL `AuthSession` revocation, signed CSRF, 16-permission RBAC, protected React shell), and Phase 04 reusable Layer 7 business services, authorized `/api/v1` REST APIs, CSV reporting, `OperationConfirmation` safety gate, and OpenAPI docs are complete and verified. Conventional Admin Dashboard (`Phase 05`) and AI/workflow engines (`Phases 06–13`) remain `NOT STARTED`. See [PHASE_04_REPORT.md](docs/phases/PHASE_04_REPORT.md).
 
 ---
 
@@ -121,10 +121,12 @@ npm run dev
 
 - **Frontend (Vite + React)**: `http://localhost:5173` (`/login`, `/app`, `/app/system`)
 - **Backend (Express API)**: `http://localhost:4000`
-- **System & Auth Endpoints**:
+- **OpenAPI / Swagger UI (dev/test)**: `http://localhost:4000/api-docs` & `http://localhost:4000/api-docs/openapi.json`
+- **System, Auth & Business Endpoints**:
   - `GET /health` (and `/api/v1/health`) — liveness check (`200 OK`, independent of DB)
   - `GET /ready` (and `/api/v1/ready`) — readiness check (`200 OK` when PostgreSQL `SELECT 1` succeeds; `503` otherwise)
   - `GET /api/v1/auth/csrf`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` — cookie + CSRF + PostgreSQL `AuthSession` auth endpoints
+  - `/api/v1/{categories,suppliers,products,inventory,orders,payments,sales,purchase-orders,reports,dashboard}` — RBAC-authorized business endpoints, confirmed price/PO mutations, and formula-neutralized CSV reports (see [API_SPECIFICATION.md](docs/API_SPECIFICATION.md))
 
 ### 5. Verification Commands
 

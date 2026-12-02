@@ -1,7 +1,7 @@
 # IntentFlow — Security Architecture & Threat Model (`SECURITY.md`)
 
 **Owner**: RBAC Permission Matrix, Trust Boundaries, Threat Mitigations, and Known Security Limitations  
-**Status**: Auth, PostgreSQL `AuthSession` Revocation, Signed Double-Submit CSRF, and RBAC `PermissionEngine` / Middleware Implemented & Verified (`Phase 03`); Business APIs, Approval Engine, Action Registry, and Workflow Audit Persistence Remain `PLANNED` (`Phases 04–12`)
+**Status**: Auth, PostgreSQL `AuthSession` Revocation, Signed CSRF, RBAC `PermissionEngine`, Scoped `OperationConfirmation`, Data-Minimized Business APIs, & CSV Security Implemented & Verified (`Phases 03–04`); Action Registry, Workflow Approval Engine, & Audit Trail Remain `PLANNED` (`Phases 06–12`)
 
 ---
 
@@ -107,10 +107,10 @@ flowchart TD
 | **SQL Injection** | 100% parameterized Prisma ORM queries; zero raw SQL string concatenation; no AI-generated SQL. |
 | **Cross-Site Scripting (XSS)** | React default escaping; result rendering uses allowlisted typed React components—never `dangerouslySetInnerHTML` or AI-generated HTML/JS; strict Helmet CSP. |
 | **Cross-Site Request Forgery (CSRF)** | Origin/Referer/Sec-Fetch-Site validation + `HttpOnly` nonce cookie (`intentflow_csrf`) verified against HMAC-signed scope-bound `X-CSRF-Token` header (`preauth` vs `sessionId`). |
-| **Broken Access Control / IDOR** | Ownership checks (`workflow.userId === req.user.id || role === 'ADMIN'`) on `/workflows/:id`, `/events`, `/clarify`, `/approve`, `/reject`, `/cancel`, `/reports/:id/download`. |
+| **Broken Access Control / IDOR** | Ownership checks enforced on both HTTP routes and Layer 7 services (`workflows` / `reports` / `purchase_orders` scoped to `ownerUserId`/`createdByUserId` unless `ADMIN` `workflows:read_all`), plus current source-data permission re-checks on report downloads and supplier/payment field omission when unauthorized. |
 | **JWT Misuse & Credential Leakage** | `HttpOnly` cookies (never `localStorage`), short expiration, `bcrypt` (`>= 10` rounds), no secrets in `VITE_*`, no `.env` committed. |
 | **Mass Assignment** | Strict Zod schemas (`.strict()` / explicit field pickers) on all DTOs and Prisma writes. |
-| **Duplicate Mutations & Stale Approvals** | `Idempotency-Key` uniqueness on `(userId, idempotencyKey)`; `WorkflowApproval` bound to `payloadHash`, `snapshotHash`, `expiresAt`, and atomically transitioned `APPROVED -> CONSUMED` in transaction. |
+| **Duplicate Mutations & Stale Confirmations / Approvals** | Phase 04 `OperationConfirmation` binds manual price & PO writes to `(userId, sessionId, payloadHash, snapshotHash, expiresAt)`, enforces single-use atomic consumption + `Idempotency-Key` deduplication (`409` on conflict), and rolls back entire batches on stale `version`. Full `WorkflowApproval` engine scheduled for Phase 10. |
 | **Workflow Replay Attacks** | Terminal workflows and `CONSUMED` approvals cannot re-execute mutations; SSE events check ownership before stream creation. |
 | **CSV Formula Injection** | Cells starting with `=`, `+`, `-`, `@`, `\t`, or `\r` are prefixed with `'` before CSV serialization; downloads set `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. |
 | **Sensitive Info in Logs & Wholesale AI Data Leakage** | Redacted structured logger; `AuditLog` omits passwords/tokens/cookies; Gemini receives only user prompt and category/schema descriptors—never customer/payment tables. |

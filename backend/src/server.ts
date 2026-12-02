@@ -17,6 +17,7 @@ async function startServer(): Promise<void> {
     nodeEnv: env.NODE_ENV,
     appOrigin: env.APP_ORIGIN,
     logger,
+    prisma,
     auth: {
       authConfig: env,
       authStore,

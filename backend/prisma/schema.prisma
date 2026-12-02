@@ -115,6 +115,19 @@ enum AuditOutcome {
   VERIFIED
 }
 
+enum ConfirmationOperationType {
+  PRICE_UPDATE
+  PURCHASE_ORDER_DRAFT
+  INVENTORY_ADJUSTMENT
+}
+
+enum ConfirmationStatus {
+  PENDING
+  CONSUMED
+  EXPIRED
+  CANCELLED
+}
+
 // ============================================================================
 // 1–4. AUTHENTICATION & ACCESS CONTROL MODELS
 // ============================================================================
@@ -171,8 +184,9 @@ model User {
   reports            Report[]
   requestedApprovals WorkflowApproval[] @relation("ApprovalRequestedBy")
   decidedApprovals   WorkflowApproval[] @relation("ApprovalDecidedBy")
-  auditLogs          AuditLog[]
-  authSessions       AuthSession[]
+  auditLogs              AuditLog[]
+  authSessions           AuthSession[]
+  operationConfirmations OperationConfirmation[]
 
   @@index([roleId])
   @@map("users")
@@ -187,11 +201,36 @@ model AuthSession {
   lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz(6)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user                   User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  operationConfirmations OperationConfirmation[]
 
   @@index([userId, revokedAt])
   @@index([expiresAt])
   @@map("auth_sessions")
+}
+
+model OperationConfirmation {
+  id             String                    @id @default(uuid()) @db.Uuid
+  userId         String                    @map("user_id") @db.Uuid
+  sessionId      String                    @map("session_id") @db.Uuid
+  operationType  ConfirmationOperationType @map("operation_type")
+  payloadHash    String                    @map("payload_hash")
+  snapshotHash   String                    @map("snapshot_hash")
+  previewJson    Json                      @map("preview_json")
+  status         ConfirmationStatus        @default(PENDING)
+  idempotencyKey String?                   @map("idempotency_key")
+  resultJson     Json?                     @map("result_json")
+  expiresAt      DateTime                  @map("expires_at") @db.Timestamptz(6)
+  consumedAt     DateTime?                 @map("consumed_at") @db.Timestamptz(6)
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, operationType, idempotencyKey])
+  @@index([userId, sessionId, status])
+  @@index([expiresAt])
+  @@map("operation_confirmations")
 }
 
 // ============================================================================

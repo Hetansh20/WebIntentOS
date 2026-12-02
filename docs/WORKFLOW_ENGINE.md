@@ -1,7 +1,9 @@
 # IntentFlow — Core Engines & Workflow Specification (`WORKFLOW_ENGINE.md`)
 
 **Owner**: Detailed Design of All 10 Core Engines, Action Registry Contract, Planner Algorithm, Cost Model, State Machine, Approval, Recovery, and Verification  
-**Status**: Permission Engine (`Engine 5`) Implemented (`Phase 03`); Remaining 9 Workflow Engines `PLANNED` (`Phases 06–12`); Persistence tables (`workflows`, `workflow_steps`, `workflow_approvals`, `audit_logs`) & `auth_sessions` implemented in `Phases 02–03`.
+**Status**: Permission Engine (`Engine 5`) Implemented (`Phase 03`) and Layer 7 Business Services Implemented (`Phase 04`); Action Registry & Remaining 9 Workflow Engines `PLANNED` (`Phases 06–12`); Persistence tables (`workflows`, `workflow_steps`, `workflow_approvals`, `audit_logs`), `auth_sessions`, & `operation_confirmations` implemented in `Phases 02–04`.
+
+> **Layer 7 Service Reuse Note (Phase 04)**: Future Phase 06 action handlers will wrap `ProductsService`, `InventoryService`, `SuppliersService`, `OrdersService`, `PaymentsService`, `SalesService`, `PurchaseOrdersService`, and `ReportsService` by passing a trusted `BusinessAuthorizationContext` rather than re-implementing database queries or business rules.
 
 ---
 

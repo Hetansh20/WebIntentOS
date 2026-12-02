@@ -1,7 +1,7 @@
 # IntentFlow — REST & SSE API Specification (`API_SPECIFICATION.md`)
 
 **Owner**: Versioned HTTP (`/api/v1`) and SSE Contracts, Validation, Auth/CSRF, Pagination, and Error Envelopes  
-**Status**: System Probes (`Phase 01`) & Authentication (`Phase 03`) Implemented; Business/Intent/Workflow Endpoints `Planned` (`Phases 04–14`)
+**Status**: System Probes (`Phase 01`), Authentication (`Phase 03`), Business REST APIs & OpenAPI (`Phase 04`) Implemented; Intent & Workflow Endpoints `Planned` (`Phases 06–14`)
 
 ---
 
@@ -64,24 +64,35 @@
 | `GET /api/v1/auth/me` | Authenticated | — | Validates JWT + unrevoked/unexpired DB `AuthSession` + active user, returns `{ user }` with DB-backed role & permissions (`Cache-Control: no-store`). |
 | `POST /api/v1/auth/logout` | Optional Session + CSRF | — | Marks `AuthSession.revokedAt` in PostgreSQL, clears `intentflow_token` & `intentflow_csrf` cookies, returns `{ loggedOut: true }`. |
 
-### 2.3 Business Modules (`/api/v1/...`)
-All read endpoints support pagination (`page`, `pageSize` max `100`), sorting (`sortBy`, `sortOrder`), and typed query filters validated via Zod.
+### 2.3 Business Modules (`/api/v1/...` — Implemented in Phase 04)
+All paginated list endpoints enforce `page >= 1`, `limit 1..100` (default `20`), allowlisted `sortBy`/`sortOrder`, and `Asia/Kolkata` date boundaries. Direct unconfirmed write routes (`/products/bulk-price`, `PATCH /inventory/:productId`) are intentionally not exposed publicly; confirmed writes require `POST .../preview` -> `POST .../confirm` with valid CSRF + single-use `OperationConfirmation`.
 
-| Method & Path | Permission | Description & Equivalent Workflow Controls |
+| Method & Path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/products` | `products:read` | Filter by `q`, `categoryId`/`categorySlug`, `isPremium`, `minPrice`, `maxPrice`. |
-| `GET /api/v1/products/:id` | `products:read` | Single product detail with current inventory & supplier. |
-| `PATCH /api/v1/products/bulk-price` | `products:update_price` | Manual bulk price update; **routes through Policy + Approval Preview / Confirmation + Transaction + Verification + Audit** (no policy bypass). |
-| `GET /api/v1/categories` | `products:read` | List product categories. |
-| `GET /api/v1/inventory` | `inventory:read` | Filter by `belowStock`, `zeroOnly`, `categoryId`, `q`. |
-| `PATCH /api/v1/inventory/:productId` | `inventory:write` | Manual inventory adjustment via Layer 7 service + transaction + audit. |
-| `GET /api/v1/suppliers` | `suppliers:read` | List suppliers and lead times. |
-| `GET /api/v1/orders` | `orders:read` | Filter by `status`, `from`, `to`, `customerId`. |
-| `GET /api/v1/payments` | `payments:read` | Filter by `status`, `minAmount`, `maxAmount`, `from`, `to`, `failureCode`. *(Blocked for `VIEWER`)*. |
-| `GET /api/v1/purchase-orders` | `purchase_orders:create` | List purchase order drafts. |
-| `POST /api/v1/purchase-orders` | `purchase_orders:create` | Manual PO draft creation via Layer 7 service + transaction + audit. |
-| `GET /api/v1/sales/summary` | `sales:read` | Aggregate sales totals, period comparison (`periodA`, `periodB`), and top-selling products in `Asia/Kolkata`. |
-| `GET /api/v1/dashboard/summary` | Authenticated (role-scoped) | Overview KPIs filtered strictly to the user's permitted modules (e.g., `VIEWER` receives sales/inventory/order aggregates without restricted payment records). |
+| `GET /api/v1/categories`, `GET /api/v1/categories/:id` | `products:read` | Paginated category listing and detail. |
+| `GET /api/v1/products`, `GET /api/v1/products/:id` | `products:read` | Filterable products (`q`, `categoryId`, `categorySlug`, `supplierId`*, `isPremium`, `isActive`, `minPrice`, `maxPrice`). *(`supplierId` & supplier object require `suppliers:read`)*. |
+| `GET /api/v1/products/compare` | `products:read` | Compares 2–10 product UUIDs (`?ids=...`) with price spread summary. |
+| `POST /api/v1/products/prices/preview` | `products:read`, `products:update_price` (+CSRF) | Computes exact `HALF_UP` before/after price changes & issues `confirmationId` without mutating DB. |
+| `POST /api/v1/products/prices/confirm` | `products:read`, `products:update_price` (+CSRF, optional `Idempotency-Key`) | Atomically applies confirmed price changes with optimistic version checks & independent post-write verification. |
+| `GET /api/v1/inventory`, `GET /api/v1/inventory/:productId` | `inventory:read` | Stock listing (`availableStock = quantityOnHand - reservedQuantity`), filters (`stockStatus`, `zeroOnly`, `belowStock`, `minQuantity`, `maxQuantity`). *(Supplier omitted without `suppliers:read`)*. |
+| `GET /api/v1/inventory/low-stock` | `inventory:read` | Products where `availableStock < threshold` (default `10`). |
+| `POST /api/v1/inventory/replenishment/preview` | `inventory:read` (+CSRF) | Calculates `max(0, targetStock - availableStock)`, total units, and supplier groups without modifying DB. *(Procurement unit cost reported unavailable rather than substituting retail price)*. |
+| `GET /api/v1/suppliers`, `GET /api/v1/suppliers/:id` | `suppliers:read` | Supplier directory & active product counts. |
+| `GET /api/v1/orders`, `GET /api/v1/orders/:id` | `orders:read` | Order listing/detail with historical line prices; omits payment records & customer contact email. |
+| `GET /api/v1/payments`, `GET /api/v1/payments/:id` | `payments:read` | Payment listing/detail supporting `amountOperator` (`GT`/`GTE`/`LT`/`LTE`/`EQ`), `method`, `status`, `failureCode`. *(Blocked `403` for `VIEWER`)*. |
+| `POST /api/v1/payments/analyze-failures` | `payments:read` (+CSRF) | Full-dataset failed-payment summary (`totalFailedPayments`, `totalFailedAmountInr`), per-`failureCode` breakdown, and paginated rows. |
+| `GET /api/v1/sales/summary` | `sales:read` | Revenue totals (`Order.status IN ('CONFIRMED','FULFILLED')` with `SUCCEEDED` payment) in `Asia/Kolkata`. |
+| `GET /api/v1/sales/trends` | `sales:read` | `DAY` or `MONTH` revenue time-series buckets (`Asia/Kolkata`). |
+| `GET /api/v1/sales/top-products` | `sales:read` | Top 1–25 products ranked by net revenue DESC, units DESC, SKU ASC. |
+| `POST /api/v1/sales/compare` | `sales:read` (+CSRF) | Compares `periodA` vs `periodB` revenues, differences (`percentageChange: null` if base is `0`), and `periodB` top products. |
+| `GET /api/v1/purchase-orders`, `GET /api/v1/purchase-orders/:id` | `purchase_orders:create`, `suppliers:read` | Lists/inspects `DRAFT` POs (`MANAGER` scoped to own drafts; `ADMIN` sees all). |
+| `POST /api/v1/purchase-orders/preview` | `purchase_orders:create`, `inventory:read`, `suppliers:read` (+CSRF) | Previews supplier-grouped `DRAFT` POs & issues `confirmationId`. |
+| `POST /api/v1/purchase-orders/confirm` | `purchase_orders:create`, `inventory:read`, `suppliers:read` (+CSRF, optional `Idempotency-Key`) | Atomically creates local `DRAFT` POs & items after stale-stock/supplier checks; inventory unchanged. |
+| `GET /api/v1/reports`, `GET /api/v1/reports/:id` | `reports:generate` (+ source perm) | Lists/reads report metadata scoped to owner (or `ADMIN`). |
+| `POST /api/v1/reports/generate` | `reports:generate` + source perm (+CSRF) | Synchronously builds sanitized CSV (`FAILED_PAYMENTS`, `INVENTORY_REPLENISHMENT`, `SALES_SUMMARY`) in PostgreSQL `content_bytes` with SHA-256 verification. |
+| `GET /api/v1/reports/:id/download` | `reports:export` + owner/ADMIN + current source perm | Streams formula-neutralized CSV (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`). |
+| `GET /api/v1/dashboard/summary` | `products:read` (role-aware) | Parallel KPI summary returning `null` for restricted modules (e.g., payments/suppliers omitted for `VIEWER`). |
+| `GET /api-docs`, `GET /api-docs/openapi.json` | Public (dev/test only) | Interactive Swagger UI and OpenAPI 3.0.3 JSON spec for implemented routes. |
 
 ### 2.4 Intent & Workflows (`/api/v1/intents`, `/api/v1/workflows`)
 

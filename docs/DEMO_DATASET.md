@@ -1,6 +1,6 @@
 # IntentFlow — Synthetic Demo Dataset Specification (`DEMO_DATASET.md`)
 
-**Status**: Implemented & Verified (`Phase 02`)  
+**Status**: Implemented & Verified (`Phases 02 & 04` — Verified via `db:verify`, real DB service tests, & live `/api/v1` HTTP queries)  
 **Seed Script**: `backend/prisma/seed.ts` (`backend/prisma/seed/*.ts`)  
 **Integrity Verifier**: `backend/prisma/verify.ts` (`npm run db:verify`)
 

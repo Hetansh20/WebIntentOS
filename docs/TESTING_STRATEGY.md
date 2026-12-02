@@ -1,7 +1,7 @@
 # IntentFlow — Testing & Benchmark Strategy (`TESTING_STRATEGY.md`)
 
 **Owner**: Automated Quality Assurance, Security Verification, and Honest Benchmark Methodology  
-**Status**: Continuous Verification Active (`Phases 01–03` Unit, Security, Real DB Integration & Headless Edge E2E Passing; Phase 15 Playwright E2E `Planned`)
+**Status**: Continuous Verification Active (`Phases 01–04` Unit, Security, Real DB Integration, Live API, & Headless Edge E2E Passing; Phase 15 Playwright E2E `Planned`)
 
 ---
 
@@ -21,9 +21,9 @@ Testing and security validation occur continuously inside **every phase (`01`–
 - **Recovery & Verification**: Error categorization, bounded backoff calculation, read-back mismatch detection, CSV formula-injection escaping.
 
 ### 2.2 Integration Testing (`Vitest` + `Supertest` + Test PostgreSQL)
-- **Phase 02 & 03 Real PostgreSQL Integration (`npm run test:db`)**: Runs `prisma migrate deploy` and executes `backend/tests/database.integration.test.ts` + `backend/tests/auth.integration.test.ts` sequentially (`--no-file-parallelism`) exclusively against an isolated `TEST_DATABASE_URL` (`intentflow_test`, refusing any database name not ending with `_test`). Verifies all core + `auth_sessions` tables, FKs, unique keys, PostgreSQL `CHECK` constraints, `Decimal(12,2)` precision, `$transaction` rollback, auth session issuance/revocation/expiry, user deactivation, dynamic DB role updates, canonical Scenario `01`–`04`/`07` fixtures, and double-seed idempotency.
-- **Phase 03 Security & UI Unit/Component Verification (`npm run test`)**: Verifies `PasswordService`, `JwtService`, `CsrfService`, `PermissionEngine`, cookie attributes, preauth->session CSRF rotation, post-logout replay rejection (`401 SESSION_REVOKED`), auth login rate limiting (`429`), Pino secret redaction, and React `LoginPage`/`ProtectedRoute`/`PermissionGate`/`AppShell`.
-- **Phase 04+ Business API Integration (Planned)**: Business endpoints, workflow engine lifecycle persistence, and SSE verification.
+- **Phase 02–04 Real PostgreSQL Integration (`npm run test:db`)**: Runs `prisma migrate deploy` and executes `database.integration.test.ts`, `auth.integration.test.ts`, `business.integration.test.ts`, and `business.security.test.ts` sequentially (`--no-file-parallelism`) exclusively against an isolated `TEST_DATABASE_URL` (`intentflow_test`). Verifies all tables, `OperationConfirmation`, canonical Scenario `01`–`04`/`07` business-service fixtures, stale/concurrent confirmations, CSV report IDOR/role downgrade checks, and OpenAPI schema accuracy.
+- **Phase 04 Domain & Schema Unit Suite (`npm run test`)**: Verifies shared business Zod contracts (`packages/shared/tests/business.schema.test.ts`) and `backend/tests/business.unit.test.ts` (`HALF_UP` integer-paise math, `Asia/Kolkata` date boundaries, replenishment calculations, RFC-4180 formula neutralization, pagination, and service authorization).
+- **Phase 06+ Workflow Engine & Action Verification (Planned)**: Action registry contracts, planner optimality, SSE progress streaming, recovery, and state verification.
 
 ### 2.3 End-to-End Testing (`Playwright`)
 - **Scenario 01**: Login as `ADMIN`/`MANAGER` → submit failed payments > ₹5,000 objective → inspect live DAG → download CSV → verify checksum & state.

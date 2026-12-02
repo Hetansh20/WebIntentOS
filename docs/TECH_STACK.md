@@ -1,18 +1,18 @@
 # IntentFlow — Locked Technology Stack (`TECH_STACK.md`)
 
 **Owner**: Technology Selection, Compatibility Policy, and Provider Boundaries  
-**Status**: Phases 01–03 Packages Installed & Verified; Business/AI/E2E Packages Planned (`Phases 04–16`)
+**Status**: Phases 01–04 Packages Installed & Verified; Dashboard Charts, AI, and E2E Packages Planned (`Phases 05–16`)
 
-> Exact versions below reflect packages actually installed in `package-lock.json` during **Phases 01–03**. Packages not yet needed remain explicitly marked `Planned`.
+> Exact versions below reflect packages actually installed in `package-lock.json` during **Phases 01–04**. Packages not yet needed remain explicitly marked `Planned`.
 
-### Installed Packages (Phases 01–03)
+### Installed Packages (Phases 01–04)
 
 | Workspace | Package | Installed Range / Version |
 |---|---|---|
 | **Root** | `typescript`, `eslint`, `@eslint/js`, `typescript-eslint`, `prettier`, `concurrently`, `vitest` | `~5.9.3`, `^10.16.0`, `^10.0.1`, `^8.74.0`, `^3.10.1`, `^10.1.0`, `^5.1.2` |
 | **Root (Frontend ESLint)** | `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals` | `^7.1.1`, `^0.5.8`, `^17.15.0` |
 | **`@intentflow/shared`** | `zod` | `^4.6.7` |
-| **`@intentflow/backend`** | `express`, `cors`, `helmet`, `express-rate-limit`, `cookie-parser`, `dotenv`, `pino`, `pino-http`, `pg`, `prisma`, `@prisma/client`, `@prisma/adapter-pg`, `jose`, `bcrypt`, `zod`, `tsx`, `supertest` | `^5.3.0`, `^2.8.6`, `^8.3.0`, `^8.7.5`, `^1.4.7`, `^18.0.10`, `^10.4.0`, `^11.0.0`, `^8.23.1`, `^7.10.1`, `^7.10.1`, `^7.10.1`, `^6.2.19`, `^6.0.0`, `^4.6.7`, `^4.23.15`, `^7.3.2` |
+| **`@intentflow/backend`** | `express`, `cors`, `helmet`, `express-rate-limit`, `cookie-parser`, `swagger-ui-express`, `dotenv`, `pino`, `pino-http`, `pg`, `prisma`, `@prisma/client`, `@prisma/adapter-pg`, `jose`, `bcrypt`, `zod`, `tsx`, `supertest` | `^5.3.0`, `^2.8.6`, `^8.3.0`, `^8.7.5`, `^1.4.7`, `^5.0.1`, `^18.0.10`, `^10.4.0`, `^11.0.0`, `^8.23.1`, `^7.10.1`, `^7.10.1`, `^7.10.1`, `^6.2.19`, `^6.0.0`, `^4.6.7`, `^4.23.15`, `^7.3.2` |
 | **`@intentflow/frontend`** | `react`, `react-dom`, `react-router-dom`, `@tanstack/react-query`, `react-hook-form`, `@hookform/resolvers`, `lucide-react`, `vite`, `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite`, `clsx`, `tailwind-merge`, `class-variance-authority`, `zod`, `@testing-library/react`, `@testing-library/jest-dom`, `jsdom` | `^19.3.1`, `^19.3.1`, `^7.18.7`, `^5.108.4`, `^7.92.0`, `^5.9.2`, `^1.86.0`, `^8.4.1`, `^6.3.1`, `^4.3.5`, `^4.3.5`, `^2.1.1`, `^3.7.3`, `^0.7.1`, `^4.6.7`, `^16.3.3`, `^8.0.0`, `^31.0.1` |
 
 *Compatibility Notes*: `typescript` is pinned to `~5.9.3` to satisfy `typescript-eslint@8.74.0` (`>=4.8.4 <6.1.0`). `prisma` is pinned to `^7.10.1` (stable v7 matching `@prisma/client` and `@prisma/adapter-pg`). Root `package.json` includes a temporary scoped override (`"@prisma/config": { "effect": "3.22.6" }`) per `ADR-005` to remediate `GHSA-7589-6fvf-x4pw` (`effect <= 3.22.0`) while keeping Prisma 7 intact. Tailwind CSS v4 uses `@tailwindcss/vite` + `@theme inline` CSS variables without a legacy `tailwind.config.js`.
@@ -45,7 +45,7 @@
 | **PostgreSQL** | Primary relational database | ACID transactions, `DECIMAL(12,2)` precision, strong indexing, and relational integrity for business + workflow state. |
 | **Prisma ORM** | Schema, migrations, typed queries | Reproducible SQL migrations, parameterized queries preventing SQL injection, and clean transaction APIs (`$transaction`). |
 | **Structured JSON Logging (`pino` or structured logger)** | Observability | Fast structured logs with `correlationId`, `workflowId`, and redaction hooks (exact logger chosen/verified in Phase 01). |
-| **Swagger / OpenAPI (`swagger-ui-express` / OpenAPI spec)** | Interactive API documentation | Evaluators and developers can inspect `/api/v1` contracts directly. |
+| **Swagger / OpenAPI (`swagger-ui-express` + `z.toJSONSchema`)** | Interactive REST API documentation (`/api-docs`, `/api-docs/openapi.json` — implemented Phase 04) | Evaluators and developers inspect live `/api/v1` contracts directly in development/test mode. |
 | **Server-Sent Events (SSE)** | Live workflow progress updates | Built-in HTTP streaming without WebSocket/Redis overhead for unidirectional workflow step events. |
 
 ---

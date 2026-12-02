@@ -1,10 +1,10 @@
-import { ChevronDown, LogOut, Shield } from "lucide-react";
+import { ChevronDown, LogOut, Shield, UserCog } from "lucide-react";
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import type { RoleCode } from "../../features/auth/auth.schemas";
+import { useAuth } from "../../features/auth/useAuth";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { useAuth } from "../../features/auth/useAuth";
-import type { RoleCode } from "../../features/auth/auth.schemas";
 
 function getRoleBadgeVariant(role: RoleCode): "accent" | "warning" | "default" {
   if (role === "ADMIN") return "accent";
@@ -53,7 +53,7 @@ export function UserMenu() {
   };
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-2">
+    <div ref={containerRef} className="relative flex items-center gap-1.5 sm:gap-2">
       <div className="relative min-w-0">
         <Button
           type="button"
@@ -74,7 +74,7 @@ export function UserMenu() {
         {menuOpen ? (
           <div
             role="menu"
-            className="absolute right-0 z-30 mt-2 w-72 rounded-lg border border-border bg-surface p-3 shadow-lg"
+            className="absolute right-0 z-40 mt-2 w-72 rounded-lg border border-border bg-surface p-3 shadow-lg"
           >
             <div className="border-b border-border pb-2.5">
               <div className="text-sm font-semibold text-foreground">{user.name}</div>
@@ -85,7 +85,7 @@ export function UserMenu() {
                 <Shield className="h-3.5 w-3.5 text-primary-hover" aria-hidden="true" />
                 Granted Permissions ({user.permissions.length})
               </div>
-              <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
+              <div className="flex max-h-36 flex-wrap gap-1 overflow-y-auto">
                 {user.permissions.map((perm) => (
                   <span
                     key={perm}
@@ -96,7 +96,15 @@ export function UserMenu() {
                 ))}
               </div>
             </div>
-            <div className="border-t border-border pt-2.5">
+            <div className="space-y-2 border-t border-border pt-2.5">
+              <Link
+                to="/app/account"
+                onClick={() => setMenuOpen(false)}
+                className="flex w-full items-center gap-2 rounded-md border border-border bg-sidebar px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary-hover"
+              >
+                <UserCog className="h-3.5 w-3.5 text-primary-hover" aria-hidden="true" />
+                Account & Session Details
+              </Link>
               <Button
                 type="button"
                 variant="outline"
