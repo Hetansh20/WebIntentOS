@@ -29,7 +29,7 @@
 
 | Phase | Mandatory Exit Gate |
 |---|---|
-| **01** | Monorepo workspaces compile (`tsc --noEmit`), Vite builds, `/health` & `/ready` respond, Docker PostgreSQL starts cleanly, zero `.env` or `VITE_*` secrets. |
+| **01** | Monorepo workspaces compile (`tsc --noEmit`), Vite builds, `/health` (`200`) & `/ready` (`200` on live Docker PostgreSQL / `503` on outage), `21/21` foundation tests & headless Edge checks pass, zero `.env` or `VITE_*` secrets. *(Verified in [PHASE_00_01_VERIFICATION_REPORT.md](phases/PHASE_00_01_VERIFICATION_REPORT.md))* |
 | **02** | Prisma migrations apply cleanly on fresh DB; `seed.ts` produces deterministic counts (~100 products, 10 categories, ~200 customers, ~500 orders/payments, ~15 suppliers, 3 users/roles, 16 permissions). |
 | **03** | Login sets `HttpOnly` JWT + CSRF cookies; `ADMIN`/`MANAGER`/`VIEWER` permission checks and rate limits pass Supertest security tests. |
 | **04** | All `/api/v1` business routes operate over PostgreSQL via Layer 7 services; `VIEWER` payment access blocked; CSV formula neutralization passes tests. |

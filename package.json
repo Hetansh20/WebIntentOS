@@ -1,0 +1,45 @@
+{
+  "name": "intentflow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IntentFlow — From human intent to verified action (SNH-WD-05)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0 <25.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "packages/shared",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@intentflow/shared",
+    "dev:shared": "npm run dev --workspace=@intentflow/shared",
+    "dev:backend": "npm run build:shared && npm run dev --workspace=@intentflow/backend",
+    "dev:frontend": "npm run build:shared && npm run dev --workspace=@intentflow/frontend",
+    "dev": "npm run build:shared && concurrently -n shared,backend,frontend -c cyan,green,magenta \"npm run dev:shared\" \"npm run dev --workspace=@intentflow/backend\" \"npm run dev --workspace=@intentflow/frontend\"",
+    "build": "npm run build --workspace=@intentflow/shared && npm run build --workspace=@intentflow/backend && npm run build --workspace=@intentflow/frontend",
+    "typecheck": "npm run build:shared && npm run typecheck --workspace=@intentflow/shared && npm run typecheck --workspace=@intentflow/backend && npm run typecheck --workspace=@intentflow/frontend",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run build:shared && npm run test --workspace=@intentflow/shared && npm run test --workspace=@intentflow/backend && npm run test --workspace=@intentflow/frontend",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs --tail=100 postgres",
+    "db:status": "docker compose ps"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

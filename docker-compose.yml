@@ -1,0 +1,29 @@
+name: intentflow
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: intentflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-intentflow}
+      POSTGRES_USER: ${POSTGRES_USER:-intentflow_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in root .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - intentflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U $${POSTGRES_USER:-intentflow_app} -d $${POSTGRES_DB:-intentflow}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  intentflow_pgdata:
+    name: intentflow_pgdata

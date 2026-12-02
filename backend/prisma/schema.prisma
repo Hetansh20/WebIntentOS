@@ -1,0 +1,11 @@
+// Phase 01 Prisma Schema Foundation
+// Business, authentication, and workflow models will be added in Phase 02.
+
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}

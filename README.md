@@ -4,8 +4,8 @@
 
 An intent-native business operating platform built for **SpectoV National Hackathon 2026 (SNH'26)** — Web Development Track, Problem Statement **SNH-WD-05 (`WebIntentOS: Intent-Based Web Navigation`)**.
 
-> **Current Status — Phase 00 (Planning & Specification Complete; Implementation Not Started)**
-> Only project planning, architecture, and technical specifications exist at this stage. No application code, dependencies, database migrations, or live deployments have been created yet.
+> **Current Status — Phase 00 & Phase 01 Complete and Verified (Ready for Phase 02 Authorization)**
+> Phase 00 specifications and Phase 01 full-stack monorepo (`@intentflow/shared`, `@intentflow/backend`, `@intentflow/frontend`), Express `/health` & `/ready` endpoints, React System Diagnostics page, Vite proxy, ESLint/Prettier, Docker PostgreSQL 16 (`127.0.0.1:5433`), Prisma 7 validation, 21 automated tests, 13/13 Mermaid SVG validations, and headless Edge browser checks are complete and verified. Business models, auth, and AI engines remain `NOT STARTED` (`Phases 02–17`). See [PHASE_00_01_VERIFICATION_REPORT.md](docs/phases/PHASE_00_01_VERIFICATION_REPORT.md).
 
 ---
 
@@ -61,6 +61,64 @@ See [docs/TECH_STACK.md](docs/TECH_STACK.md) and [docs/ARCHITECTURE.md](docs/ARC
 - **P0 (Mandatory)**: Authentication, 3-role RBAC, normalized PostgreSQL schema + synthetic seed data, conventional admin dashboard + Intent Workspace, Gemini structured intent parser, typed 14-action registry, deterministic BFS/Dijkstra workflow planner, checkpointed executor with SSE, before/after human approval, clarification loop, classified failure recovery, independent state verification, append-only audit log, 6 prioritized demo scenarios (01, 02, 03, 05, 06, 07) plus Scenario 04, automated tests, and deployment.
 - **P1 (Competitive Differentiators)**: Manual vs. intent baseline comparison, workflow cost/path explanation, saved workflows, global command palette (`Ctrl+K`/`Cmd+K`), suggested objectives, enhanced analytics.
 - **Explicitly Out of Scope**: Real payment gateways, live supplier EDI/purchasing, arbitrary browser/OS automation, AI-generated raw SQL or code execution, multi-tenancy, microservices, Kubernetes.
+
+---
+
+## Local Development Quickstart (Phase 01 Foundation)
+
+### Prerequisites
+
+- **Node.js**: `>= 22.12.0 < 25.0.0` (verified on `v24.22.1`)
+- **npm**: `>= 10.0.0` (verified on `11.19.1`)
+- **Docker Desktop** (for local PostgreSQL 16 via Docker Compose)
+
+### 1. Install Dependencies
+
+```powershell
+npm install --workspaces --include-workspace-root
+```
+
+### 2. Configure Local Environment Files
+
+Copy the templates into ignored `.env` files and set a local development database password:
+
+- Root `.env` (from `.env.example`): `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` (use `5433` if host port `5432` is already occupied by another PostgreSQL instance).
+- `backend/.env` (from `backend/.env.example`): `NODE_ENV`, `PORT`, `APP_ORIGIN`, `DATABASE_URL`, `LOG_LEVEL`.
+- `frontend/.env.example`: contains only non-secret `VITE_API_BASE_URL=/api/v1`.
+
+### 3. Start PostgreSQL (Docker Compose)
+
+```powershell
+npm run db:up
+npm run db:status
+```
+
+### 4. Start Development Servers
+
+```powershell
+npm run dev
+```
+
+- **Frontend (Vite + React)**: `http://localhost:5173` (System Diagnostics page)
+- **Backend (Express API)**: `http://localhost:4000`
+- **System Endpoints**:
+  - `GET /health` (and `/api/v1/health`) — liveness check (`200 OK`, independent of DB)
+  - `GET /ready` (and `/api/v1/ready`) — readiness check (`200 OK` when PostgreSQL `SELECT 1` succeeds; `503` otherwise)
+
+### 5. Verification Commands
+
+```powershell
+npm run typecheck
+npm run lint
+npm run format:check
+npm run test
+npm run build
+```
+
+### Troubleshooting
+
+- **Docker daemon unavailable**: Start Docker Desktop before running `npm run db:up`.
+- **Port `5432` already in use**: Set `POSTGRES_PORT=5433` in root `.env` and port `5433` in `backend/.env`'s `DATABASE_URL` instead of stopping unrelated PostgreSQL services.
 
 ---
 

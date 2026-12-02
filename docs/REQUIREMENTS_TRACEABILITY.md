@@ -37,9 +37,9 @@
 | `NFR-005` | Persistent workflow checkpoints | `database`, `engines/execution` | `02`, `09` | Integration state recovery test | `PLANNED` |
 | `NFR-006` | Graceful AI degradation | `frontend`, `modules/*` | `05`, `07`, `15` | Playwright test with Gemini disabled | `PLANNED` |
 | `NFR-007` | Decimal INR & IST precision | `prisma/schema.prisma`, `utils/money` | `02`, `04` | Financial rounding unit/integration tests | `PLANNED` |
-| `NFR-008` | Strict TypeScript & shared Zod | `packages/shared`, `tsconfig` | `01`–`17` | `tsc --noEmit` in CI | `PLANNED` |
+| `NFR-008` | Strict TypeScript & shared Zod | `packages/shared`, `tsconfig` | `01`–`17` | `tsc --noEmit` across all workspaces | `PARTIAL (Phase 01 Verified)` |
 | `NFR-009` | Accessibility compliance | `frontend/src/components/*` | `05`, `13`, `15` | Keyboard nav & Playwright a11y checks | `PLANNED` |
-| `NFR-010` | Structured correlated logs | `middleware/correlation`, logger | `01`, `09` | Log inspection in integration tests | `PLANNED` |
+| `NFR-010` | Structured correlated logs | `middleware/request-id`, `utils/logger` | `01`, `09` | Pino redaction + `X-Correlation-Id` tests | `PARTIAL (Phase 01 Verified)` |
 | `NFR-011` | Modular action extensibility | `actions/registry` | `06` | Unit test registering sample action | `PLANNED` |
 | `NFR-012` | Benchmark target evaluation | `tests/benchmarks` | `15` | Honest Playwright + API benchmark run | `PLANNED` |
 | `SEC-001`..`003` | HttpOnly JWT, CSRF, bcrypt, rate limit | `modules/auth`, `middleware/*` | `03`, `15` | Supertest auth/CSRF/rate-limit tests | `PLANNED` |

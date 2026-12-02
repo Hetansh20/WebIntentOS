@@ -134,6 +134,7 @@ At the end of every phase:
 2. Update any affected specification documents (`docs/API_SPECIFICATION.md`, `docs/DATABASE_DESIGN.md`, `docs/THIRD_PARTY_DISCLOSURE.md`, etc.) if implementation refined a contract.
 3. Create an ADR in `docs/decisions/` for any new significant architectural decision.
 4. Create `docs/phases/PHASE_XX_REPORT.md` documenting actual deliverables, verification commands, observed outputs, and known issues.
+5. Complete a **post-phase verification & remediation gate** (inspect actual runtime behavior, database connectivity, error/outage handling, browser/UI states, and dependency audit) before marking a phase `COMPLETE` or starting the next phase.
 
 Keep documentation strictly synchronized with implemented reality.
 

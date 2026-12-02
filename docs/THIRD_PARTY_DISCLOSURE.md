@@ -1,16 +1,21 @@
 # IntentFlow — Third-Party Tools, APIs, Models & Data Disclosure (`THIRD_PARTY_DISCLOSURE.md`)
 
 **Compliance**: Required under SpectoV National Hackathon 2026 (`SNH'26`) Rule 07 (*Use of AI and Third-Party Tools*)  
-**Status**: Phase 00 — **No packages or APIs have been integrated into application code yet.**
+**Status**: Phase 01 Foundation Integrated — Future Business, Auth, AI, and E2E Packages Remain `Planned`
 
 ---
 
-## 1. Currently Used in Phase 00 (Planning & Documentation Only)
+## 1. Integrated Tools & Packages (Phase 00–01)
 
-| Tool / Source | Category | Usage | Status |
+| Tool / Package | Category | Usage | Status |
 |---|---|---|---|
-| **Google Antigravity** | AI-Assisted Development Environment | Used by the individual participant to assist with architectural planning, documentation structuring, and consistency review in Phase 00. | Active (Dev Environment) |
+| **Google Antigravity** | AI-Assisted Development Environment | Used by the individual participant to assist with planning, Phase 01 scaffolding, testing, and documentation updates. | Active (Dev Environment) |
 | **SNH'26 Official Website & Public Listings** (`snh.hiringspectov.com`) | Official Reference | Web search verified general SNH'26 format, tracks, timeline (`Dec 1–6, 2026`), and individual/originality rules; direct verbatim scraping of `/tracks/web-dev/` (`SNH-WD-05`) was not indexed, so `SNH-WD-05` specifics rely on the Phase 00 challenge summary. | Partially Verified (General Rules) |
+| **React (`19.3.1`), React DOM (`19.3.1`), React Router (`7.18.7`), TanStack Query (`5.108.4`), Lucide React (`1.86.0`), Vite (`8.4.1`), Tailwind CSS (`4.3.5`), `clsx`, `tailwind-merge`, `class-variance-authority`** | Frontend Libraries | Installed & built for Phase 01 SPA shell, shadcn/ui components, and System Diagnostics page. | Integrated (Phase 01) |
+| **Express (`5.3.0`), `cors` (`2.8.6`), `helmet` (`8.3.0`), `express-rate-limit` (`8.7.5`), `dotenv` (`18.0.10`), `pino` (`10.4.0`), `pino-http` (`11.0.0`), `pg` (`8.23.1`), Prisma (`7.10.1`), Zod (`4.6.7`)** | Backend & DB Tooling | Installed & verified for HTTP API, security middleware, structured logging, env validation, DB readiness probe, and Prisma schema foundation. | Integrated (Phase 01) |
+| **TypeScript (`~5.9.3`), ESLint (`10.16.0`), Prettier (`3.10.1`), Vitest (`5.1.2`), Supertest (`7.3.2`), Testing Library (`16.3.3`), `tsx` (`4.23.15`), `concurrently` (`10.1.0`)** | Tooling & Testing | Installed & passing across monorepo typecheck, lint, formatting, and foundation test suites. | Integrated (Phase 01) |
+| **Docker & Docker Compose (`postgres:16-alpine`)** | Local Container Runtime | Running `intentflow-postgres` container on `127.0.0.1:5433->5432` with persistent volume `intentflow_pgdata` (`docker compose config --quiet`, `SELECT 1`, and outage/recovery verified). | Active (Local Dev) |
+| **Microsoft Edge Headless & `mermaid@11` CDN (Verification Only)** | Ephemeral Verification Tooling | Used in isolated temporary profile outside project dependencies to verify live UI rendering (`http://localhost:5173`) and parse/render all 13 Mermaid diagrams; nothing added to `package.json`. | Verification Only |
 
 ---
 

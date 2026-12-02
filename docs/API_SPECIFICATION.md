@@ -50,11 +50,11 @@
 
 ## 2. Endpoint Inventory
 
-### 2.1 System Probes
+### 2.1 System Probes (Implemented in Phase 01)
 | Method & Path | Auth | Purpose |
 |---|---|---|
-| `GET /health` | Public | Liveness check (`200 OK`, process uptime, version). |
-| `GET /ready` | Public | Readiness check (verifies PostgreSQL connectivity via `SELECT 1`; `503` if unavailable). |
+| `GET /health` *(and `/api/v1/health`)* | Public | Liveness check (`200 OK`, returns `{ ok: true, correlationId, data: { service: "intentflow-api", status: "ok", version, timestamp } }`, independent of DB). |
+| `GET /ready` *(and `/api/v1/ready`)* | Public | Readiness check (`200 OK` with `{ ok: true, correlationId, data: { status: "ready", checks: { database: "connected" } } }` on `SELECT 1`; `503` with `{ ok: false, correlationId, data: { status: "not_ready", checks: { database: "unavailable" } }, error: { code: "DATABASE_UNAVAILABLE", message } }` if unavailable). |
 
 ### 2.2 Authentication (`/api/v1/auth`)
 | Method & Path | Auth | Permission | Description |

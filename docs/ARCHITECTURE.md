@@ -188,6 +188,10 @@ Because the planned frontend deploys on **Vercel** (`*.vercel.app`) and the back
 
 ---
 
-## 7. Repository Structure Justification
+## 7. Phase 01 Foundation Implementation Notes
 
-The proposed monorepo (`frontend/`, `backend/`, `packages/shared/`, `docs/`, `tests/`, `.github/`) keeps shared TypeScript interfaces, Zod schemas, permission constants, and workflow state enums in `packages/shared/` so frontend and backend never drift. In Phase 00, only `docs/`, `AGENTS.md`, `README.md`, and `PROJECT_STATUS.md` are created; application directories will be initialized in Phase 01.
+During Phase 01, the monorepo foundation was implemented with the following verified choices:
+
+- **Workspace Package Exports (`@intentflow/shared`)**: Compiles TypeScript (`module: NodeNext`) to `packages/shared/dist/` (`index.js` + `index.d.ts`) and exports via standard `package.json` `exports` so both Node.js ESM (`tsx` / `node`) and Vite (`vite dev` / `vite build`) import it without runtime path-alias workarounds.
+- **Development Proxy**: Vite dev server (`:5173`) proxies `/api`, `/health`, and `/ready` to `http://localhost:4000` (configurable via `VITE_PROXY_TARGET`). Production cross-origin / same-origin proxy configuration remains scheduled for **Phase 16**.
+- **Environment & Database Foundation**: Backend environment variables (`NODE_ENV`, `PORT`, `DATABASE_URL`, `APP_ORIGIN`, `LOG_LEVEL`) are validated with Zod (`backend/src/config/env.ts`). A singleton `pg.Pool` (`backend/src/database/client.ts`) provides bounded (`2s` timeout) `SELECT 1` readiness probes for `/ready` while Prisma 7 (`prisma.config.ts` + empty model foundation in `backend/prisma/schema.prisma`) is validated and ready for Phase 02 models and `@prisma/adapter-pg` client generation.
