@@ -1,0 +1,58 @@
+# IntentFlow — Acceptance Criteria (`ACCEPTANCE_CRITERIA.md`)
+
+**Owner**: Authoritative Phase-by-Phase and Product Acceptance Gates  
+**Status**: Phase 00 Ready for Check; Phases 01–17 `NOT STARTED`
+
+---
+
+## 1. Phase 00 Acceptance Criteria (Planning & Specification)
+
+- [x] Project vision and SNH-WD-05 problem statement requirements clearly documented (`PROJECT_SPEC.md`, `REQUIREMENTS.md`).
+- [x] MVP P0, P1, P2 priorities and explicit out-of-scope boundaries defined (`PROJECT_SPEC.md`).
+- [x] Locked technology stack documented without inventing unverified package versions (`TECH_STACK.md`).
+- [x] 9-layer modular monolith architecture and boundaries documented (`ARCHITECTURE.md`).
+- [x] All 10 core engines, typed 14-action registry contract, Dijkstra/BFS planner, state machine, approval, recovery, and verification contracts documented (`WORKFLOW_ENGINE.md`).
+- [x] 3 roles (`ADMIN`, `MANAGER`, `VIEWER`) and 16-permission matrix documented (`SECURITY.md`).
+- [x] Normalized PostgreSQL database design, indexes, concurrency, and deterministic seed strategy documented (`DATABASE_DESIGN.md`).
+- [x] Versioned `/api/v1` REST and SSE API contracts documented (`API_SPECIFICATION.md`).
+- [x] Enterprise dark UI design system, 12 pages, and allowlisted result renderers documented (`UI_UX_GUIDELINES.md`).
+- [x] Security threat model, trust boundaries, and honest limitations documented (`SECURITY.md`, `RISKS_AND_LIMITATIONS.md`).
+- [x] Testing strategy, honest benchmark methodology, 7 demo scenarios, and traceability matrix documented (`TESTING_STRATEGY.md`, `DEMO_SCENARIOS.md`, `REQUIREMENTS_TRACEABILITY.md`).
+- [x] Master 18-phase development plan (`00`–`17`), 4 ADRs, `THIRD_PARTY_DISCLOSURE.md`, `AGENTS.md`, `README.md`, `PROJECT_STATUS.md`, and `PHASE_00_REPORT.md` created.
+- [x] 13 Mermaid architecture/flow/sequence/ER/state diagrams included and syntax-checked as source text.
+- [x] Cross-document consistency verified across identifiers.
+- [x] Zero application code, dependencies, Prisma files, or secrets created during Phase 00.
+
+---
+
+## 2. Implementation Phase Acceptance Gates (`01`–`17`)
+
+| Phase | Mandatory Exit Gate |
+|---|---|
+| **01** | Monorepo workspaces compile (`tsc --noEmit`), Vite builds, `/health` & `/ready` respond, Docker PostgreSQL starts cleanly, zero `.env` or `VITE_*` secrets. |
+| **02** | Prisma migrations apply cleanly on fresh DB; `seed.ts` produces deterministic counts (~100 products, 10 categories, ~200 customers, ~500 orders/payments, ~15 suppliers, 3 users/roles, 16 permissions). |
+| **03** | Login sets `HttpOnly` JWT + CSRF cookies; `ADMIN`/`MANAGER`/`VIEWER` permission checks and rate limits pass Supertest security tests. |
+| **04** | All `/api/v1` business routes operate over PostgreSQL via Layer 7 services; `VIEWER` payment access blocked; CSV formula neutralization passes tests. |
+| **05** | Conventional 12-page React UI runs end-to-end with real API data and remains functional when AI provider is disabled. |
+| **06** | All 14 actions registered with Zod I/O, cost, permissions, and handlers; unknown action IDs rejected with `UNREGISTERED_ACTION`. |
+| **07** | Gemini structured intent parser + `Asia/Kolkata` date resolver pass deterministic fixture tests and malformed-JSON rejection tests. |
+| **08** | Planner selects minimum-cost valid DAG, breaks ties deterministically, detects cycles, and marks unauthorized goals `BLOCKED`. |
+| **09** | Execution Engine executes topological steps, persists checkpoints, deduplicates via `Idempotency-Key`, and streams live SSE updates. |
+| **10** | Approval Engine enforces hash/expiry-bound before/after approvals; Clarification Engine pauses & resumes ambiguous requests safely. |
+| **11** | Recovery Engine retries idempotent transient failures (`Scenario 06`) safely; Verification Engine gates `COMPLETED` on independent state checks. |
+| **12** | Append-only `AuditLog` records every lifecycle/security event (zero secret leakage); Workflow History/Details enforce ownership rules. |
+| **13** | Intent Workspace renders live React Flow DAG, approvals, clarifications, verification evidence, and allowlisted dynamic results cleanly. |
+| **14** | *(P1)* Manual vs. Intent comparison, cost rationale, saved workflows, and `Ctrl+K` palette work without regressing P0. |
+| **15** | Full Vitest, Supertest, Playwright E2E, security abuse tests, and genuine Manual vs. Intent benchmarks pass across Scenarios 01–07. |
+| **16** | Deployed live frontend + backend + PostgreSQL pass smoke checks with production security flags (`ENABLE_FAILURE_INJECTION=false` by default). |
+| **17** | Docs match implemented code, third-party disclosures are complete, and SNH'26 submission assets are verified before `2026-12-06`. |
+
+---
+
+## 3. Final Product Release Criteria
+
+IntentFlow is ready for SNH'26 submission only when:
+1. All P0 requirements (`FR-001`–`FR-014`, `NFR-001`–`NFR-012`, `SEC-001`–`SEC-018`) are `VERIFIED`.
+2. Scenarios `01`, `02`, `03`, `05`, `06`, `07` (and `04`) run reproducibly against live PostgreSQL.
+3. Zero critical security test failures exist.
+4. All reported metrics and demo evidence come exclusively from real measured runs.
