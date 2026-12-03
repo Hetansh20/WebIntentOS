@@ -8,7 +8,7 @@
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "typecheck": "prisma generate && tsc --noEmit",
-    "test": "vitest run tests/system.test.ts tests/auth.security.test.ts tests/business.unit.test.ts",
+    "test": "vitest run tests/system.test.ts tests/auth.security.test.ts tests/business.unit.test.ts tests/action-registry.unit.test.ts",
     "test:db": "tsx prisma/run-db-tests.ts",
     "prisma:validate": "prisma validate",
     "db:generate": "prisma generate",
@@ -17,6 +17,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:verify": "tsx prisma/verify.ts",
     "auth:provision-demo": "tsx prisma/provision-demo.ts",
+    "actions:verify": "tsx src/engines/action-registry/verify-registry.ts",
     "db:studio": "prisma studio --port 5555 --browser none"
   },
   "dependencies": {

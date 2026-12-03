@@ -1,7 +1,7 @@
 # IntentFlow — Acceptance Criteria (`ACCEPTANCE_CRITERIA.md`)
 
 **Owner**: Authoritative Phase-by-Phase and Product Acceptance Gates  
-**Status**: Phases 00–04 Verified; Phases 05–17 `NOT STARTED`
+**Status**: Phases 00–06 Verified; Phases 07–17 `NOT STARTED`
 
 ---
 
@@ -33,8 +33,8 @@
 | **02** | **VERIFIED**: Prisma migrations apply cleanly on fresh/test DB; `seed.ts` produces exact deterministic counts (`100` products, `10` categories, `200` customers, `500` orders/payments, `15` suppliers, `3` users/roles, `16` permissions); `db:verify` and `test:db` (`6/6` real DB suites) pass. *(See [PHASE_02_REPORT.md](phases/PHASE_02_REPORT.md) & [PHASE_02_VERIFICATION_REPORT.md](phases/PHASE_02_VERIFICATION_REPORT.md))* |
 | **03** | **VERIFIED**: Login sets `HttpOnly` JWT + CSRF cookies backed by PostgreSQL `AuthSession`; signed CSRF & Origin protection, `ADMIN`/`MANAGER`/`VIEWER` RBAC, session revocation/replay rejection, rate limiting (`429`), real DB tests (`3/3`), unit/security tests, and headless Edge verification pass. *(See [PHASE_03_REPORT.md](phases/PHASE_03_REPORT.md) & [PHASE_03_VERIFICATION_REPORT.md](phases/PHASE_03_VERIFICATION_REPORT.md))* |
 | **04** | **VERIFIED**: All `/api/v1` business routes & reusable Layer 7 services operate over PostgreSQL; `OperationConfirmation` safely gates price & PO mutations; `VIEWER` payment/supplier/PO access blocked; ownership checks enforced; CSV formula neutralization, OpenAPI docs, canonical fixtures, `43/43` unit & `18/18` real DB tests pass. *(Public inventory write route deferred safely; see [PHASE_04_REPORT.md](phases/PHASE_04_REPORT.md) & [PHASE_04_VERIFICATION_REPORT.md](phases/PHASE_04_VERIFICATION_REPORT.md))* |
-| **05** | Conventional 12-page React UI runs end-to-end with real API data and remains functional when AI provider is disabled. |
-| **06** | All 14 actions registered with Zod I/O, cost, permissions, and handlers; unknown action IDs rejected with `UNREGISTERED_ACTION`. |
+| **05** | **VERIFIED**: Conventional React admin dashboard runs end-to-end with real PostgreSQL data (Overview, Products, Compare, Price Update Gate, Inventory, Replenishment, Suppliers, Orders, Payments & Failure Investigation, Sales Analytics & Period Comparison, Purchase Orders, CSV Reports, Account, System Diagnostics, `Ctrl+K` Palette), enforces Admin/Manager/Viewer RBAC, passes `48/48` unit & `18/18` real DB tests + live Edge E2E, and remains functional with AI off. *(See [PHASE_05_REPORT.md](phases/PHASE_05_REPORT.md) & [PHASE_05_VERIFICATION_REPORT.md](phases/PHASE_05_VERIFICATION_REPORT.md))* |
+| **06** | **VERIFIED**: All `14/14` canonical actions registered with strict Zod I/O, cost, static/dynamic permissions, typed preconditions/effects/bindings, AI-safe catalogue projection, `TrustedApprovalCapability` gating, and Layer 7 handlers; unknown actions rejected with `ACTION_NOT_FOUND`; `actions:verify`, `52/52` unit & `21/21` real DB tests pass. *(See [ACTION_REGISTRY.md](ACTION_REGISTRY.md), [PHASE_06_REPORT.md](phases/PHASE_06_REPORT.md), & [PHASE_06_VERIFICATION_REPORT.md](phases/PHASE_06_VERIFICATION_REPORT.md))* |
 | **07** | Gemini structured intent parser + `Asia/Kolkata` date resolver pass deterministic fixture tests and malformed-JSON rejection tests. |
 | **08** | Planner selects minimum-cost valid DAG, breaks ties deterministically, detects cycles, and marks unauthorized goals `BLOCKED`. |
 | **09** | Execution Engine executes topological steps, persists checkpoints, deduplicates via `Idempotency-Key`, and streams live SSE updates. |

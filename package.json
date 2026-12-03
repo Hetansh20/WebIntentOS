@@ -40,6 +40,7 @@
     "db:seed": "npm run db:seed --workspace=@intentflow/backend",
     "db:verify": "npm run db:verify --workspace=@intentflow/backend",
     "auth:provision-demo": "npm run auth:provision-demo --workspace=@intentflow/backend",
+    "actions:verify": "npm run build:shared && npm run actions:verify --workspace=@intentflow/backend",
     "db:studio": "npm run db:studio --workspace=@intentflow/backend",
     "test:db": "npm run build:shared && npm run test:db --workspace=@intentflow/backend"
   },
