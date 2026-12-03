@@ -1,6 +1,11 @@
+import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { BusinessServicesBundle } from "../../modules/business.wiring.js";
 import type { PermissionEngine } from "../permissions/permission.engine.js";
-import { ActionRegistry } from "./action-registry.js";
+import {
+  createDatabaseExecutionContextResolver,
+  createFailClosedExecutionContextResolver,
+} from "./action-context.js";
+import { ActionRegistry, type ActionRegistryOptions } from "./action-registry.js";
 import { createInventoryActions } from "./definitions/inventory.actions.js";
 import { createOrderActions } from "./definitions/orders.actions.js";
 import { createPaymentActions } from "./definitions/payments.actions.js";
@@ -13,8 +18,18 @@ import { createSupplierActions } from "./definitions/suppliers.actions.js";
 export function createActionRegistry(
   services: BusinessServicesBundle,
   permissionEngine: PermissionEngine,
+  options?: ActionRegistryOptions & { prisma?: PrismaClient },
 ): ActionRegistry {
-  const registry = new ActionRegistry(permissionEngine);
+  const executionContextResolver =
+    options?.executionContextResolver ??
+    (options?.prisma
+      ? createDatabaseExecutionContextResolver(options.prisma)
+      : createFailClosedExecutionContextResolver());
+
+  const registry = new ActionRegistry(permissionEngine, {
+    executionContextResolver,
+    approvalAuthority: options?.approvalAuthority,
+  });
 
   const allDefinitions = [
     ...createProductActions(services),

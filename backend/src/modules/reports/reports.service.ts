@@ -20,6 +20,7 @@ import {
   type CsvColumnDef,
 } from "../../business/csv.js";
 import { buildPaginationMeta, computePaginationOffset } from "../../business/pagination.js";
+import { decimalToPaise, paiseToInrString } from "../../business/money.js";
 import type { PermissionEngine } from "../../engines/permissions/permission.engine.js";
 import { AppError } from "../../errors/app-error.js";
 import type { Prisma, PrismaClient, Report } from "../../generated/prisma/client.js";
@@ -38,6 +39,42 @@ const SOURCE_DATA_PERMISSIONS: Record<
   INVENTORY_REPLENISHMENT: ["inventory:read"],
   SALES_SUMMARY: ["sales:read"],
 };
+
+const ALL_ARTIFACT_SENSITIVE_PERMISSIONS: readonly PermissionCode[] = [
+  "payments:read",
+  "inventory:read",
+  "suppliers:read",
+  "sales:read",
+];
+
+function countCsvDataRows(csvContent: string): number {
+  const lines = csvContent.split(/\r?\n/).filter((line) => line.length > 0);
+  return Math.max(0, lines.length - 1);
+}
+
+function parseCsvRowValues(line: string): string[] {
+  const values: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      values.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  values.push(current);
+  return values;
+}
 
 export interface ReportDownloadPayload {
   reportId: string;
@@ -70,6 +107,23 @@ export class ReportsService {
     this.inventoryService =
       deps?.inventoryService ?? new InventoryService(prisma, permissionEngine);
     this.salesService = deps?.salesService ?? new SalesService(prisma, permissionEngine);
+  }
+
+  private resolveArtifactRequiredPermissions(row: Report): PermissionCode[] {
+    if (row.requiredPermissions && row.requiredPermissions.length > 0) {
+      return row.requiredPermissions as PermissionCode[];
+    }
+    // Conservative derivation for legacy artifacts without persisted sensitivity metadata
+    if (row.reportType === "FAILED_PAYMENTS") {
+      return ["payments:read"];
+    }
+    if (row.reportType === "INVENTORY_REPLENISHMENT") {
+      return ["inventory:read", "suppliers:read"];
+    }
+    if (row.reportType === "SALES_SUMMARY") {
+      return ["sales:read"];
+    }
+    throw new AppError(403, BUSINESS_ERROR_CODES.PERMISSION_DENIED, "Unsupported report type.");
   }
 
   private mapMetadata(row: Report): ReportMetadataDto {
@@ -169,6 +223,17 @@ export class ReportsService {
     const fileName = sanitizeDownloadFileName(rawFileName);
     const expiresAt = new Date(Date.now() + REPORT_EXPIRY_DAYS * 86_400_000);
 
+    const canReadSuppliers =
+      input.reportType === "INVENTORY_REPLENISHMENT"
+        ? hasServicePermission(this.permissionEngine, ctx, "suppliers:read")
+        : false;
+    const artifactRequiredPermissions: PermissionCode[] =
+      input.reportType === "INVENTORY_REPLENISHMENT"
+        ? canReadSuppliers
+          ? ["inventory:read", "suppliers:read"]
+          : ["inventory:read"]
+        : [...SOURCE_DATA_PERMISSIONS[input.reportType]];
+
     // Create initial PENDING record first so any subsequent generation error records FAILED honestly
     const pendingRow = await this.prisma.report.create({
       data: {
@@ -180,6 +245,7 @@ export class ReportsService {
         fileName,
         mimeType: "text/csv; charset=utf-8",
         rowCount: 0,
+        requiredPermissions: artifactRequiredPermissions,
         filtersJson: input.filters as unknown as Prisma.InputJsonValue,
         expiresAt,
       },
@@ -199,15 +265,89 @@ export class ReportsService {
           },
           { maxExportRows: MAX_REPORT_ROWS },
         );
+        if (
+          analysis.summary.totalFailedPayments > MAX_REPORT_ROWS ||
+          analysis.items.length > MAX_REPORT_ROWS
+        ) {
+          throw new AppError(
+            422,
+            BUSINESS_ERROR_CODES.VALIDATION_ERROR,
+            `Export exceeds maximum supported limit of ${MAX_REPORT_ROWS} rows. Narrow filters before generating.`,
+          );
+        }
         csvContent = this.buildCsvForFailedPayments(analysis.items);
         rowCount = analysis.items.length;
+
+        // Semantic verification: row count & exact paise financial total match source dataset
+        if (countCsvDataRows(csvContent) !== analysis.summary.totalFailedPayments) {
+          throw new AppError(
+            500,
+            "VERIFICATION_FAILED",
+            "Failed payments CSV row count does not match analyzed dataset total.",
+          );
+        }
+        const dataLines = csvContent
+          .split(/\r?\n/)
+          .filter((l) => l.length > 0)
+          .slice(1);
+        let csvTotalPaise = 0;
+        for (const line of dataLines) {
+          const cols = parseCsvRowValues(line);
+          csvTotalPaise += decimalToPaise(cols[3] ?? "0.00");
+        }
+        if (paiseToInrString(csvTotalPaise) !== analysis.summary.totalFailedAmountInr) {
+          throw new AppError(
+            500,
+            "VERIFICATION_FAILED",
+            "Failed payments CSV financial total does not match analyzed dataset total.",
+          );
+        }
       } else if (input.reportType === "INVENTORY_REPLENISHMENT") {
-        const canReadSuppliers = hasServicePermission(this.permissionEngine, ctx, "suppliers:read");
         const replenishment = await this.inventoryService.previewReplenishment(ctx, input.filters);
-        const boundedItems = replenishment.flatItems.slice(0, MAX_REPORT_ROWS);
-        csvContent = this.buildCsvForReplenishment(boundedItems, canReadSuppliers);
-        rowCount = boundedItems.length;
+        if (replenishment.flatItems.length > MAX_REPORT_ROWS) {
+          throw new AppError(
+            422,
+            BUSINESS_ERROR_CODES.VALIDATION_ERROR,
+            `Inventory export exceeds maximum supported limit of ${MAX_REPORT_ROWS} rows (${replenishment.flatItems.length} matched). Narrow filters instead of truncating.`,
+          );
+        }
+        csvContent = this.buildCsvForReplenishment(replenishment.flatItems, canReadSuppliers);
+        rowCount = replenishment.flatItems.length;
+
+        // Semantic verification: row count, reorder unit sum, and column-level supplier redaction
+        const lines = csvContent.split(/\r?\n/).filter((l) => l.length > 0);
+        const header = lines[0] ?? "";
+        if (
+          !canReadSuppliers &&
+          (header.includes("Supplier Code") || header.includes("Supplier Name"))
+        ) {
+          throw new AppError(
+            500,
+            "VERIFICATION_FAILED",
+            "Redacted inventory CSV unexpectedly contained supplier columns.",
+          );
+        }
+        if (countCsvDataRows(csvContent) !== replenishment.flatItems.length) {
+          throw new AppError(
+            500,
+            "VERIFICATION_FAILED",
+            "Inventory CSV row count does not match replenishment dataset.",
+          );
+        }
+        let csvReorderUnits = 0;
+        for (const line of lines.slice(1)) {
+          const cols = parseCsvRowValues(line);
+          csvReorderUnits += Number(cols[6] ?? "0");
+        }
+        if (csvReorderUnits !== replenishment.totalReorderUnits) {
+          throw new AppError(
+            500,
+            "VERIFICATION_FAILED",
+            "Inventory CSV reorder unit total does not match replenishment calculation.",
+          );
+        }
       } else {
+        // SALES_SUMMARY is explicitly a bounded Top-25 products summary report
         const topProducts = await this.salesService.getTopProducts(ctx, {
           from: input.filters.from,
           to: input.filters.to,
@@ -216,6 +356,9 @@ export class ReportsService {
         });
         csvContent = this.buildCsvForSalesSummary(topProducts.items);
         rowCount = topProducts.items.length;
+        if (countCsvDataRows(csvContent) !== rowCount) {
+          throw new AppError(500, "VERIFICATION_FAILED", "Sales summary CSV row count mismatch.");
+        }
       }
 
       const checksumSha256 = computeSha256Hex(csvContent);
@@ -265,10 +408,55 @@ export class ReportsService {
     assertServicePermissions(this.permissionEngine, ctx, ["reports:generate"]);
     const canReadAll = hasServicePermission(this.permissionEngine, ctx, "workflows:read_all");
 
+    const allowedReportTypes = (
+      Object.keys(SOURCE_DATA_PERMISSIONS) as Array<ReportGenerateRequest["reportType"]>
+    ).filter((rt) =>
+      SOURCE_DATA_PERMISSIONS[rt].every((perm) =>
+        hasServicePermission(this.permissionEngine, ctx, perm),
+      ),
+    );
+
+    if (
+      allowedReportTypes.length === 0 ||
+      (query.reportType && !allowedReportTypes.includes(query.reportType))
+    ) {
+      return {
+        items: [],
+        pagination: buildPaginationMeta(query.page, query.limit, 0),
+      };
+    }
+
+    const missingPermissions = ALL_ARTIFACT_SENSITIVE_PERMISSIONS.filter(
+      (perm) => !hasServicePermission(this.permissionEngine, ctx, perm),
+    );
+    const canReadSuppliers = hasServicePermission(this.permissionEngine, ctx, "suppliers:read");
+
+    const andConditions: Prisma.ReportWhereInput[] = [];
+    if (missingPermissions.length > 0) {
+      andConditions.push({
+        NOT: {
+          requiredPermissions: {
+            hasSome: missingPermissions,
+          },
+        },
+      });
+    }
+    if (!canReadSuppliers) {
+      andConditions.push({
+        NOT: {
+          AND: [
+            { reportType: "INVENTORY_REPLENISHMENT" },
+            { requiredPermissions: { isEmpty: true } },
+          ],
+        },
+      });
+    }
+
     const where: Prisma.ReportWhereInput = {
       ...(canReadAll ? {} : { ownerUserId: ctx.actor.userId }),
-      ...(query.reportType ? { reportType: query.reportType } : {}),
+      reportType: query.reportType ? query.reportType : { in: allowedReportTypes },
       ...(query.status ? { status: query.status } : {}),
+      ...(andConditions.length > 0 ? { AND: andConditions } : {}),
     };
 
     const { skip, take } = computePaginationOffset(query.page, query.limit);
@@ -311,11 +499,8 @@ export class ReportsService {
       resourceOwnerId: row.ownerUserId,
     });
 
-    const sourcePerms =
-      SOURCE_DATA_PERMISSIONS[row.reportType as ReportGenerateRequest["reportType"]];
-    if (sourcePerms) {
-      assertServicePermissions(this.permissionEngine, ctx, sourcePerms);
-    }
+    const requiredPerms = this.resolveArtifactRequiredPermissions(row);
+    assertServicePermissions(this.permissionEngine, ctx, requiredPerms);
 
     return this.mapMetadata(row);
   }
@@ -339,13 +524,9 @@ export class ReportsService {
       resourceOwnerId: row.ownerUserId,
     });
 
-    // Enforce CURRENT underlying source-data permission even for previously generated reports
-    const sourcePerms =
-      SOURCE_DATA_PERMISSIONS[row.reportType as ReportGenerateRequest["reportType"]];
-    if (!sourcePerms) {
-      throw new AppError(403, BUSINESS_ERROR_CODES.PERMISSION_DENIED, "Unsupported report type.");
-    }
-    assertServicePermissions(this.permissionEngine, ctx, sourcePerms);
+    // Enforce CURRENT underlying source-data & artifact sensitivity permissions
+    const requiredPerms = this.resolveArtifactRequiredPermissions(row);
+    assertServicePermissions(this.permissionEngine, ctx, requiredPerms);
 
     if (row.status !== "GENERATED" || row.contentBytes === null || !row.checksumSha256) {
       throw new AppError(

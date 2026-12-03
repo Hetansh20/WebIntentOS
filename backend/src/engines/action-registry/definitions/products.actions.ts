@@ -9,6 +9,7 @@ import {
 import type { BusinessServicesBundle } from "../../../modules/business.wiring.js";
 import { toBusinessAuthorizationContext } from "../action-context.js";
 import { createActionCost } from "../action-cost.js";
+import { buildCanonicalScope } from "../action-scope.js";
 import { defineAction, type AnyActionDefinition } from "../action.types.js";
 import type { z } from "zod";
 
@@ -37,10 +38,13 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
           "q",
           "categorySlug",
           "categoryId",
+          "supplierId",
           "isPremium",
           "isActive",
           "minPrice",
           "maxPrice",
+          "page",
+          "limit",
         ],
         description: "Catalog products matching the specified filter scope are resolved.",
       },
@@ -48,18 +52,42 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
     inputPorts: [
       { key: "q", type: "STRING", required: false, description: "Search term for SKU or name" },
       { key: "categorySlug", type: "STRING", required: false, description: "Category slug filter" },
-      { key: "supplierId", type: "UUID", required: false, description: "Supplier UUID filter" },
+      {
+        key: "supplierId",
+        type: "SUPPLIER_ID",
+        required: false,
+        description: "Supplier UUID filter",
+      },
       { key: "isPremium", type: "BOOLEAN", required: false, description: "Premium tier filter" },
       { key: "isActive", type: "BOOLEAN", required: false, description: "Active SKU filter" },
+      {
+        key: "minPrice",
+        type: "NUMBER",
+        required: false,
+        description: "Minimum INR price filter",
+      },
+      {
+        key: "maxPrice",
+        type: "NUMBER",
+        required: false,
+        description: "Maximum INR price filter",
+      },
     ],
     outputPorts: [
       {
         key: "productIds",
-        type: "UUID_ARRAY",
+        type: "PRODUCT_ID_LIST",
         maxItems: 100,
-        description: "Matched product UUIDs",
+        description:
+          "Current-page matched product UUIDs (check isCompleteDataset before assuming full scope)",
       },
       { key: "matchingCount", type: "NUMBER", description: "Total matched product count" },
+      { key: "returnedCount", type: "NUMBER", description: "Current-page returned product count" },
+      {
+        key: "isCompleteDataset",
+        type: "BOOLEAN",
+        description: "True only if returnedCount === matchingCount on page 1",
+      },
     ],
     dependencies: [],
     cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
@@ -89,11 +117,20 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
         toBusinessAuthorizationContext(ctx),
         input,
       );
+      const { fingerprint } = buildCanonicalScope(
+        "products.search",
+        input as Record<string, unknown>,
+        { excludePagination: true },
+      );
       return {
         items: res.items,
         pagination: res.pagination,
         productIds: res.items.map((p) => p.id),
         matchingCount: res.pagination.totalItems,
+        returnedCount: res.items.length,
+        isCompleteDataset:
+          res.pagination.page === 1 && res.items.length === res.pagination.totalItems,
+        canonicalFilterScopeId: fingerprint,
         appliedFilters: {
           ...(input.q ? { q: input.q } : {}),
           ...(input.categorySlug ? { categorySlug: input.categorySlug } : {}),
@@ -101,6 +138,8 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
           ...(input.supplierId ? { supplierId: input.supplierId } : {}),
           ...(input.isPremium !== undefined ? { isPremium: input.isPremium } : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          ...(input.minPrice !== undefined ? { minPrice: input.minPrice } : {}),
+          ...(input.maxPrice !== undefined ? { maxPrice: input.maxPrice } : {}),
         },
       };
     },
@@ -138,8 +177,9 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
     inputPorts: [
       {
         key: "ids",
-        type: "UUID_ARRAY",
+        type: "PRODUCT_ID_LIST",
         required: true,
+        minItems: 2,
         maxItems: 10,
         description: "2 to 10 unique product UUIDs to compare",
       },
@@ -147,7 +187,7 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
     outputPorts: [
       {
         key: "products",
-        type: "JSON_FILTER",
+        type: "PRODUCT_COMPARISON_RESULT",
         maxItems: 10,
         description: "Compared ProductDto records",
       },
@@ -158,7 +198,7 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
         optional: true,
         outputPortKey: "productIds",
         targetInputKey: "ids",
-        compatibleTypes: ["UUID_ARRAY"],
+        compatibleTypes: ["PRODUCT_ID_LIST"],
       },
     ],
     cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 1 }),
@@ -196,7 +236,7 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
     version: 1,
     title: "Update Product Prices",
     description:
-      "Prepare an exact before/after price preview or execute an approved transactional price update.",
+      "Prepare an exact before/after price preview (persists a scoped OperationConfirmation record without mutating catalog prices); autonomous EXECUTE is blocked until Phase 10.",
     category: "PRODUCTS",
     inputSchema: productsUpdatePriceInputSchema,
     outputSchema: productsUpdatePriceOutputSchema,
@@ -235,13 +275,13 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
     inputPorts: [
       {
         key: "request",
-        type: "JSON_FILTER",
+        type: "PRICE_ADJUSTMENT_REQUEST",
         required: false,
         description: "Price preview selection and adjustment payload (PREPARE mode)",
       },
       {
         key: "confirmationId",
-        type: "UUID",
+        type: "CONFIRMATION_ID",
         required: false,
         description: "Server-issued confirmation UUID (EXECUTE mode)",
       },
@@ -249,24 +289,16 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
     outputPorts: [
       {
         key: "preview",
-        type: "JSON_FILTER",
+        type: "MUTATION_PREVIEW_RESULT",
         description: "Before/after preview payload with confirmationId",
       },
       {
         key: "result",
-        type: "JSON_FILTER",
+        type: "MUTATION_EXECUTED_RESULT",
         description: "Verified confirmed update result",
       },
     ],
-    dependencies: [
-      {
-        actionId: "products.search",
-        optional: true,
-        outputPortKey: "productIds",
-        targetInputKey: "request",
-        compatibleTypes: ["JSON_FILTER"],
-      },
-    ],
+    dependencies: [],
     cost: createActionCost({
       baseCost: 1,
       databaseCost: 2,

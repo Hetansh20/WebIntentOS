@@ -2,36 +2,23 @@ import "dotenv/config";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertSafeTestDatabaseUrl } from "../src/database/test-db-guard.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const backendDir = path.resolve(__dirname, "..");
 
-const testDbUrl = process.env.TEST_DATABASE_URL;
-if (!testDbUrl) {
-  console.error("TEST_DATABASE_URL is required to run database integration tests.");
-  process.exit(1);
-}
-
-let parsed: URL;
-try {
-  parsed = new URL(testDbUrl);
-} catch {
-  console.error("TEST_DATABASE_URL is not a valid URL.");
-  process.exit(1);
-}
-
-const dbName = parsed.pathname.replace(/^\//, "");
-if (!dbName.endsWith("_test")) {
-  console.error(
-    `Refusing to run integration tests against non-test database '${dbName}'. Database name must end with '_test'.`,
-  );
-  process.exit(1);
-}
+const verifiedTarget = assertSafeTestDatabaseUrl({
+  testDatabaseUrl: process.env.TEST_DATABASE_URL,
+  devDatabaseUrl: process.env.DATABASE_URL,
+});
+const testDbUrl = verifiedTarget.url;
+const dbName = verifiedTarget.databaseName;
 
 const envWithTestDb: NodeJS.ProcessEnv = {
   ...process.env,
   DATABASE_URL: testDbUrl,
+  INTENTFLOW_TEST_GUARD_VERIFIED: "1",
 };
 
 console.log(`Applying Prisma migrations to isolated test database '${dbName}'...`);

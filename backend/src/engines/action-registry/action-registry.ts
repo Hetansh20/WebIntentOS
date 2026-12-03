@@ -10,6 +10,7 @@ import {
 } from "@intentflow/shared";
 import type { PermissionEngine } from "../permissions/permission.engine.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
+import { createFailClosedExecutionContextResolver } from "./action-context.js";
 import { projectAiSafeCatalogueEntry, projectPublicMetadata } from "./action-catalogue.js";
 import {
   assertActorAuthorizedForAction,
@@ -23,15 +24,41 @@ import {
   type ActionDefinition,
   type ActionExecutionContext,
   type AnyActionDefinition,
+  type ApprovalAuthority,
+  type ExecutionContextResolver,
 } from "./action.types.js";
 
+function deepCloneAndFreezePlain<T>(value: T): T {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map((item) => deepCloneAndFreezePlain(item))) as unknown as T;
+  }
+  const cloned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    cloned[k] = deepCloneAndFreezePlain(v);
+  }
+  return Object.freeze(cloned) as T;
+}
+
+export interface ActionRegistryOptions {
+  executionContextResolver?: ExecutionContextResolver;
+  approvalAuthority?: ApprovalAuthority;
+}
+
 export class ActionRegistry {
-  private readonly definitions = new Map<ActionId, AnyActionDefinition>();
+  readonly #definitions = new Map<ActionId, AnyActionDefinition>();
   private readonly permissionEngine: PermissionEngine;
+  private readonly executionContextResolver: ExecutionContextResolver;
+  private readonly approvalAuthority?: ApprovalAuthority;
   private frozen = false;
 
-  constructor(permissionEngine: PermissionEngine) {
+  constructor(permissionEngine: PermissionEngine, options?: ActionRegistryOptions) {
     this.permissionEngine = permissionEngine;
+    this.executionContextResolver =
+      options?.executionContextResolver ?? createFailClosedExecutionContextResolver();
+    this.approvalAuthority = options?.approvalAuthority;
   }
 
   register<TInput, TOutput>(definition: ActionDefinition<TInput, TOutput>): this {
@@ -47,7 +74,7 @@ export class ActionRegistry {
     const normalized = defineAction(definition);
     validateActionDefinition(normalized);
 
-    if (this.definitions.has(definition.id)) {
+    if (this.#definitions.has(definition.id)) {
       throw new ActionRegistryError({
         statusCode: 500,
         code: ACTION_ERROR_CODES.ACTION_ALREADY_REGISTERED,
@@ -56,7 +83,39 @@ export class ActionRegistry {
       });
     }
 
-    this.definitions.set(definition.id, Object.freeze({ ...normalized }));
+    const deeplyFrozenDef: AnyActionDefinition = Object.freeze({
+      id: normalized.id,
+      version: normalized.version,
+      title: normalized.title,
+      description: normalized.description,
+      category: normalized.category,
+      inputSchema: normalized.inputSchema,
+      outputSchema: normalized.outputSchema,
+      requiredPermissions: deepCloneAndFreezePlain(normalized.requiredPermissions),
+      ...(normalized.dynamicPermissionResolver
+        ? { dynamicPermissionResolver: normalized.dynamicPermissionResolver }
+        : {}),
+      ...(normalized.dynamicPermissionHint
+        ? { dynamicPermissionHint: normalized.dynamicPermissionHint }
+        : {}),
+      riskLevel: normalized.riskLevel,
+      sideEffect: normalized.sideEffect,
+      approvalPolicy: normalized.approvalPolicy,
+      preconditions: deepCloneAndFreezePlain(normalized.preconditions),
+      effects: deepCloneAndFreezePlain(normalized.effects),
+      inputPorts: deepCloneAndFreezePlain(normalized.inputPorts),
+      outputPorts: deepCloneAndFreezePlain(normalized.outputPorts),
+      dependencies: deepCloneAndFreezePlain(normalized.dependencies),
+      cost: deepCloneAndFreezePlain(normalized.cost),
+      timeoutMs: normalized.timeoutMs,
+      retryPolicy: deepCloneAndFreezePlain(normalized.retryPolicy),
+      idempotency: deepCloneAndFreezePlain(normalized.idempotency),
+      verification: deepCloneAndFreezePlain(normalized.verification),
+      businessServiceName: normalized.businessServiceName,
+      handler: normalized.handler,
+    });
+
+    this.#definitions.set(definition.id, deeplyFrozenDef);
     return this;
   }
 
@@ -70,7 +129,7 @@ export class ActionRegistry {
   }
 
   assertAllRequiredActionsRegistered(): void {
-    const missing = ACTION_IDS.filter((id) => !this.definitions.has(id));
+    const missing = ACTION_IDS.filter((id) => !this.#definitions.has(id));
     if (missing.length > 0) {
       throw new ActionRegistryError({
         statusCode: 500,
@@ -84,10 +143,10 @@ export class ActionRegistry {
   has(actionId: string): actionId is ActionId {
     const parsed = actionIdSchema.safeParse(actionId);
     if (!parsed.success) return false;
-    return this.definitions.has(parsed.data);
+    return this.#definitions.has(parsed.data);
   }
 
-  get(actionId: string): AnyActionDefinition {
+  private resolveInternalDefinition(actionId: string): AnyActionDefinition {
     const parsed = actionIdSchema.safeParse(actionId);
     if (!parsed.success) {
       throw new ActionRegistryError({
@@ -97,7 +156,7 @@ export class ActionRegistry {
         classification: "PERMANENT",
       });
     }
-    const def = this.definitions.get(parsed.data);
+    const def = this.#definitions.get(parsed.data);
     if (!def) {
       throw new ActionRegistryError({
         statusCode: 404,
@@ -110,7 +169,7 @@ export class ActionRegistry {
   }
 
   list(): PublicActionMetadata[] {
-    return [...this.definitions.values()]
+    return [...this.#definitions.values()]
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((def) => projectPublicMetadata(def));
   }
@@ -120,11 +179,11 @@ export class ActionRegistry {
   }
 
   getPublicMetadata(actionId: string): PublicActionMetadata {
-    return projectPublicMetadata(this.get(actionId));
+    return projectPublicMetadata(this.resolveInternalDefinition(actionId));
   }
 
   getCatalogueForActor(actor: AuthenticatedUser): PublicActionMetadata[] {
-    return [...this.definitions.values()]
+    return [...this.#definitions.values()]
       .filter(
         (def) => this.permissionEngine.evaluatePermissions(actor, def.requiredPermissions).allowed,
       )
@@ -136,7 +195,7 @@ export class ActionRegistry {
     actor: AuthenticatedUser,
     options?: { includeUnavailable?: boolean },
   ): AiSafeActionCatalogueEntry[] {
-    const entries = [...this.definitions.values()]
+    const entries = [...this.#definitions.values()]
       .sort((a, b) => a.id.localeCompare(b.id))
       .map((def) =>
         projectAiSafeCatalogueEntry({
@@ -153,7 +212,7 @@ export class ActionRegistry {
   }
 
   validateInput(actionId: string, rawInput: unknown): unknown {
-    const def = this.get(actionId);
+    const def = this.resolveInternalDefinition(actionId);
     const parsed = def.inputSchema.safeParse(rawInput);
     if (!parsed.success) {
       throw new ActionRegistryError({
@@ -174,7 +233,7 @@ export class ActionRegistry {
   }
 
   validateOutput(actionId: string, rawOutput: unknown): unknown {
-    const def = this.get(actionId);
+    const def = this.resolveInternalDefinition(actionId);
     const parsed = def.outputSchema.safeParse(rawOutput);
     if (!parsed.success) {
       throw new ActionRegistryError({
@@ -195,7 +254,7 @@ export class ActionRegistry {
   }
 
   resolveRequiredPermissions(actionId: string, rawInput?: unknown): PermissionCode[] {
-    const def = this.get(actionId);
+    const def = this.resolveInternalDefinition(actionId);
     const validatedInput =
       rawInput !== undefined ? this.validateInput(actionId, rawInput) : undefined;
     return resolveRequiredPermissionsForAction(def, validatedInput);
@@ -206,7 +265,7 @@ export class ActionRegistry {
     actor: AuthenticatedUser,
     rawInput?: unknown,
   ): PermissionCode[] {
-    const def = this.get(actionId);
+    const def = this.resolveInternalDefinition(actionId);
     const validatedInput =
       rawInput !== undefined ? this.validateInput(actionId, rawInput) : undefined;
     return assertActorAuthorizedForAction({
@@ -222,30 +281,34 @@ export class ActionRegistry {
     rawInput: unknown,
     ctx: ActionExecutionContext,
   ): Promise<TOutput> {
-    const def = this.get(actionId);
+    const def = this.resolveInternalDefinition(actionId);
 
-    // 1. Validate input strictly before resolving dynamic permissions or invoking services
+    // 1. Resolve fresh DB-backed user, role, permissions, and session state (never trust stale snapshot)
+    const resolvedCtx = await this.executionContextResolver.resolveExecutionContext(ctx);
+
+    // 2. Validate input strictly before resolving dynamic permissions or invoking services
     const validatedInput = this.validateInput(def.id, rawInput);
 
-    // 2. Re-evaluate static + input-dependent dynamic permissions on every execution
+    // 3. Re-evaluate static + input-dependent dynamic permissions against fresh DB grants
     assertActorAuthorizedForAction({
       permissionEngine: this.permissionEngine,
-      actor: ctx.actor,
+      actor: resolvedCtx.actor,
       definition: def,
       validatedInput,
     });
 
-    // 3. Enforce approval gate for consequential business mutations
-    assertApprovalPolicySatisfied({
+    // 4. Enforce approval gate for consequential business mutations
+    await assertApprovalPolicySatisfied({
       definition: def,
       validatedInput,
-      ctx,
+      ctx: resolvedCtx,
+      approvalAuthority: this.approvalAuthority,
     });
 
-    // 4. Execute underlying Layer 7 business service adapter
-    const rawOutput = await def.handler(validatedInput, ctx);
+    // 5. Execute underlying Layer 7 business service adapter
+    const rawOutput = await def.handler(validatedInput, resolvedCtx);
 
-    // 5. Validate output contract strictly before returning to caller/planner
+    // 6. Validate output contract strictly before returning to caller/planner
     return this.validateOutput(def.id, rawOutput) as TOutput;
   }
 }

@@ -27,9 +27,62 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
 // Memory-only CSRF token cache; never persisted to localStorage or sessionStorage.
 let cachedCsrfToken: string | null = null;
+let activeSessionEpoch = 1;
+let activeSessionAbortController = new AbortController();
 
 export function clearCachedCsrfToken(): void {
   cachedCsrfToken = null;
+}
+
+export function resetSessionRequestEpoch(): number {
+  activeSessionEpoch += 1;
+  activeSessionAbortController.abort();
+  activeSessionAbortController = new AbortController();
+  return activeSessionEpoch;
+}
+
+export function getSessionRequestEpoch(): number {
+  return activeSessionEpoch;
+}
+
+function createCombinedAbortControl(timeoutMs: number, externalSignal?: AbortSignal) {
+  if (externalSignal?.aborted) {
+    throw new ApiClientError(0, "REQUEST_ABORTED", "Request was cancelled.");
+  }
+
+  const epochAtStart = activeSessionEpoch;
+  const sessionSignal = activeSessionAbortController.signal;
+  if (sessionSignal.aborted) {
+    throw new ApiClientError(0, "REQUEST_ABORTED", "Request was cancelled due to session change.");
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  const onSessionAbort = () => controller.abort();
+
+  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+  sessionSignal.addEventListener("abort", onSessionAbort, { once: true });
+
+  return {
+    signal: controller.signal,
+    epochAtStart,
+    assertSameEpoch: () => {
+      if (epochAtStart !== activeSessionEpoch || externalSignal?.aborted) {
+        throw new ApiClientError(
+          0,
+          "REQUEST_ABORTED",
+          "Request was cancelled due to session transition.",
+        );
+      }
+    },
+    cleanup: () => {
+      window.clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+      sessionSignal.removeEventListener("abort", onSessionAbort);
+    },
+  };
 }
 
 export interface RequestJsonOptions {
@@ -112,11 +165,7 @@ export async function requestAndValidate<TSchema extends z.ZodTypeAny>(
   options: RequestJsonOptions = {},
 ): Promise<{ status: number; data: z.infer<TSchema>; correlationId?: string }> {
   const timeoutMs = options.timeoutMs ?? 8_000;
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  const onExternalAbort = () => controller.abort();
-  options.signal?.addEventListener("abort", onExternalAbort, { once: true });
+  const abortControl = createCombinedAbortControl(timeoutMs, options.signal);
 
   try {
     const response = await fetch(url, {
@@ -125,11 +174,14 @@ export async function requestAndValidate<TSchema extends z.ZodTypeAny>(
       headers: {
         Accept: "application/json",
       },
-      signal: controller.signal,
+      signal: abortControl.signal,
     });
+
+    abortControl.assertSameEpoch();
 
     const headerCorrelationId = response.headers.get("x-correlation-id") ?? undefined;
     const rawBody = await parseJsonResponse(response, headerCorrelationId);
+    abortControl.assertSameEpoch();
 
     const allowed = options.allowStatusCodes ?? [];
     if (!response.ok && !allowed.includes(response.status)) {
@@ -160,8 +212,7 @@ export async function requestAndValidate<TSchema extends z.ZodTypeAny>(
     }
     throw new ApiClientError(0, "NETWORK_ERROR", "Unable to reach the IntentFlow backend server.");
   } finally {
-    window.clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onExternalAbort);
+    abortControl.cleanup();
   }
 }
 
@@ -183,11 +234,7 @@ export async function mutateJsonAndValidate<TSchema extends z.ZodTypeAny>(
   const method = options.method ?? "POST";
   const csrfToken = options.skipCsrf ? undefined : await ensureCsrfToken(options);
 
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  const onExternalAbort = () => controller.abort();
-  options.signal?.addEventListener("abort", onExternalAbort, { once: true });
+  const abortControl = createCombinedAbortControl(timeoutMs, options.signal);
 
   try {
     const headers: Record<string, string> = {
@@ -206,11 +253,14 @@ export async function mutateJsonAndValidate<TSchema extends z.ZodTypeAny>(
       credentials: "include",
       headers,
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-      signal: controller.signal,
+      signal: abortControl.signal,
     });
+
+    abortControl.assertSameEpoch();
 
     const headerCorrelationId = response.headers.get("x-correlation-id") ?? undefined;
     const rawBody = await parseJsonResponse(response, headerCorrelationId);
+    abortControl.assertSameEpoch();
 
     const allowed = options.allowStatusCodes ?? [];
     if (!response.ok && !allowed.includes(response.status)) {
@@ -245,8 +295,7 @@ export async function mutateJsonAndValidate<TSchema extends z.ZodTypeAny>(
     }
     throw new ApiClientError(0, "NETWORK_ERROR", "Unable to reach the IntentFlow backend server.");
   } finally {
-    window.clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onExternalAbort);
+    abortControl.cleanup();
   }
 }
 
@@ -269,11 +318,7 @@ export async function downloadProtectedCsvFile(
   options: RequestJsonOptions = {},
 ): Promise<{ fileName: string; sha256?: string; byteLength: number }> {
   const timeoutMs = options.timeoutMs ?? 15_000;
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  const onExternalAbort = () => controller.abort();
-  options.signal?.addEventListener("abort", onExternalAbort, { once: true });
+  const abortControl = createCombinedAbortControl(timeoutMs, options.signal);
 
   try {
     const response = await fetch(url, {
@@ -282,8 +327,10 @@ export async function downloadProtectedCsvFile(
       headers: {
         Accept: "text/csv, application/json",
       },
-      signal: controller.signal,
+      signal: abortControl.signal,
     });
+
+    abortControl.assertSameEpoch();
 
     const headerCorrelationId = response.headers.get("x-correlation-id") ?? undefined;
     const contentType = response.headers.get("content-type") ?? "";
@@ -306,6 +353,7 @@ export async function downloadProtectedCsvFile(
     }
 
     const blob = await response.blob();
+    abortControl.assertSameEpoch();
     const fileName = extractSafeFileName(
       response.headers.get("content-disposition"),
       fallbackFileName,
@@ -339,7 +387,6 @@ export async function downloadProtectedCsvFile(
     }
     throw new ApiClientError(0, "NETWORK_ERROR", "Unable to download report from backend.");
   } finally {
-    window.clearTimeout(timer);
-    options.signal?.removeEventListener("abort", onExternalAbort);
+    abortControl.cleanup();
   }
 }

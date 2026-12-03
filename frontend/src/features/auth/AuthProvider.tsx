@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
-import { clearCachedCsrfToken } from "../../services/api-client";
+import { clearCachedCsrfToken, resetSessionRequestEpoch } from "../../services/api-client";
 import { fetchCurrentUser, loginWithCredentials, logoutSession } from "./auth.api";
 import {
   AUTH_ME_QUERY_KEY,
@@ -31,13 +31,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         : "unauthenticated";
 
   const clearBusinessCaches = React.useCallback(async () => {
+    resetSessionRequestEpoch();
     await queryClient.cancelQueries({
       predicate: (query) => query.queryKey[0] !== "auth",
     });
     queryClient.removeQueries({
       predicate: (query) => query.queryKey[0] !== "auth",
     });
+    queryClient.getMutationCache().clear();
   }, [queryClient]);
+
+  const prevIdentityRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const nextIdentity = user ? `${user.id}:${user.role}:${user.email}` : null;
+    if (prevIdentityRef.current !== null && prevIdentityRef.current !== nextIdentity) {
+      void clearBusinessCaches();
+    }
+    prevIdentityRef.current = nextIdentity;
+  }, [user, clearBusinessCaches]);
 
   const login = React.useCallback(
     async (input: LoginRequest): Promise<AuthenticatedUserDto> => {

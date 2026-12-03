@@ -38,14 +38,14 @@ export function createSupplierActions(services: BusinessServicesBundle): AnyActi
     inputPorts: [
       {
         key: "productIds",
-        type: "UUID_ARRAY",
+        type: "PRODUCT_ID_LIST",
         required: false,
         maxItems: 100,
         description: "Product UUIDs to map to default suppliers",
       },
       {
         key: "supplierIds",
-        type: "UUID_ARRAY",
+        type: "SUPPLIER_ID_LIST",
         required: false,
         maxItems: 50,
         description: "Explicit supplier UUIDs to resolve",
@@ -55,7 +55,7 @@ export function createSupplierActions(services: BusinessServicesBundle): AnyActi
     outputPorts: [
       {
         key: "suppliers",
-        type: "JSON_FILTER",
+        type: "SUPPLIER_RESOLUTION_RESULT",
         description: "Resolved SupplierSummaryDto records",
       },
       {
@@ -70,14 +70,14 @@ export function createSupplierActions(services: BusinessServicesBundle): AnyActi
         optional: true,
         outputPortKey: "productIds",
         targetInputKey: "productIds",
-        compatibleTypes: ["UUID_ARRAY"],
+        compatibleTypes: ["PRODUCT_ID_LIST"],
       },
       {
         actionId: "inventory.search",
         optional: true,
         outputPortKey: "productIds",
         targetInputKey: "productIds",
-        compatibleTypes: ["UUID_ARRAY"],
+        compatibleTypes: ["PRODUCT_ID_LIST"],
       },
     ],
     cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),

@@ -5,6 +5,10 @@ import { seedRbac } from "../prisma/seed/rbac.seed.js";
 import { seedSales } from "../prisma/seed/sales.seed.js";
 import type { BusinessAuthorizationContext } from "../src/business/authorization-context.js";
 import { closeDatabase, getPrismaClient, initDatabasePool } from "../src/database/client.js";
+import {
+  assertConnectedTestDatabaseIdentity,
+  assertSafeTestDatabaseUrl,
+} from "../src/database/test-db-guard.js";
 import { PermissionEngine } from "../src/engines/permissions/permission.engine.js";
 import { CategoriesService } from "../src/modules/categories/categories.service.js";
 import { DashboardService } from "../src/modules/dashboard/dashboard.service.js";
@@ -17,12 +21,11 @@ import { ReportsService } from "../src/modules/reports/reports.service.js";
 import { SalesService } from "../src/modules/sales/sales.service.js";
 import { SuppliersService } from "../src/modules/suppliers/suppliers.service.js";
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!testDbUrl || !new URL(testDbUrl).pathname.endsWith("_test")) {
-  throw new Error(
-    "Refusing to run Phase 04 business integration suite without an isolated *_test DB.",
-  );
-}
+const testDbUrl = assertSafeTestDatabaseUrl({
+  testDatabaseUrl: process.env.TEST_DATABASE_URL,
+  devDatabaseUrl:
+    process.env.INTENTFLOW_TEST_GUARD_VERIFIED === "1" ? undefined : process.env.DATABASE_URL,
+}).url;
 
 async function cleanAllTables(): Promise<void> {
   const prisma = getPrismaClient();
@@ -58,6 +61,7 @@ describe("Phase 04 Real PostgreSQL Business Services & Canonical Fixture Suite",
 
   beforeAll(async () => {
     initDatabasePool(testDbUrl);
+    await assertConnectedTestDatabaseIdentity(getPrismaClient());
     await cleanAllTables();
     const prisma = getPrismaClient();
 

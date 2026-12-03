@@ -4,14 +4,19 @@ import { seedRbac } from "../prisma/seed/rbac.seed.js";
 import { createApp } from "../src/app.js";
 import type { AuthEnvConfig } from "../src/config/env.js";
 import { closeDatabase, getPrismaClient, initDatabasePool } from "../src/database/client.js";
+import {
+  assertConnectedTestDatabaseIdentity,
+  assertSafeTestDatabaseUrl,
+} from "../src/database/test-db-guard.js";
 import { AuthRepository } from "../src/modules/auth/auth.repository.js";
 import { PasswordService } from "../src/security/password.service.js";
 import { createLogger } from "../src/utils/logger.js";
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!testDbUrl) {
-  throw new Error("TEST_DATABASE_URL is required for Phase 03 database auth integration tests.");
-}
+const testDbUrl = assertSafeTestDatabaseUrl({
+  testDatabaseUrl: process.env.TEST_DATABASE_URL,
+  devDatabaseUrl:
+    process.env.INTENTFLOW_TEST_GUARD_VERIFIED === "1" ? undefined : process.env.DATABASE_URL,
+}).url;
 
 const AUTH_TEST_CONFIG: AuthEnvConfig = {
   jwtSecret: "pg_integration_jwt_secret_key_with_32_plus_chars_1",
@@ -50,8 +55,9 @@ describe("Phase 03 Real PostgreSQL Auth & RBAC Integration Suite", () => {
     viewer: "PgInt!Viewer_7763",
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     initDatabasePool(testDbUrl);
+    await assertConnectedTestDatabaseIdentity(getPrismaClient());
   });
 
   afterAll(async () => {

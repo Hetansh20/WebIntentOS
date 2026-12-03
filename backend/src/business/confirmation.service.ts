@@ -101,6 +101,13 @@ export class OperationConfirmationService {
         });
 
         if (existingIdemp) {
+          if (existingIdemp.sessionId !== ctx.actor.sessionId) {
+            throw new AppError(
+              403,
+              BUSINESS_ERROR_CODES.CONFIRMATION_INVALID,
+              "Confirmation is bound to a different login session.",
+            );
+          }
           if (
             existingIdemp.id === confirmationId &&
             existingIdemp.status === "CONSUMED" &&
@@ -171,7 +178,8 @@ export class OperationConfirmationService {
         }
         if (existing.status === "EXPIRED" || existing.expiresAt.getTime() <= now.getTime()) {
           if (existing.status === "PENDING") {
-            await tx.operationConfirmation.updateMany({
+            // Persist EXPIRED outside the rolled-back transaction so status matches reality
+            await this.prisma.operationConfirmation.updateMany({
               where: { id: existing.id, status: "PENDING" },
               data: { status: "EXPIRED" },
             });

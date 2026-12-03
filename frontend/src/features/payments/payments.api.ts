@@ -94,6 +94,7 @@ const paymentFailureAnalysisResponseSchema = createApiSuccessSchema(
 
 export async function fetchPayments(
   params: PaymentListQueryParams,
+  options?: { signal?: AbortSignal },
 ): Promise<{ items: PaymentDto[]; pagination: PaginationMeta }> {
   const qs = buildQueryString({
     page: params.page ?? 1,
@@ -110,14 +111,20 @@ export async function fetchPayments(
     amountOperator: params.amountOperator,
     amountValue: params.amountValue,
   });
-  const res = await requestAndValidate(`${API_BASE_URL}/payments${qs}`, paymentListResponseSchema);
+  const res = await requestAndValidate(`${API_BASE_URL}/payments${qs}`, paymentListResponseSchema, {
+    signal: options?.signal,
+  });
   return res.data.data;
 }
 
-export async function fetchPaymentById(id: string): Promise<PaymentDto> {
+export async function fetchPaymentById(
+  id: string,
+  options?: { signal?: AbortSignal },
+): Promise<PaymentDto> {
   const res = await requestAndValidate(
     `${API_BASE_URL}/payments/${encodeURIComponent(id)}`,
     paymentDetailResponseSchema,
+    { signal: options?.signal },
   );
   return res.data.data.payment;
 }

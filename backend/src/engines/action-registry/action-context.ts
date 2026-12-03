@@ -1,12 +1,11 @@
-import { ACTION_ERROR_CODES, type ActionId } from "@intentflow/shared";
+import { ACTION_ERROR_CODES } from "@intentflow/shared";
 import type { BusinessAuthorizationContext } from "../../business/authorization-context.js";
+import type { PrismaClient } from "../../generated/prisma/client.js";
+import { AuthRepository } from "../../modules/auth/auth.repository.js";
+import { SessionService } from "../../security/session.service.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
 import { ActionRegistryError } from "./action-registry.errors.js";
-import {
-  TRUSTED_APPROVAL_BRAND,
-  type ActionExecutionContext,
-  type TrustedApprovalCapability,
-} from "./action.types.js";
+import type { ActionExecutionContext, ExecutionContextResolver } from "./action.types.js";
 
 export function createActionExecutionContext(params: {
   actor: AuthenticatedUser;
@@ -14,80 +13,116 @@ export function createActionExecutionContext(params: {
   workflowId?: string;
   stepId?: string;
   idempotencyKey?: string;
-  approvalCapability?: TrustedApprovalCapability;
+  approvalEvidenceId?: string;
   signal?: AbortSignal;
 }): ActionExecutionContext {
-  if (!params.actor || !params.actor.userId) {
+  if (!params.actor || !params.actor.userId || !params.actor.sessionId) {
     throw new ActionRegistryError({
       statusCode: 401,
       code: ACTION_ERROR_CODES.ACTION_PERMISSION_DENIED,
-      message: "Trusted actor identity is required to construct ActionExecutionContext.",
+      message:
+        "Trusted actor identity and sessionId are required to construct ActionExecutionContext.",
       classification: "AUTHORIZATION",
     });
   }
   return Object.freeze({
-    actor: params.actor,
+    actor: Object.freeze({
+      ...params.actor,
+      permissions: Object.freeze([...params.actor.permissions]),
+    }),
     correlationId: params.correlationId,
     ...(params.workflowId ? { workflowId: params.workflowId } : {}),
     ...(params.stepId ? { stepId: params.stepId } : {}),
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
-    ...(params.approvalCapability ? { approvalCapability: params.approvalCapability } : {}),
+    ...(params.approvalEvidenceId ? { approvalEvidenceId: params.approvalEvidenceId } : {}),
     ...(params.signal ? { signal: params.signal } : {}),
   });
 }
 
-export function createTrustedApprovalCapability(params: {
-  confirmationId: string;
-  issuedToUserId: string;
-  actionId: ActionId;
-  expiresAtIso: string;
-}): TrustedApprovalCapability {
-  return Object.freeze({
-    [TRUSTED_APPROVAL_BRAND]: true as const,
-    confirmationId: params.confirmationId,
-    issuedToUserId: params.issuedToUserId,
-    actionId: params.actionId,
-    expiresAtIso: params.expiresAtIso,
-  });
+/**
+ * Resolves a fresh, database-backed AuthenticatedUser & AuthSession from PostgreSQL
+ * on every ActionRegistry execution. Never trusts role or permission snapshots on ctx.actor.
+ */
+export function createDatabaseExecutionContextResolver(
+  prisma: PrismaClient,
+  sessionTtlSeconds = 3600,
+): ExecutionContextResolver {
+  const authRepository = new AuthRepository(prisma);
+  const sessionService = new SessionService(authRepository, sessionTtlSeconds);
+
+  return {
+    async resolveExecutionContext(ctx: ActionExecutionContext): Promise<ActionExecutionContext> {
+      const actor = ctx.actor;
+      if (!actor || !actor.userId || !actor.sessionId || typeof actor.sessionVersion !== "number") {
+        throw new ActionRegistryError({
+          statusCode: 401,
+          code: ACTION_ERROR_CODES.ACTION_PERMISSION_DENIED,
+          message:
+            "Execution requires a valid authenticated userId, sessionId, and sessionVersion.",
+          classification: "AUTHORIZATION",
+        });
+      }
+
+      let validationResult: Awaited<ReturnType<SessionService["validateSessionDetailed"]>>;
+      try {
+        validationResult = await sessionService.validateSessionDetailed(
+          actor.sessionId,
+          actor.userId,
+          actor.sessionVersion,
+        );
+      } catch {
+        throw new ActionRegistryError({
+          statusCode: 503,
+          code: ACTION_ERROR_CODES.ACTION_PERMISSION_DENIED,
+          message: "Database authorization check failed; failing closed.",
+          classification: "AUTHORIZATION",
+        });
+      }
+
+      if (!validationResult.valid) {
+        throw new ActionRegistryError({
+          statusCode: 401,
+          code: ACTION_ERROR_CODES.ACTION_PERMISSION_DENIED,
+          message: `Execution denied: session validation failed (${validationResult.reason}).`,
+          classification: "AUTHORIZATION",
+          details: { reason: validationResult.reason },
+        });
+      }
+
+      const freshActor: AuthenticatedUser = Object.freeze({
+        userId: validationResult.user.id,
+        email: validationResult.user.email,
+        name: validationResult.user.name,
+        role: validationResult.user.role,
+        permissions: Object.freeze([...validationResult.user.permissions]),
+        sessionId: validationResult.session.id,
+        sessionVersion: validationResult.session.sessionVersion,
+      });
+
+      return Object.freeze({
+        ...ctx,
+        actor: freshActor,
+      });
+    },
+  };
 }
 
-export function assertTrustedApprovalCapability(params: {
-  capability: TrustedApprovalCapability | undefined;
-  expectedUserId: string;
-  expectedActionId: ActionId;
-  expectedConfirmationId: string;
-}): TrustedApprovalCapability {
-  const cap = params.capability;
-  if (!cap || cap[TRUSTED_APPROVAL_BRAND] !== true) {
-    throw new ActionRegistryError({
-      statusCode: 403,
-      code: ACTION_ERROR_CODES.ACTION_APPROVAL_REQUIRED,
-      message: `Action '${params.expectedActionId}' requires a trusted server-validated approval capability.`,
-      classification: "AUTHORIZATION",
-    });
-  }
-  if (
-    cap.issuedToUserId !== params.expectedUserId ||
-    cap.actionId !== params.expectedActionId ||
-    cap.confirmationId !== params.expectedConfirmationId
-  ) {
-    throw new ActionRegistryError({
-      statusCode: 403,
-      code: ACTION_ERROR_CODES.ACTION_APPROVAL_INVALID,
-      message: "Approval capability does not match actor, action, or confirmationId.",
-      classification: "AUTHORIZATION",
-    });
-  }
-  const expiresMs = Date.parse(cap.expiresAtIso);
-  if (Number.isNaN(expiresMs) || expiresMs <= Date.now()) {
-    throw new ActionRegistryError({
-      statusCode: 410,
-      code: ACTION_ERROR_CODES.ACTION_APPROVAL_INVALID,
-      message: "Approval capability has expired.",
-      classification: "CONFLICT",
-    });
-  }
-  return cap;
+/**
+ * Fail-closed resolver used when no database-backed session resolver is attached
+ * (e.g., static metadata verification CLI). Any execute() attempt is denied.
+ */
+export function createFailClosedExecutionContextResolver(): ExecutionContextResolver {
+  return {
+    async resolveExecutionContext(): Promise<ActionExecutionContext> {
+      throw new ActionRegistryError({
+        statusCode: 503,
+        code: ACTION_ERROR_CODES.ACTION_PERMISSION_DENIED,
+        message:
+          "No trusted database ExecutionContextResolver configured; action execution failed closed.",
+        classification: "AUTHORIZATION",
+      });
+    },
+  };
 }
 
 export function toBusinessAuthorizationContext(

@@ -54,7 +54,7 @@ export function ReportsPage() {
 
   const reportsQuery = useQuery({
     queryKey: businessQueryKeys.reportList(userId, queryParams as Record<string, unknown>),
-    queryFn: () => fetchReports(queryParams),
+    queryFn: ({ signal }) => fetchReports(queryParams, { signal }),
     enabled: Boolean(user),
   });
 

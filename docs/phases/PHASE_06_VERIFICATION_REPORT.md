@@ -10,15 +10,16 @@
 
 | Check | Command | Scope | Result |
 |---|---|---|---|
-| Registry Verification CLI | `npm run actions:verify` | Initializes & freezes all `14/14` actions, verifies AI-safe catalogue | Passed (`14/14` verified, `frozen: true`) |
+| Registry Verification CLI | `npm run actions:verify` | Static metadata & graph/cycle integrity (`14/14` actions, `7` dependency edges) | Passed (`verified: true`, `frozen: true`) |
 | Formatting | `npm run format:check` | Monorepo (`shared`, `backend`, `frontend`, `docs`) | Passed |
 | TypeScript Strict Check | `npm run typecheck` | `@intentflow/shared`, `@intentflow/backend`, `@intentflow/frontend` | `0` errors |
 | Linting | `npm run lint` | `eslint .` across all workspaces | `0` errors, `0` warnings |
-| Unit & Security Tests | `npm run test` | `shared` (`10`), `backend` (`28` incl. `4` registry suites), `frontend` (`14`) | `52/52` passed |
-| Real PostgreSQL Integration | `npm run test:db` | `intentflow_test` (`5` suites incl. `action-registry.integration.test.ts`) | `21/21` passed |
+| Non-DB Unit & Security Tests | `npm run test` | `shared` (`10`), `backend` (`40`), `frontend` (`16`) | `66/66` passed (`13` files) |
+| Real PostgreSQL Integration | `npm run test:db` | `intentflow_test` (`5` suites incl. `action-registry.integration.test.ts` + `test-db-guard`) | `21/21` passed |
 | Production Build | `npm run build` | `shared`, `backend`, `frontend` | Clean build |
-| Canonical DB Integrity | `npm run db:verify` | Canonical `intentflow` dev database | Verified untouched |
+| Canonical DB Integrity | `npm run db:verify` | Canonical `intentflow` dev database (`4` migrations up to date) | Verified untouched (`verified: true`) |
 | Dependency Audit | `npm audit` & `npm audit --omit=dev` | Full workspace dependency tree | `0` vulnerabilities |
+| Live Backend & Browser | `/health`, `/ready`, Headless Edge CDP | Admin, Manager, Viewer login, RBAC views, 403 gates, logout | HTTP 200; `0` console/page/5xx errors |
 
 ---
 

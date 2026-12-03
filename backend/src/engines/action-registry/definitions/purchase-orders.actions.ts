@@ -16,7 +16,7 @@ export function createPurchaseOrderActions(
     version: 1,
     title: "Create Draft Purchase Orders",
     description:
-      "Prepare supplier-grouped draft purchase order previews or persist approved internal DRAFT purchase orders.",
+      "Prepare supplier-grouped draft purchase order previews (persists a scoped OperationConfirmation record without creating POs); autonomous EXECUTE is blocked until Phase 10.",
     category: "PURCHASE_ORDERS",
     inputSchema: purchaseOrdersCreateDraftInputSchema,
     outputSchema: purchaseOrdersCreateDraftOutputSchema,
@@ -62,14 +62,14 @@ export function createPurchaseOrderActions(
     inputPorts: [
       {
         key: "request",
-        type: "JSON_FILTER",
+        type: "PURCHASE_ORDER_DRAFT_REQUEST",
         required: false,
         description:
           "Replenishment thresholds and optional product/supplier filters (PREPARE mode)",
       },
       {
         key: "confirmationId",
-        type: "UUID",
+        type: "CONFIRMATION_ID",
         required: false,
         description: "Server-issued confirmation UUID (EXECUTE mode)",
       },
@@ -77,31 +77,16 @@ export function createPurchaseOrderActions(
     outputPorts: [
       {
         key: "preview",
-        type: "JSON_FILTER",
+        type: "MUTATION_PREVIEW_RESULT",
         description: "Supplier-grouped draft preview payload",
       },
       {
         key: "result",
-        type: "JSON_FILTER",
+        type: "MUTATION_EXECUTED_RESULT",
         description: "Verified created DRAFT PurchaseOrders",
       },
     ],
-    dependencies: [
-      {
-        actionId: "inventory.calculate_reorder",
-        optional: true,
-        outputPortKey: "supplierGroups",
-        targetInputKey: "request",
-        compatibleTypes: ["JSON_FILTER"],
-      },
-      {
-        actionId: "suppliers.resolve",
-        optional: true,
-        outputPortKey: "suppliers",
-        targetInputKey: "request",
-        compatibleTypes: ["JSON_FILTER"],
-      },
-    ],
+    dependencies: [],
     cost: createActionCost({
       baseCost: 1,
       databaseCost: 2,

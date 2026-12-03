@@ -40,15 +40,43 @@ export const actionEffectSchema = z
 export type ActionEffect = z.infer<typeof actionEffectSchema>;
 
 export const ACTION_PORT_TYPES = [
-  "UUID",
-  "UUID_ARRAY",
+  "PRODUCT_ID",
+  "PRODUCT_ID_LIST",
+  "SUPPLIER_ID",
+  "SUPPLIER_ID_LIST",
+  "CATEGORY_ID",
+  "ORDER_ID",
+  "ORDER_ID_LIST",
+  "PAYMENT_ID",
+  "PAYMENT_ID_LIST",
+  "CONFIRMATION_ID",
+  "REPORT_ID",
+  "REPORT_ARTIFACT",
+  "PRODUCT_FILTER",
+  "INVENTORY_FILTER",
+  "SUPPLIER_FILTER",
+  "ORDER_FILTER",
+  "PAYMENT_FILTER",
+  "REPLENISHMENT_FILTER",
+  "SALES_FILTER",
+  "REPORT_FILTER",
+  "PRODUCT_COMPARISON_RESULT",
+  "REPLENISHMENT_RESULT",
+  "SUPPLIER_RESOLUTION_RESULT",
+  "PAYMENT_ANALYSIS_SUMMARY",
+  "SALES_SUMMARY_RESULT",
+  "SALES_COMPARISON_RESULT",
+  "MUTATION_PREVIEW_RESULT",
+  "MUTATION_EXECUTED_RESULT",
+  "PRICE_ADJUSTMENT_REQUEST",
+  "PURCHASE_ORDER_DRAFT_REQUEST",
+  "REPORT_TYPE",
+  "REPORT_FORMAT",
+  "ACTION_EXECUTION_MODE",
   "STRING",
   "NUMBER",
   "BOOLEAN",
-  "ENUM",
   "DATE_WINDOW",
-  "JSON_FILTER",
-  "ARTIFACT_REF",
 ] as const;
 
 export type ActionPortType = (typeof ACTION_PORT_TYPES)[number];
@@ -58,7 +86,9 @@ export const actionInputPortSchema = z
     key: z.string().min(1).max(60),
     type: z.enum(ACTION_PORT_TYPES),
     required: z.boolean(),
+    minItems: z.number().int().min(0).max(1000).optional(),
     maxItems: z.number().int().min(1).max(1000).optional(),
+    enumValues: z.array(z.string().min(1).max(80)).min(1).optional(),
     description: z.string().min(1).max(240),
   })
   .strict();
@@ -70,6 +100,7 @@ export const actionOutputPortSchema = z
     key: z.string().min(1).max(60),
     type: z.enum(ACTION_PORT_TYPES),
     maxItems: z.number().int().min(1).max(5000).optional(),
+    enumValues: z.array(z.string().min(1).max(80)).min(1).optional(),
     description: z.string().min(1).max(240),
   })
   .strict();
@@ -187,6 +218,7 @@ export const publicActionMetadataSchema = z
     category: actionCategorySchema,
     requiredPermissions: z.array(permissionCodeSchema).min(1),
     hasDynamicPermissions: z.boolean(),
+    requiresOwnershipCheck: z.boolean().default(false),
     dynamicPermissionHint: z.string().max(240).optional(),
     riskLevel: actionRiskLevelSchema,
     sideEffect: actionSideEffectSchema,
@@ -210,11 +242,26 @@ export type PublicActionMetadata = z.infer<typeof publicActionMetadataSchema>;
 export const ACTION_AVAILABILITY_STATES = [
   "AVAILABLE",
   "CONDITIONAL_PERMISSION",
+  "OWNERSHIP_OR_DYNAMIC_CHECK_REQUIRED",
+  "APPROVAL_AND_PHASE_BLOCKED",
   "APPROVAL_REQUIRED",
   "UNAVAILABLE",
 ] as const;
 
 export type ActionAvailabilityState = (typeof ACTION_AVAILABILITY_STATES)[number];
+
+export const actionExecutionReadinessSchema = z
+  .object({
+    staticallyPermitted: z.boolean(),
+    requiresDynamicPermissionCheck: z.boolean(),
+    requiresResourceOwnershipCheck: z.boolean(),
+    requiresHumanApproval: z.boolean(),
+    autonomousMutationBlockedByPhase: z.boolean(),
+    blockedReason: z.string().max(300).optional(),
+  })
+  .strict();
+
+export type ActionExecutionReadiness = z.infer<typeof actionExecutionReadinessSchema>;
 
 export const aiSafeActionCatalogueEntrySchema = z
   .object({
@@ -226,6 +273,7 @@ export const aiSafeActionCatalogueEntrySchema = z
     riskLevel: actionRiskLevelSchema,
     approvalPolicy: actionApprovalPolicySchema,
     availability: z.enum(ACTION_AVAILABILITY_STATES),
+    executionReadiness: actionExecutionReadinessSchema,
     conditionalPermissionNote: z.string().optional(),
     requiredInputFields: z.array(z.string()),
     inputPorts: z.array(actionInputPortSchema),

@@ -56,7 +56,7 @@ export function PaymentsPage() {
 
   const paymentsQuery = useQuery({
     queryKey: businessQueryKeys.paymentList(userId, queryParams as Record<string, unknown>),
-    queryFn: () => fetchPayments(queryParams),
+    queryFn: ({ signal }) => fetchPayments(queryParams, { signal }),
     enabled: Boolean(user),
   });
 

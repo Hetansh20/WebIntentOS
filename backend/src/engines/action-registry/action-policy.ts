@@ -1,9 +1,12 @@
 import { ACTION_ERROR_CODES, isKnownPermissionCode, type PermissionCode } from "@intentflow/shared";
 import type { PermissionEngine } from "../permissions/permission.engine.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
-import { assertTrustedApprovalCapability } from "./action-context.js";
 import { ActionRegistryError } from "./action-registry.errors.js";
-import type { ActionDefinition, ActionExecutionContext } from "./action.types.js";
+import type {
+  ActionDefinition,
+  ActionExecutionContext,
+  ApprovalAuthority,
+} from "./action.types.js";
 
 export function resolveRequiredPermissionsForAction<TInput, TOutput>(
   definition: ActionDefinition<TInput, TOutput>,
@@ -61,34 +64,60 @@ export function assertActorAuthorizedForAction<TInput, TOutput>(params: {
   return required;
 }
 
-export function assertApprovalPolicySatisfied<TInput, TOutput>(params: {
+export async function assertApprovalPolicySatisfied<TInput, TOutput>(params: {
   definition: ActionDefinition<TInput, TOutput>;
   validatedInput: unknown;
   ctx: ActionExecutionContext;
-}): void {
-  if (params.definition.approvalPolicy !== "REQUIRED") {
+  approvalAuthority?: ApprovalAuthority;
+}): Promise<void> {
+  if (params.definition.approvalPolicy === "NOT_REQUIRED") {
     return;
   }
+
+  if (params.definition.approvalPolicy === "CONDITIONAL") {
+    throw new ActionRegistryError({
+      statusCode: 403,
+      code: ACTION_ERROR_CODES.ACTION_APPROVAL_REQUIRED,
+      message: `Action '${params.definition.id}' has CONDITIONAL approval policy without a registered condition evaluator.`,
+      classification: "AUTHORIZATION",
+    });
+  }
+
   const inputObj = params.validatedInput as { mode?: string; confirmationId?: string } | null;
-  // Preparation (preview generation) is read-only and does not mutate state;
-  // actual mutation execution requires a server-issued TrustedApprovalCapability.
+  // Preparation (preview generation) does not mutate catalog or PO business state;
+  // it creates a scoped OperationConfirmation preview record.
   if (inputObj?.mode === "PREPARE") {
     return;
   }
   if (inputObj?.mode === "EXECUTE") {
+    if (!params.approvalAuthority) {
+      throw new ActionRegistryError({
+        statusCode: 403,
+        code: ACTION_ERROR_CODES.ACTION_APPROVAL_REQUIRED,
+        message: `Autonomous workflow mutation execution for '${params.definition.id}' is blocked until Phase 10 WorkflowApproval engine is implemented.`,
+        classification: "AUTHORIZATION",
+      });
+    }
     if (!inputObj.confirmationId) {
       throw new ActionRegistryError({
         statusCode: 403,
         code: ACTION_ERROR_CODES.ACTION_APPROVAL_REQUIRED,
-        message: `Action '${params.definition.id}' requires confirmationId and trusted approval.`,
+        message: `Action '${params.definition.id}' requires confirmationId and verified human approval.`,
         classification: "AUTHORIZATION",
       });
     }
-    assertTrustedApprovalCapability({
-      capability: params.ctx.approvalCapability,
-      expectedUserId: params.ctx.actor.userId,
-      expectedActionId: params.definition.id,
-      expectedConfirmationId: inputObj.confirmationId,
+    if (!params.ctx.idempotencyKey?.trim()) {
+      throw new ActionRegistryError({
+        statusCode: 400,
+        code: ACTION_ERROR_CODES.ACTION_INPUT_INVALID,
+        message: `Action '${params.definition.id}' EXECUTE requires a non-empty idempotencyKey.`,
+        classification: "PERMANENT",
+      });
+    }
+    await params.approvalAuthority.assertApproved({
+      actionId: params.definition.id,
+      validatedInput: params.validatedInput,
+      ctx: params.ctx,
     });
     return;
   }

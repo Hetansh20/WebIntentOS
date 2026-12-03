@@ -1,7 +1,7 @@
 # IntentFlow — Action Registry Specification (`ACTION_REGISTRY.md`)
 
-**Phase**: `06` — Action Registry Engine  
-**Status**: Implemented & Verified (`14/14` canonical actions registered, immutable, Zod-validated)  
+**Phase**: `06` + `06-V` — Action Registry Engine & Independent Security Remediation  
+**Status**: Implemented & Hardened (`14/14` canonical actions registered, deeply immutable, DB-revalidated, domain-aware ports)  
 **Source Modules**: `packages/shared/src/actions/*`, `backend/src/engines/action-registry/*`
 
 ---
@@ -20,10 +20,10 @@ The **Action Registry Engine** (`backend/src/engines/action-registry/`) is the s
    - Unknown permissions, negative/non-finite costs, or unapproved `BUSINESS_MUTATION` `EXECUTE` calls fail closed.
 
 ### Discovery vs. Authorization vs. Execution
-- **Registered**: Present in the frozen `Map<ActionId, ActionDefinition>`.
-- **Discoverable (`getCatalogueForActor` / `getAiSafeCatalogueForActor`)**: Filtered by static `requiredPermissions` and tagged with `AVAILABLE`, `CONDITIONAL_PERMISSION`, `APPROVAL_REQUIRED`, or `UNAVAILABLE`. Discovery never authorizes execution.
-- **Authorized (`checkAuthorization` / `execute`)**: Re-evaluates static permissions **plus** input-dependent `dynamicPermissionResolver` against `PermissionEngine` at execution time.
-- **Approval-Gated (`assertApprovalPolicySatisfied`)**: Consequential `BUSINESS_MUTATION` actions separate `mode: "PREPARE"` (read-only preview via `OperationConfirmationService`) from `mode: "EXECUTE"`, which requires an unforgeable server-issued `TrustedApprovalCapability` (symbol-branded, user/action/confirmation/expiry-bound).
+- **Registered**: Present in the private frozen `#definitions` `Map<ActionId, AnyActionDefinition>`.
+- **Discoverable (`getCatalogueForActor` / `getAiSafeCatalogueForActor`)**: Filtered by static `requiredPermissions` and tagged with `AVAILABLE`, `CONDITIONAL_PERMISSION`, `OWNERSHIP_OR_DYNAMIC_CHECK_REQUIRED`, `APPROVAL_AND_PHASE_BLOCKED`, or `UNAVAILABLE` plus explicit `executionReadiness` flags. Discovery never authorizes execution.
+- **Authorized (`ExecutionContextResolver` + `checkAuthorization` / `execute`)**: Reloads current `User`, `Role`, `RolePermission`, and `AuthSession` from PostgreSQL on every `execute()` (never trusting caller permission snapshots), then evaluates static + input-dependent `dynamicPermissionResolver` against `PermissionEngine`.
+- **Approval-Gated (`assertApprovalPolicySatisfied`)**: Consequential `BUSINESS_MUTATION` actions separate `mode: "PREPARE"` (creates a scoped `OperationConfirmation` preview without mutating catalog/PO business state) from `mode: "EXECUTE"`, which remains **blocked (`403`)** until the Phase 10 `WorkflowApproval` engine is implemented. Unrestricted production capability minting (`createTrustedApprovalCapability`) is removed (`ADR-008`).
 
 ---
 
@@ -59,6 +59,6 @@ The **Action Registry Engine** (`backend/src/engines/action-registry/`) is the s
 
 ## 4. Known Limitations & Phase 07–11 Prerequisites
 
-- `reports.generate` does not yet implement persistent `Idempotency-Key` deduplication in `ReportsService`, so automatic retries are disabled (`retryable: false, maxAttempts: 1`) until Phase 09/11.
-- Normal workflow `EXECUTE` execution for `products.update_price` and `purchase_orders.create_draft` remains gated on server-issued `TrustedApprovalCapability` until `Phase 10` (`WorkflowApproval` engine).
-- No public generic `/actions/execute` endpoint is exposed.
+- `reports.generate` does not yet implement persistent `Idempotency-Key` deduplication in `ReportsService`, so automatic retries remain disabled (`retryable: false, maxAttempts: 1`) until Phase 09/11. `SALES_SUMMARY` is explicitly a bounded Top-25 products summary report; `INVENTORY_REPLENISHMENT` and `FAILED_PAYMENTS` reject exports exceeding `5,000` rows (`422`) instead of silently truncating.
+- Autonomous workflow `EXECUTE` execution for `products.update_price` and `purchase_orders.create_draft` remains blocked (`403`) until `Phase 10` (`WorkflowApproval` engine); manual Phase 04 confirmation endpoints remain operational.
+- No public generic `/actions/execute` endpoint is exposed, and the registry is not yet mounted on HTTP startup (internal consumer begins in Phases 07–09).

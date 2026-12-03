@@ -51,6 +51,9 @@ export const productsSearchOutputSchema = z
     pagination: paginationMetaSchema,
     productIds: z.array(uuidSchema),
     matchingCount: z.number().int().min(0),
+    returnedCount: z.number().int().min(0),
+    isCompleteDataset: z.boolean(),
+    canonicalFilterScopeId: z.string().min(16),
     appliedFilters: z.record(z.string(), z.unknown()),
   })
   .strict();
@@ -114,12 +117,27 @@ export const inventorySearchOutputSchema = z
     pagination: paginationMetaSchema,
     productIds: z.array(uuidSchema),
     matchingCount: z.number().int().min(0),
+    returnedCount: z.number().int().min(0),
+    isCompleteDataset: z.boolean(),
+    canonicalFilterScopeId: z.string().min(16),
+    appliedFilters: z.record(z.string(), z.unknown()),
   })
   .strict();
 
 // 05. inventory.calculate_reorder
 export const inventoryCalculateReorderInputSchema = replenishmentPreviewRequestSchema;
-export const inventoryCalculateReorderOutputSchema = replenishmentPreviewResultSchema;
+export const inventoryCalculateReorderOutputSchema = replenishmentPreviewResultSchema.extend({
+  appliedFilters: z
+    .object({
+      threshold: z.number().int(),
+      targetStock: z.number().int(),
+      activeOnly: z.boolean(),
+      productIds: z.array(uuidSchema).optional(),
+      supplierIds: z.array(uuidSchema).optional(),
+    })
+    .strict(),
+  canonicalFilterScopeId: z.string().min(16),
+});
 
 // 06. suppliers.resolve
 export const suppliersResolveInputSchema = z
@@ -224,6 +242,9 @@ export const ordersSearchOutputSchema = z
     pagination: paginationMetaSchema,
     orderIds: z.array(uuidSchema),
     matchingCount: z.number().int().min(0),
+    returnedCount: z.number().int().min(0),
+    isCompleteDataset: z.boolean(),
+    canonicalFilterScopeId: z.string().min(16),
   })
   .strict();
 
@@ -235,6 +256,9 @@ export const paymentsSearchOutputSchema = z
     pagination: paginationMetaSchema,
     paymentIds: z.array(uuidSchema),
     matchingCount: z.number().int().min(0),
+    returnedCount: z.number().int().min(0),
+    isCompleteDataset: z.boolean(),
+    canonicalFilterScopeId: z.string().min(16),
   })
   .strict();
 
@@ -273,6 +297,19 @@ export const paymentsAnalyzeFailuresOutputSchema = z
     ),
     items: z.array(paymentDtoSchema),
     pagination: paginationMetaSchema,
+    reportFilter: z
+      .object({
+        amountOperator: z.enum(["GT", "GTE", "LT", "LTE", "EQ"]),
+        thresholdAmountInr: z.number().finite().min(0),
+        from: z.string().optional(),
+        to: z.string().optional(),
+        lastDays: z.number().int().min(1).max(365).optional(),
+        method: z.enum(["UPI", "CARD", "NETBANKING", "WALLET"]).optional(),
+        failureCode: z.string().optional(),
+        referenceDateIso: z.string().optional(),
+      })
+      .strict(),
+    canonicalFilterScopeId: z.string().min(16),
   })
   .strict();
 

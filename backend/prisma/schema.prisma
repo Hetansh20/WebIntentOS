@@ -447,9 +447,10 @@ model Report {
   fileName       String       @map("file_name")
   mimeType       String       @map("mime_type")
   contentBytes   String?      @map("content_bytes") @db.Text
-  rowCount       Int          @map("row_count")
-  checksumSha256 String?      @map("checksum_sha256")
-  filtersJson    Json         @map("filters_json")
+  rowCount            Int          @map("row_count")
+  checksumSha256      String?      @map("checksum_sha256")
+  requiredPermissions String[]     @default([]) @map("required_permissions")
+  filtersJson         Json         @map("filters_json")
   expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(6)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)

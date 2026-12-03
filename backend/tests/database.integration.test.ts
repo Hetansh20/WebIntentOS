@@ -5,16 +5,16 @@ import { getSeedReferenceDate, istToUtcDate } from "../prisma/seed/config.js";
 import { seedRbac } from "../prisma/seed/rbac.seed.js";
 import { seedSales } from "../prisma/seed/sales.seed.js";
 import { closeDatabase, getPrismaClient, initDatabasePool } from "../src/database/client.js";
+import {
+  assertConnectedTestDatabaseIdentity,
+  assertSafeTestDatabaseUrl,
+} from "../src/database/test-db-guard.js";
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!testDbUrl) {
-  throw new Error("TEST_DATABASE_URL must be configured for real PostgreSQL integration tests.");
-}
-
-const parsedDbName = new URL(testDbUrl).pathname.replace(/^\//, "");
-if (!parsedDbName.endsWith("_test")) {
-  throw new Error(`Integration tests refused to run against non-test database '${parsedDbName}'.`);
-}
+const testDbUrl = assertSafeTestDatabaseUrl({
+  testDatabaseUrl: process.env.TEST_DATABASE_URL,
+  devDatabaseUrl:
+    process.env.INTENTFLOW_TEST_GUARD_VERIFIED === "1" ? undefined : process.env.DATABASE_URL,
+}).url;
 
 async function cleanTestTables(): Promise<void> {
   const prisma = getPrismaClient();
@@ -45,6 +45,7 @@ async function cleanTestTables(): Promise<void> {
 describe("Phase 02 Real PostgreSQL Integration Suite", () => {
   beforeAll(async () => {
     initDatabasePool(testDbUrl);
+    await assertConnectedTestDatabaseIdentity(getPrismaClient());
     await cleanTestTables();
   });
 

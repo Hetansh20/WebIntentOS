@@ -43,6 +43,7 @@ const reportDetailResponseSchema = createApiSuccessSchema(
 
 export async function fetchReports(
   params: ReportListQueryParams,
+  options?: { signal?: AbortSignal },
 ): Promise<{ items: ReportMetadataDto[]; pagination: PaginationMeta }> {
   const qs = buildQueryString({
     page: params.page ?? 1,
@@ -52,14 +53,20 @@ export async function fetchReports(
     reportType: params.reportType,
     status: params.status,
   });
-  const res = await requestAndValidate(`${API_BASE_URL}/reports${qs}`, reportListResponseSchema);
+  const res = await requestAndValidate(`${API_BASE_URL}/reports${qs}`, reportListResponseSchema, {
+    signal: options?.signal,
+  });
   return res.data.data;
 }
 
-export async function fetchReportById(id: string): Promise<ReportMetadataDto> {
+export async function fetchReportById(
+  id: string,
+  options?: { signal?: AbortSignal },
+): Promise<ReportMetadataDto> {
   const res = await requestAndValidate(
     `${API_BASE_URL}/reports/${encodeURIComponent(id)}`,
     reportDetailResponseSchema,
+    { signal: options?.signal },
   );
   return res.data.data.report;
 }

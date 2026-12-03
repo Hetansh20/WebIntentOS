@@ -2,6 +2,7 @@ import { ordersSearchInputSchema, ordersSearchOutputSchema } from "@intentflow/s
 import type { BusinessServicesBundle } from "../../../modules/business.wiring.js";
 import { toBusinessAuthorizationContext } from "../action-context.js";
 import { createActionCost } from "../action-cost.js";
+import { buildCanonicalScope } from "../action-scope.js";
 import { defineAction, type AnyActionDefinition } from "../action.types.js";
 import type { z } from "zod";
 
@@ -23,24 +24,36 @@ export function createOrderActions(services: BusinessServicesBundle): AnyActionD
     effects: [
       {
         factType: "ORDER_MATCHES_AVAILABLE",
-        scopeKeys: ["status", "q", "from", "to", "minTotal", "maxTotal"],
+        scopeKeys: ["status", "q", "from", "to", "minTotal", "maxTotal", "page", "limit"],
         description: "Authorized order summaries matching query scope are retrieved.",
       },
     ],
     inputPorts: [
       { key: "q", type: "STRING", required: false, description: "Search order # or customer" },
-      { key: "status", type: "ENUM", required: false, description: "OrderStatus filter" },
+      {
+        key: "status",
+        type: "STRING",
+        required: false,
+        enumValues: ["PENDING", "CONFIRMED", "FULFILLED", "CANCELLED"],
+        description: "OrderStatus filter",
+      },
       { key: "from", type: "DATE_WINDOW", required: false, description: "Start date (IST)" },
       { key: "to", type: "DATE_WINDOW", required: false, description: "End date (IST)" },
     ],
     outputPorts: [
       {
         key: "orderIds",
-        type: "UUID_ARRAY",
+        type: "ORDER_ID_LIST",
         maxItems: 100,
-        description: "Matched order UUIDs",
+        description: "Current-page matched order UUIDs",
       },
       { key: "matchingCount", type: "NUMBER", description: "Total matched orders" },
+      { key: "returnedCount", type: "NUMBER", description: "Current-page returned orders" },
+      {
+        key: "isCompleteDataset",
+        type: "BOOLEAN",
+        description: "True only if returnedCount === matchingCount on page 1",
+      },
     ],
     dependencies: [],
     cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
@@ -70,11 +83,20 @@ export function createOrderActions(services: BusinessServicesBundle): AnyActionD
         toBusinessAuthorizationContext(ctx),
         input,
       );
+      const { fingerprint } = buildCanonicalScope(
+        "orders.search",
+        input as Record<string, unknown>,
+        { excludePagination: true, resolveRelativeDates: true },
+      );
       return {
         items: res.items,
         pagination: res.pagination,
         orderIds: res.items.map((o) => o.id),
         matchingCount: res.pagination.totalItems,
+        returnedCount: res.items.length,
+        isCompleteDataset:
+          res.pagination.page === 1 && res.items.length === res.pagination.totalItems,
+        canonicalFilterScopeId: fingerprint,
       };
     },
   });

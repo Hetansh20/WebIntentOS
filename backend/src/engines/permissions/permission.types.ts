@@ -3,6 +3,7 @@ import type { PermissionCode, RoleCode } from "@intentflow/shared";
 export interface AuthenticatedUser {
   userId: string;
   sessionId: string;
+  sessionVersion?: number;
   name: string;
   email: string;
   role: RoleCode;

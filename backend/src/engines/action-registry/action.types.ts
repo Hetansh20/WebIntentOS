@@ -18,18 +18,16 @@ import type {
 import type { z } from "zod";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
 
-/**
- * Unforgeable runtime symbol brand ensuring approval capabilities can only be
- * constructed by trusted server-side factories, never deserialized from client/AI JSON.
- */
-export const TRUSTED_APPROVAL_BRAND: unique symbol = Symbol("INTENTFLOW_TRUSTED_APPROVAL");
+export interface ExecutionContextResolver {
+  resolveExecutionContext(ctx: ActionExecutionContext): Promise<ActionExecutionContext>;
+}
 
-export interface TrustedApprovalCapability {
-  readonly [TRUSTED_APPROVAL_BRAND]: true;
-  readonly confirmationId: string;
-  readonly issuedToUserId: string;
-  readonly actionId: ActionId;
-  readonly expiresAtIso: string;
+export interface ApprovalAuthority {
+  assertApproved(params: {
+    actionId: ActionId;
+    validatedInput: unknown;
+    ctx: ActionExecutionContext;
+  }): Promise<void>;
 }
 
 export interface ActionExecutionContext {
@@ -38,7 +36,7 @@ export interface ActionExecutionContext {
   readonly workflowId?: string;
   readonly stepId?: string;
   readonly idempotencyKey?: string;
-  readonly approvalCapability?: TrustedApprovalCapability;
+  readonly approvalEvidenceId?: string;
   readonly signal?: AbortSignal;
 }
 

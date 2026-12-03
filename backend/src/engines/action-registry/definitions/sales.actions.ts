@@ -40,12 +40,12 @@ export function createSalesActions(services: BusinessServicesBundle): AnyActionD
     outputPorts: [
       {
         key: "summary",
-        type: "JSON_FILTER",
+        type: "SALES_SUMMARY_RESULT",
         description: "SalesSummaryResult metrics",
       },
       {
         key: "topProducts",
-        type: "JSON_FILTER",
+        type: "SALES_SUMMARY_RESULT",
         description: "Optional ranked top products",
       },
     ],
@@ -155,12 +155,12 @@ export function createSalesActions(services: BusinessServicesBundle): AnyActionD
     outputPorts: [
       {
         key: "delta",
-        type: "JSON_FILTER",
+        type: "SALES_COMPARISON_RESULT",
         description: "Absolute INR revenue diff and percentage change",
       },
       {
         key: "topProductsInPeriodB",
-        type: "JSON_FILTER",
+        type: "SALES_COMPARISON_RESULT",
         description: "Top selling products in Period B",
       },
     ],

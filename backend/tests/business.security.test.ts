@@ -6,14 +6,19 @@ import { seedSales } from "../prisma/seed/sales.seed.js";
 import { createApp } from "../src/app.js";
 import type { AuthEnvConfig } from "../src/config/env.js";
 import { closeDatabase, getPrismaClient, initDatabasePool } from "../src/database/client.js";
+import {
+  assertConnectedTestDatabaseIdentity,
+  assertSafeTestDatabaseUrl,
+} from "../src/database/test-db-guard.js";
 import { AuthRepository } from "../src/modules/auth/auth.repository.js";
 import { PasswordService } from "../src/security/password.service.js";
 import { createLogger } from "../src/utils/logger.js";
 
-const testDbUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!testDbUrl || !new URL(testDbUrl).pathname.endsWith("_test")) {
-  throw new Error("Refusing to run Phase 04 API security suite without an isolated *_test DB.");
-}
+const testDbUrl = assertSafeTestDatabaseUrl({
+  testDatabaseUrl: process.env.TEST_DATABASE_URL,
+  devDatabaseUrl:
+    process.env.INTENTFLOW_TEST_GUARD_VERIFIED === "1" ? undefined : process.env.DATABASE_URL,
+}).url;
 
 const SEC_TEST_AUTH_CONFIG: AuthEnvConfig = {
   jwtSecret: "phase04_security_test_jwt_secret_key_32_plus_chars_1",
@@ -60,8 +65,9 @@ describe("Phase 04 REST API Security, RBAC, CSRF, IDOR, Concurrency & OpenAPI Su
     viewer: "SecTest!Viewer_03",
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     initDatabasePool(testDbUrl);
+    await assertConnectedTestDatabaseIdentity(getPrismaClient());
   });
 
   afterAll(async () => {

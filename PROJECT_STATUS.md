@@ -11,8 +11,8 @@ Last Updated: 2026-12-03
 | **Project Name** | IntentFlow (*From human intent to verified action*) |
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
 | **Submission Deadline** | 2026-12-06 |
-| **Current Phase** | `06` — Action Registry Engine |
-| **Phase Status** | `COMPLETE` (Verified via [PHASE_06_REPORT.md](docs/phases/PHASE_06_REPORT.md) & [PHASE_06_VERIFICATION_REPORT.md](docs/phases/PHASE_06_VERIFICATION_REPORT.md)) |
+| **Current Phase** | `06-V` — Independent Review Remediation (`IF-001`..`IF-023`) |
+| **Phase Status** | `COMPLETE` (Verified via [PHASE_06_REMEDIATION_REPORT.md](docs/phases/PHASE_06_REMEDIATION_REPORT.md) & [INDEPENDENT_CODE_REVIEW_REMEDIATION.md](docs/phases/INDEPENDENT_CODE_REVIEW_REMEDIATION.md)) |
 | **Application Implementation** | `PHASES 01–06 COMPLETE & VERIFIED (AI/Workflow Engines Phases 07–17 NOT STARTED)` |
 | **Next Phase** | `07` — AI intent understanding engine |
 | **Ready for Phase 01** | `COMPLETE` |
@@ -97,12 +97,11 @@ Last Updated: 2026-12-03
 - Manual workflow baselines documented in [MANUAL_WORKFLOW_BASELINES.md](docs/MANUAL_WORKFLOW_BASELINES.md); added `recharts@^3.11.3` (`0` audit vulnerabilities)
 - Verified `48/48` unit tests (`10` shared, `24` backend, `14` frontend), `18/18` real PostgreSQL integration suites (`test:db`), live Headless Edge CDP Phase A (read-only) + Phase B (isolated `intentflow_test` mutation) with `0` console/page/5xx errors, `typecheck`, `lint` (`0` warnings), `format:check`, `build`, `db:verify`, and `0` npm audit vulnerabilities
 
-### Completed in Phase 06 (Verified)
-- Shared typed Action Registry contracts (`packages/shared/src/actions/*`: `ACTION_IDS`, `ACTION_CATEGORIES`, `ACTION_SIDE_EFFECTS`, `ACTION_RISK_LEVELS`, `ACTION_APPROVAL_POLICIES`, `ACTION_FACT_TYPES`, `ACTION_ERROR_CODES`, `PublicActionMetadata`, `AiSafeActionCatalogueEntry`, and strict `.strict()` Zod I/O schemas for all 14 actions)
-- Immutable frozen `ActionRegistry` engine (`backend/src/engines/action-registry/*`), server-side `ActionExecutionContext`, unforgeable symbol-branded `TrustedApprovalCapability`, dynamic permission resolution, typed I/O port bindings (`action-bindings.ts`), deterministic cost model (`action-cost.ts`), AI-safe catalogue projection (`action-catalogue.ts`), and `npm run actions:verify` CLI
-- Domain adapters across all 14 actions (`products`, `inventory`, `suppliers`, `orders`, `payments`, `sales`, `purchase_orders`, `reports`) wrapping Layer 7 business services directly without duplicating logic or exposing public execution routes
-- Documentation: [ACTION_REGISTRY.md](docs/ACTION_REGISTRY.md), [PHASE_06_REPORT.md](docs/phases/PHASE_06_REPORT.md), [PHASE_06_VERIFICATION_REPORT.md](docs/phases/PHASE_06_VERIFICATION_REPORT.md)
-- Verified `npm run actions:verify` (`14/14` frozen), `52/52` unit tests (`10` shared, `28` backend, `14` frontend), `21/21` real PostgreSQL integration tests (`test:db` across 5 suites), `typecheck`, `lint` (`0` warnings), `format:check`, `build`, `db:verify`, and `0` npm audit vulnerabilities
+### Completed in Phase 06 & Remediated in Phase 06-V (Verified)
+- Shared typed Action Registry contracts (`packages/shared/src/actions/*`: `ACTION_IDS`, domain-aware `ACTION_PORT_TYPES`, `ACTION_AVAILABILITY_STATES` + `executionReadiness`, `AiSafeActionCatalogueEntry`, and strict `.strict()` Zod I/O schemas with pagination completeness metadata for all 14 actions)
+- Deeply immutable, encapsulated `ActionRegistry` engine (`backend/src/engines/action-registry/*`), execution-time DB `ExecutionContextResolver` (`SessionService.validateSessionDetailed`), blocked autonomous `EXECUTE` until Phase 10, canonical scope fingerprinting (`action-scope.ts`), safe domain-aware port bindings (`action-bindings.ts`), and whole-registry graph/cycle verification (`npm run actions:verify`)
+- Additive `Report.requiredPermissions` migration (`20261203060940_add_report_required_permissions`), pre-pagination SQL permission filtering in `ReportsService.listReports`, semantic CSV verification, explicit `422` overflow rejection, `OperationConfirmation` session-bound replay & outside-tx `EXPIRED` persistence, PO `FOR SHARE` row locks + full readback verification, frontend `AbortSignal` + session-epoch cache isolation, and centralized `test-db-guard.ts`
+- Documentation: [ACTION_REGISTRY.md](docs/ACTION_REGISTRY.md), [ADR-008](docs/decisions/ADR-008-action-registry-auth-and-report-sensitivity.md), [PHASE_06_REMEDIATION_REPORT.md](docs/phases/PHASE_06_REMEDIATION_REPORT.md), [INDEPENDENT_CODE_REVIEW_REMEDIATION.md](docs/phases/INDEPENDENT_CODE_REVIEW_REMEDIATION.md), [PHASE_06_VERIFICATION_REPORT.md](docs/phases/PHASE_06_VERIFICATION_REPORT.md)
 
 ### Pending Implementation Tasks (`Phases 07–17`)
 

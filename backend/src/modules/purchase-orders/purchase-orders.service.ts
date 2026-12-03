@@ -302,6 +302,20 @@ export class PurchaseOrdersService {
         const allProductIds = preview.groups.flatMap((g) => g.items.map((i) => i.productId));
         const allSupplierIds = preview.groups.map((g) => g.supplierId);
 
+        // Enforce exact preview payload integrity for notes (IF-006)
+        if (input.notes !== undefined && input.notes.trim() !== (preview.notes ?? "").trim()) {
+          throw new AppError(
+            409,
+            BUSINESS_ERROR_CODES.CONFIRMATION_INVALID,
+            "Confirmation notes do not match the frozen preview payload. Request a fresh preview.",
+          );
+        }
+
+        // Row-level share locks prevent concurrent stock/supplier mutations between validation and PO insert (IF-009)
+        await tx.$queryRaw`SELECT id FROM inventory WHERE product_id = ANY(${allProductIds}::uuid[]) FOR SHARE`;
+        await tx.$queryRaw`SELECT id FROM products WHERE id = ANY(${allProductIds}::uuid[]) FOR SHARE`;
+        await tx.$queryRaw`SELECT id FROM suppliers WHERE id = ANY(${allSupplierIds}::uuid[]) FOR SHARE`;
+
         const [liveInventories, liveSuppliers] = await Promise.all([
           tx.inventory.findMany({
             where: { productId: { in: allProductIds } },
@@ -386,7 +400,6 @@ export class PurchaseOrdersService {
         const createdIds: string[] = [];
         const dateStamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
         const finalNotes =
-          input.notes ??
           preview.notes ??
           "Internal local draft purchase order (procurement unit cost unpriced; inventory unchanged).";
 
@@ -434,9 +447,105 @@ export class PurchaseOrdersService {
           );
         }
 
+        const expectedGroupMap = new Map(preview.groups.map((g) => [g.supplierId, g]));
+        const seenSupplierIds = new Set<string>();
+        let expectedTotalUnits = 0;
+        let expectedTotalItems = 0;
+        for (const g of preview.groups) {
+          expectedTotalItems += g.items.length;
+          for (const i of g.items) {
+            expectedTotalUnits += i.orderQuantity;
+          }
+        }
+
+        let actualTotalUnits = 0;
+        let actualTotalItems = 0;
+
         for (const row of verifiedRows) {
           if (row.status !== "DRAFT") {
             throw new AppError(500, "VERIFICATION_FAILED", "Purchase order status must be DRAFT.");
+          }
+          if (row.createdByUserId !== ctx.actor.userId) {
+            throw new AppError(
+              500,
+              "VERIFICATION_FAILED",
+              "Purchase order ownership does not match authenticated actor.",
+            );
+          }
+          if (row.notes !== finalNotes) {
+            throw new AppError(
+              500,
+              "VERIFICATION_FAILED",
+              "Persisted purchase order notes do not match frozen preview.",
+            );
+          }
+          if (seenSupplierIds.has(row.supplierId)) {
+            throw new AppError(
+              500,
+              "VERIFICATION_FAILED",
+              `Duplicate purchase order draft created for supplier '${row.supplierId}'.`,
+            );
+          }
+          seenSupplierIds.add(row.supplierId);
+
+          const expectedGroup = expectedGroupMap.get(row.supplierId);
+          if (!expectedGroup) {
+            throw new AppError(
+              500,
+              "VERIFICATION_FAILED",
+              `Unexpected supplier '${row.supplierId}' in persisted purchase orders.`,
+            );
+          }
+
+          const expectedItemMap = new Map(expectedGroup.items.map((i) => [i.productId, i]));
+          if (row.items.length !== expectedGroup.items.length) {
+            throw new AppError(
+              500,
+              "VERIFICATION_FAILED",
+              `Line item count mismatch for supplier '${expectedGroup.supplierCode}'.`,
+            );
+          }
+
+          for (const persistedItem of row.items) {
+            const expectedItem = expectedItemMap.get(persistedItem.productId);
+            if (!expectedItem || persistedItem.orderQuantity !== expectedItem.orderQuantity) {
+              throw new AppError(
+                500,
+                "VERIFICATION_FAILED",
+                `Persisted line item quantity or product mismatch for supplier '${expectedGroup.supplierCode}'.`,
+              );
+            }
+            actualTotalUnits += persistedItem.orderQuantity;
+            actualTotalItems += 1;
+          }
+        }
+
+        if (actualTotalItems !== expectedTotalItems || actualTotalUnits !== expectedTotalUnits) {
+          throw new AppError(
+            500,
+            "VERIFICATION_FAILED",
+            "Total persisted purchase order items or reorder units do not match preview.",
+          );
+        }
+
+        // Verify inventory remained completely unchanged
+        const postInventories = await tx.inventory.findMany({
+          where: { productId: { in: allProductIds } },
+          select: { productId: true, quantityOnHand: true, reservedQuantity: true, version: true },
+        });
+        for (const postInv of postInventories) {
+          const preInv = invMap.get(postInv.productId);
+          if (
+            !preInv ||
+            postInv.quantityOnHand !== preInv.quantityOnHand ||
+            postInv.reservedQuantity !== preInv.reservedQuantity ||
+            postInv.version !== preInv.version
+          ) {
+            throw new AppError(
+              500,
+              "VERIFICATION_FAILED",
+              "Creating draft purchase orders unexpectedly altered inventory.",
+            );
           }
         }
 

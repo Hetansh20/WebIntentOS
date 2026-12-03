@@ -47,19 +47,25 @@ export function createReportActions(services: BusinessServicesBundle): AnyAction
       },
     ],
     inputPorts: [
-      { key: "reportType", type: "ENUM", required: true, description: "Report dataset type" },
+      {
+        key: "reportType",
+        type: "REPORT_TYPE",
+        required: true,
+        enumValues: ["FAILED_PAYMENTS", "INVENTORY_REPLENISHMENT", "SALES_SUMMARY"],
+        description: "Report dataset type",
+      },
       {
         key: "filters",
-        type: "JSON_FILTER",
+        type: "REPORT_FILTER",
         required: false,
         description: "Dataset filter criteria",
       },
     ],
     outputPorts: [
-      { key: "reportId", type: "ARTIFACT_REF", description: "Generated Report UUID" },
+      { key: "reportId", type: "REPORT_ID", description: "Generated Report UUID" },
       {
         key: "artifactDescriptor",
-        type: "JSON_FILTER",
+        type: "REPORT_ARTIFACT",
         description: "Bounded metadata & protected download path",
       },
     ],
@@ -67,16 +73,16 @@ export function createReportActions(services: BusinessServicesBundle): AnyAction
       {
         actionId: "payments.analyze_failures",
         optional: true,
-        outputPortKey: "summary",
+        outputPortKey: "reportFilter",
         targetInputKey: "filters",
-        compatibleTypes: ["JSON_FILTER"],
+        compatibleTypes: ["PAYMENT_FILTER", "REPORT_FILTER"],
       },
       {
         actionId: "inventory.calculate_reorder",
         optional: true,
-        outputPortKey: "supplierGroups",
+        outputPortKey: "appliedFilters",
         targetInputKey: "filters",
-        compatibleTypes: ["JSON_FILTER"],
+        compatibleTypes: ["REPLENISHMENT_FILTER", "REPORT_FILTER"],
       },
     ],
     cost: createActionCost({
@@ -166,7 +172,7 @@ export function createReportActions(services: BusinessServicesBundle): AnyAction
       },
     ],
     inputPorts: [
-      { key: "reportId", type: "ARTIFACT_REF", required: true, description: "Target Report UUID" },
+      { key: "reportId", type: "REPORT_ID", required: true, description: "Target Report UUID" },
     ],
     outputPorts: [
       {
@@ -174,7 +180,7 @@ export function createReportActions(services: BusinessServicesBundle): AnyAction
         type: "STRING",
         description: "Authenticated relative download URL",
       },
-      { key: "reportId", type: "ARTIFACT_REF", description: "Verified Report UUID" },
+      { key: "reportId", type: "REPORT_ID", description: "Verified Report UUID" },
     ],
     dependencies: [
       {
@@ -182,7 +188,7 @@ export function createReportActions(services: BusinessServicesBundle): AnyAction
         optional: true,
         outputPortKey: "reportId",
         targetInputKey: "reportId",
-        compatibleTypes: ["ARTIFACT_REF", "UUID"],
+        compatibleTypes: ["REPORT_ID"],
       },
     ],
     cost: createActionCost({ baseCost: 1, databaseCost: 0, computationCost: 0 }),
