@@ -838,6 +838,47 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
           },
         },
       },
+      "/api/v1/intents": {
+        post: {
+          tags: ["Intents"],
+          security: [{ cookieAuth: [] }, { csrfHeader: [] }],
+          summary:
+            "Interpret natural-language business objective into a validated, permission-aware structured intent (Interpretation-only; never executes business mutations; requires workflows:create + CSRF)",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["objective"],
+                  properties: {
+                    objective: {
+                      type: "string",
+                      minLength: 3,
+                      maxLength: 2000,
+                      example:
+                        "Find all failed payments above ₹5,000 from the last seven days, analyze why they failed, and generate a CSV report.",
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description:
+                "Interpretation completed (READY_FOR_PLANNING, NEEDS_CLARIFICATION, UNSUPPORTED, or PERMISSION_DENIED). executionStarted is always false.",
+            },
+            "400": commonErrorResponses["400"],
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "429": { description: "Per-user AI rate limit or provider quota exceeded" },
+            "503": { description: "AI provider disabled (AI_DISABLED) or unavailable" },
+            "504": { description: "AI provider request timed out" },
+          },
+        },
+      },
     },
   };
 }

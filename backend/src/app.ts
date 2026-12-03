@@ -6,8 +6,19 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import swaggerUi from "swagger-ui-express";
 import type { ApiErrorResponse } from "@intentflow/shared";
-import { parseAllowedOrigins, type AuthEnvConfig } from "./config/env.js";
+import {
+  parseAiEnv,
+  parseAllowedOrigins,
+  type AiEnvConfig,
+  type AuthEnvConfig,
+} from "./config/env.js";
 import { checkDatabaseReadiness } from "./database/client.js";
+import { createDatabaseExecutionContextResolver } from "./engines/action-registry/action-context.js";
+import { createActionRegistry } from "./engines/action-registry/action-registry.factory.js";
+import { IntentEngine } from "./engines/intent/intent.engine.js";
+import type { IntentProvider } from "./engines/intent/providers/intent-provider.js";
+import { createIntentProviderFromEnv } from "./engines/intent/providers/provider.factory.js";
+import type { ReferenceClock } from "./engines/intent/reference-clock.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
 import { createErrorMiddleware } from "./middleware/error.middleware.js";
 import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
@@ -18,6 +29,9 @@ import {
   type AuthStore,
 } from "./modules/auth/auth.wiring.js";
 import { buildBusinessServices, createBusinessApiRouter } from "./modules/business.wiring.js";
+import { IntentsController } from "./modules/intents/intents.controller.js";
+import { createIntentsRouter } from "./modules/intents/intents.routes.js";
+import { IntentsService } from "./modules/intents/intents.service.js";
 import { SystemController } from "./modules/system/system.controller.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { SystemService, type DatabaseReadinessProbe } from "./modules/system/system.service.js";
@@ -31,6 +45,12 @@ export interface AuthAppOptions {
   mountTestRoutes?: (app: Router, authContext: AuthRuntimeContext) => void;
 }
 
+export interface IntentAppOptions {
+  aiConfig?: AiEnvConfig;
+  intentProvider?: IntentProvider;
+  referenceClock?: ReferenceClock;
+}
+
 export interface CreateAppOptions {
   nodeEnv?: "development" | "test" | "production";
   appOrigin?: string;
@@ -40,6 +60,7 @@ export interface CreateAppOptions {
   prisma?: PrismaClient;
   enableApiDocs?: boolean;
   auth?: AuthAppOptions;
+  intent?: IntentAppOptions;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -165,6 +186,29 @@ export function createApp(options: CreateAppOptions = {}): Express {
     if (options.prisma) {
       const businessServices = buildBusinessServices(options.prisma, authRuntime);
       app.use("/api/v1", createBusinessApiRouter(businessServices, authRuntime));
+
+      const aiConfig = options.intent?.aiConfig ?? parseAiEnv(process.env);
+      const executionContextResolver = createDatabaseExecutionContextResolver(options.prisma);
+      const actionRegistry = createActionRegistry(businessServices, authRuntime.permissionEngine, {
+        prisma: options.prisma,
+        executionContextResolver,
+      });
+      const intentProvider =
+        options.intent?.intentProvider ?? createIntentProviderFromEnv(aiConfig);
+      const intentEngine = new IntentEngine({
+        registry: actionRegistry,
+        permissionEngine: authRuntime.permissionEngine,
+        executionContextResolver,
+        services: businessServices,
+        provider: intentProvider,
+        aiConfig,
+        clock: options.intent?.referenceClock,
+      });
+      const intentsService = new IntentsService(options.prisma, intentEngine, logger);
+      app.use(
+        "/api/v1/intents",
+        createIntentsRouter(new IntentsController(intentsService), authRuntime, aiConfig),
+      );
     }
 
     if (options.auth.mountTestRoutes && nodeEnv === "test") {

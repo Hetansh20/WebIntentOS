@@ -121,6 +121,75 @@ export function parseFullEnv(rawEnv: NodeJS.ProcessEnv = process.env): AppEnv {
   };
 }
 
+const aiEnvSchema = z
+  .object({
+    AI_ENABLED: z.enum(["true", "false"]).default("false"),
+    AI_PROVIDER: z.enum(["gemini"]).default("gemini"),
+    GEMINI_API_KEY: z.string().optional(),
+    GEMINI_MODEL: z.string().trim().min(1).default("gemini-2.5-flash"),
+    AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(20_000),
+    AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(8_192).default(2_048),
+    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(100).max(5_000).default(2_000),
+    AI_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
+    AI_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1_000).default(20),
+    AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
+  })
+  .superRefine((data, ctx) => {
+    if (data.AI_ENABLED === "true") {
+      const key = data.GEMINI_API_KEY?.trim() ?? "";
+      if (!key || PLACEHOLDER_RE.test(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["GEMINI_API_KEY"],
+          message: "GEMINI_API_KEY must be a valid non-placeholder key when AI_ENABLED=true",
+        });
+      }
+      if (!data.GEMINI_MODEL.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["GEMINI_MODEL"],
+          message: "GEMINI_MODEL is required when AI_ENABLED=true",
+        });
+      }
+    }
+  });
+
+export interface AiEnvConfig {
+  aiEnabled: boolean;
+  aiProvider: "gemini";
+  geminiApiKey?: string;
+  geminiModel: string;
+  aiRequestTimeoutMs: number;
+  aiMaxOutputTokens: number;
+  aiMaxInputChars: number;
+  aiMaxRetries: number;
+  aiRateLimitMax: number;
+  aiRateLimitWindowMs: number;
+}
+
+export function parseAiEnv(rawEnv: NodeJS.ProcessEnv = process.env): AiEnvConfig {
+  const result = aiEnvSchema.safeParse(rawEnv);
+  if (!result.success) {
+    const issueKeys = result.error.issues
+      .map((issue) => `${issue.path.join(".") || "ai_env"}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Invalid backend AI environment configuration (${issueKeys})`);
+  }
+  const d = result.data;
+  return {
+    aiEnabled: d.AI_ENABLED === "true",
+    aiProvider: d.AI_PROVIDER,
+    ...(d.GEMINI_API_KEY?.trim() ? { geminiApiKey: d.GEMINI_API_KEY.trim() } : {}),
+    geminiModel: d.GEMINI_MODEL,
+    aiRequestTimeoutMs: d.AI_REQUEST_TIMEOUT_MS,
+    aiMaxOutputTokens: d.AI_MAX_OUTPUT_TOKENS,
+    aiMaxInputChars: d.AI_MAX_INPUT_CHARS,
+    aiMaxRetries: d.AI_MAX_RETRIES,
+    aiRateLimitMax: d.AI_RATE_LIMIT_MAX,
+    aiRateLimitWindowMs: d.AI_RATE_LIMIT_WINDOW_MS,
+  };
+}
+
 export function parseAllowedOrigins(appOrigin: string): string[] {
   return appOrigin
     .split(",")

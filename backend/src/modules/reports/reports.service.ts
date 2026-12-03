@@ -15,6 +15,7 @@ import {
 } from "../../business/authorization-context.js";
 import {
   computeSha256Hex,
+  parseCsvRecords,
   sanitizeDownloadFileName,
   serializeToCsv,
   type CsvColumnDef,
@@ -47,33 +48,9 @@ const ALL_ARTIFACT_SENSITIVE_PERMISSIONS: readonly PermissionCode[] = [
   "sales:read",
 ];
 
-function countCsvDataRows(csvContent: string): number {
-  const lines = csvContent.split(/\r?\n/).filter((line) => line.length > 0);
-  return Math.max(0, lines.length - 1);
-}
-
-function parseCsvRowValues(line: string): string[] {
-  const values: string[] = [];
-  let current = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i]!;
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === "," && !inQuotes) {
-      values.push(current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  values.push(current);
-  return values;
+function parseCsvDataRecords(csvContent: string): string[][] {
+  const records = parseCsvRecords(csvContent);
+  return records.length > 1 ? records.slice(1) : [];
 }
 
 export interface ReportDownloadPayload {
@@ -278,21 +255,17 @@ export class ReportsService {
         csvContent = this.buildCsvForFailedPayments(analysis.items);
         rowCount = analysis.items.length;
 
-        // Semantic verification: row count & exact paise financial total match source dataset
-        if (countCsvDataRows(csvContent) !== analysis.summary.totalFailedPayments) {
+        // Semantic verification: RFC-4180 record count & exact paise financial total match source dataset
+        const dataRecords = parseCsvDataRecords(csvContent);
+        if (dataRecords.length !== analysis.summary.totalFailedPayments) {
           throw new AppError(
             500,
             "VERIFICATION_FAILED",
             "Failed payments CSV row count does not match analyzed dataset total.",
           );
         }
-        const dataLines = csvContent
-          .split(/\r?\n/)
-          .filter((l) => l.length > 0)
-          .slice(1);
         let csvTotalPaise = 0;
-        for (const line of dataLines) {
-          const cols = parseCsvRowValues(line);
+        for (const cols of dataRecords) {
           csvTotalPaise += decimalToPaise(cols[3] ?? "0.00");
         }
         if (paiseToInrString(csvTotalPaise) !== analysis.summary.totalFailedAmountInr) {
@@ -314,9 +287,10 @@ export class ReportsService {
         csvContent = this.buildCsvForReplenishment(replenishment.flatItems, canReadSuppliers);
         rowCount = replenishment.flatItems.length;
 
-        // Semantic verification: row count, reorder unit sum, and column-level supplier redaction
-        const lines = csvContent.split(/\r?\n/).filter((l) => l.length > 0);
-        const header = lines[0] ?? "";
+        // Semantic verification: RFC-4180 record count, reorder unit sum, and column-level supplier redaction
+        const allRecords = parseCsvRecords(csvContent);
+        const header = allRecords[0] ?? [];
+        const dataRecords = allRecords.slice(1);
         if (
           !canReadSuppliers &&
           (header.includes("Supplier Code") || header.includes("Supplier Name"))
@@ -327,7 +301,7 @@ export class ReportsService {
             "Redacted inventory CSV unexpectedly contained supplier columns.",
           );
         }
-        if (countCsvDataRows(csvContent) !== replenishment.flatItems.length) {
+        if (dataRecords.length !== replenishment.flatItems.length) {
           throw new AppError(
             500,
             "VERIFICATION_FAILED",
@@ -335,8 +309,7 @@ export class ReportsService {
           );
         }
         let csvReorderUnits = 0;
-        for (const line of lines.slice(1)) {
-          const cols = parseCsvRowValues(line);
+        for (const cols of dataRecords) {
           csvReorderUnits += Number(cols[6] ?? "0");
         }
         if (csvReorderUnits !== replenishment.totalReorderUnits) {
@@ -356,7 +329,7 @@ export class ReportsService {
         });
         csvContent = this.buildCsvForSalesSummary(topProducts.items);
         rowCount = topProducts.items.length;
-        if (countCsvDataRows(csvContent) !== rowCount) {
+        if (parseCsvDataRecords(csvContent).length !== rowCount) {
           throw new AppError(500, "VERIFICATION_FAILED", "Sales summary CSV row count mismatch.");
         }
       }

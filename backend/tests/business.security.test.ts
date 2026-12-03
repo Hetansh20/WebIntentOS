@@ -434,7 +434,8 @@ describe("Phase 04 REST API Security, RBAC, CSRF, IDOR, Concurrency & OpenAPI Su
     expect(openApiRes.body.openapi).toBe("3.0.3");
     expect(openApiRes.body.paths["/api/v1/products/prices/confirm"]).toBeDefined();
     expect(openApiRes.body.paths["/api/v1/purchase-orders/confirm"]).toBeDefined();
-    expect(openApiRes.body.paths["/api/v1/intents"]).toBeUndefined();
+    expect(openApiRes.body.paths["/api/v1/intents"]?.post).toBeDefined();
+    expect(openApiRes.body.paths["/api/v1/workflows"]).toBeUndefined();
     expect(JSON.stringify(openApiRes.body)).not.toContain(passwords.admin);
   });
 });

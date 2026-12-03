@@ -68,6 +68,64 @@ export function serializeToCsv<TRow>(
   return [headerLine, ...bodyLines].join("\r\n") + "\r\n";
 }
 
+/**
+ * Standards-compatible RFC-4180 CSV parser supporting embedded newlines in quoted fields,
+ * escaped double quotes (""), CRLF/LF line endings, empty cells, and UTF-8 text (IF-024).
+ */
+export function parseCsvRecords(csvContent: string): string[][] {
+  const records: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < csvContent.length; i += 1) {
+    const ch = csvContent[i]!;
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (csvContent[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\r") {
+      if (csvContent[i + 1] === "\n") {
+        i += 1;
+      }
+      row.push(field);
+      records.push(row);
+      row = [];
+      field = "";
+    } else if (ch === "\n") {
+      row.push(field);
+      records.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    records.push(row);
+  }
+
+  return records;
+}
+
 export function sanitizeDownloadFileName(rawName: string): string {
   const cleaned = rawName
     .replace(/[^a-zA-Z0-9._-]/g, "_")

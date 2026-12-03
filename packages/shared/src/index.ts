@@ -273,3 +273,5 @@ export {
   suppliersResolveInputSchema,
   suppliersResolveOutputSchema,
 } from "./actions/action-contracts.js";
+
+export * from "./intents/index.js";

@@ -41,6 +41,8 @@
     "db:verify": "npm run db:verify --workspace=@intentflow/backend",
     "auth:provision-demo": "npm run auth:provision-demo --workspace=@intentflow/backend",
     "actions:verify": "npm run build:shared && npm run actions:verify --workspace=@intentflow/backend",
+    "intents:verify": "npm run build:shared && npm run intents:verify --workspace=@intentflow/backend",
+    "ai:smoke": "npm run build:shared && npm run ai:smoke --workspace=@intentflow/backend",
     "db:studio": "npm run db:studio --workspace=@intentflow/backend",
     "test:db": "npm run build:shared && npm run test:db --workspace=@intentflow/backend"
   },

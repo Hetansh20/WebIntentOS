@@ -8,7 +8,7 @@
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "typecheck": "prisma generate && tsc --noEmit",
-    "test": "vitest run tests/system.test.ts tests/auth.security.test.ts tests/business.unit.test.ts tests/action-registry.unit.test.ts tests/test-db-guard.unit.test.ts",
+    "test": "vitest run tests/system.test.ts tests/auth.security.test.ts tests/business.unit.test.ts tests/action-registry.unit.test.ts tests/test-db-guard.unit.test.ts tests/intent-engine.unit.test.ts tests/intent-security.unit.test.ts",
     "test:db": "tsx prisma/run-db-tests.ts",
     "prisma:validate": "prisma validate",
     "db:generate": "prisma generate",
@@ -18,9 +18,12 @@
     "db:verify": "tsx prisma/verify.ts",
     "auth:provision-demo": "tsx prisma/provision-demo.ts",
     "actions:verify": "tsx src/engines/action-registry/verify-registry.ts",
+    "intents:verify": "tsx src/engines/intent/verify-intents.ts",
+    "ai:smoke": "tsx src/engines/intent/ai-smoke.ts",
     "db:studio": "prisma studio --port 5555 --browser none"
   },
   "dependencies": {
+    "@google/genai": "^3.7.0",
     "@intentflow/shared": "*",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",

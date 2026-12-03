@@ -1,7 +1,7 @@
 # IntentFlow — Third-Party Tools, APIs, Models & Data Disclosure (`THIRD_PARTY_DISCLOSURE.md`)
 
 **Compliance**: Required under SpectoV National Hackathon 2026 (`SNH'26`) Rule 07 (*Use of AI and Third-Party Tools*)  
-**Status**: Phases 01–05 Integrated (Conventional Dashboard & Recharts Added) — `@xyflow/react`, Gemini AI, and Playwright Packages Remain `Planned`
+**Status**: Phases 01–07 Integrated (`@google/genai` SDK Added) — `@xyflow/react` and Playwright Packages Remain `Planned`
 
 ---
 
@@ -25,7 +25,7 @@ Exact package versions will be verified and recorded here when installed in Phas
 
 | Component | Category | Planned Role |
 |---|---|---|
-| **Google Gemini API** (`@google/genai` SDK) | AI Model / API | Planned runtime structured-JSON intent interpretation (`Layer 3`) behind a server-side provider abstraction. Model ID configurable via environment variables. |
+| **Google Gemini API (`@google/genai@^3.7.0`)** | AI SDK / Model API | Installed in `@intentflow/backend` behind server-side `IntentProvider` abstraction (`backend/src/engines/intent/providers/gemini.provider.ts`) for structured JSON intent interpretation (`Layer 3`). Model configurable via `GEMINI_MODEL` (`gemini-2.5-flash` default); disabled by default (`AI_ENABLED=false`). | Integrated (Phase 07; Live Smoke Pending Key) |
 | **React, Vite, TypeScript, Tailwind CSS, shadcn/ui, Lucide React, Framer Motion, React Router, Zustand, TanStack Query, React Hook Form, Zod** | Frontend Libraries | Planned UI rendering, routing, state management, forms, and validation (`Layer 1`). |
 | **`@xyflow/react` (React Flow) & Recharts** | Visualization Libraries | Planned workflow DAG graph visualization and analytics charts. |
 | **Node.js, Express.js, Prisma ORM, PostgreSQL** | Backend & Database | Planned modular monolith API server, migrations, and relational persistence (`Layers 2, 7, 9`). |

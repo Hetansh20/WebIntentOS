@@ -65,6 +65,7 @@ export function createRequireAuth(deps: AuthMiddlewareDeps) {
       req.auth = {
         userId: result.user.id,
         sessionId: result.session.id,
+        sessionVersion: result.session.sessionVersion,
         name: result.user.name,
         email: result.user.email,
         role: result.user.role,
