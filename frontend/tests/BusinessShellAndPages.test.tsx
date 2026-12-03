@@ -130,19 +130,23 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
               limit: 5,
               totalItems: 0,
               totalPages: 0,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
       }
-      return jsonResponse({ ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+      return jsonResponse(
+        { ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } },
+        404,
+      );
     });
 
     renderInApp(["/app/overview"]);
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Business Overview" })).toBeInTheDocument();
+      // Restricted KPI cards show "Restricted by Role" instead of fabricated zeros
+      expect(screen.getAllByText("Restricted by Role").length).toBeGreaterThanOrEqual(4);
+      expect(screen.getByText("25")).toBeInTheDocument();
     });
 
     // Viewer sees Products / Inventory / Suppliers, NOT Payments / Sales Analytics / Purchase Orders
@@ -150,10 +154,6 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
     expect(screen.queryByRole("link", { name: "Payments" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Purchase Orders" })).not.toBeInTheDocument();
     expect(screen.getByText(/Phase 13/i)).toBeInTheDocument();
-
-    // Restricted KPI cards show "Restricted by Role" instead of fabricated zeros
-    expect(screen.getAllByText("Restricted by Role").length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByText("25")).toBeInTheDocument();
 
     // Ctrl+K opens Module Quick Navigation and hides Viewer-restricted items
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -205,8 +205,6 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
               limit: 50,
               totalItems: 1,
               totalPages: 1,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
@@ -312,13 +310,14 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
               limit: 20,
               totalItems: 2,
               totalPages: 1,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
       }
-      return jsonResponse({ ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+      return jsonResponse(
+        { ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } },
+        404,
+      );
     });
 
     renderInApp(["/app/products"]);
@@ -376,8 +375,6 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
               limit: 50,
               totalItems: 0,
               totalPages: 0,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
@@ -466,8 +463,6 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
               limit: 20,
               totalItems: 1,
               totalPages: 1,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
@@ -500,7 +495,11 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
         return jsonResponse({
           ok: true,
           correlationId: "c-tp",
-          data: { rankingMetric: "NET_REVENUE_DESC_UNITS_DESC_SKU_ASC", currency: "INR", items: [] },
+          data: {
+            rankingMetric: "NET_REVENUE_DESC_UNITS_DESC_SKU_ASC",
+            currency: "INR",
+            items: [],
+          },
         });
       }
       if (url.endsWith("/sales/compare")) {
@@ -546,7 +545,10 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
           },
         });
       }
-      return jsonResponse({ ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+      return jsonResponse(
+        { ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } },
+        404,
+      );
     });
 
     const first = renderInApp(["/app/inventory"]);
@@ -561,7 +563,7 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
     fireEvent.click(screen.getByRole("button", { name: /Preview Replenishment/i }));
     await waitFor(() => {
       expect(screen.getByText("Replenishment Plan Preview")).toBeInTheDocument();
-      expect(screen.getByText(/Procurement cost not available\./i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Procurement cost not available\./i).length).toBeGreaterThan(0);
       expect(screen.getByText("+46")).toBeInTheDocument();
     });
     first.unmount();

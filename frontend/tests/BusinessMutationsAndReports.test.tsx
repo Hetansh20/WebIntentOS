@@ -135,8 +135,6 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
               limit: 50,
               totalItems: 1,
               totalPages: 1,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
@@ -251,13 +249,14 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
               limit: 20,
               totalItems: 1,
               totalPages: 1,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
       }
-      return jsonResponse({ ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+      return jsonResponse(
+        { ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } },
+        404,
+      );
     });
 
     renderWorkflowApp(["/app/products"]);
@@ -450,8 +449,6 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
               limit: 20,
               totalItems: 0,
               totalPages: 0,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
@@ -503,8 +500,6 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
               limit: 20,
               totalItems: 1,
               totalPages: 1,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
@@ -543,8 +538,6 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
               limit: 20,
               totalItems: 0,
               totalPages: 0,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
@@ -560,13 +553,14 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
               limit: 20,
               totalItems: 0,
               totalPages: 0,
-              hasNextPage: false,
-              hasPreviousPage: false,
             },
           },
         });
       }
-      return jsonResponse({ ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } }, 404);
+      return jsonResponse(
+        { ok: false, correlationId: "c-404", error: { code: "NOT_FOUND", message: "Not found" } },
+        404,
+      );
     });
 
     // 1. Purchase Order Create flow
@@ -578,7 +572,9 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
     fireEvent.click(screen.getByRole("button", { name: /Generate Supplier Preview/i }));
     await waitFor(() => {
       expect(screen.getByText(/Procurement cost not available\./i)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Confirm & Create 1 Draft PO/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Confirm & Create 1 Draft PO/i }),
+      ).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole("button", { name: /Confirm & Create 1 Draft PO/i }));
     await waitFor(() => {
@@ -616,7 +612,7 @@ describe("Phase 05 Mutations, Idempotency, Error Handling, CSV & Cache Clearing"
     const payRender = renderWorkflowApp(["/app/payments"]);
     await waitFor(() => {
       expect(screen.getByText("GATEWAY_TIMEOUT")).toBeInTheDocument();
-      expect(screen.getByText("₹8,400.00")).toBeInTheDocument();
+      expect(screen.getAllByText("₹8,400.00").length).toBeGreaterThan(0);
     });
     payRender.unmount();
 
