@@ -1,6 +1,6 @@
 # PROJECT_STATUS.md — IntentFlow Status Tracker
 
-Last Updated: 2026-12-03
+Last Updated: 2026-12-04
 
 ---
 
@@ -11,9 +11,9 @@ Last Updated: 2026-12-03
 | **Project Name** | IntentFlow (*From human intent to verified action*) |
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
 | **Submission Deadline** | 2026-12-06 |
-| **Current Phase** | `07` — AI Intent Understanding Engine |
-| **Phase Status** | `CONDITIONAL COMPLETE` (Deterministic & Real DB Verified; Live Gemini Smoke `NOT RUN` pending `GEMINI_API_KEY` — see [PHASE_07_REPORT.md](docs/phases/PHASE_07_REPORT.md)) |
-| **Application Implementation** | `PHASES 01–07 IMPLEMENTED (Workflow Planner/Executor Phases 08–17 NOT STARTED)` |
+| **Current Phase** | `07-V` — AI Intent Engine Remediation & Live Gemini Verification |
+| **Phase Status** | `COMPLETE` (`GO` for Phase 08 — Deterministic, Real PostgreSQL, and Live Gemini `ai:smoke` + `ai:smoke:e2e` verified; see [PHASE_07_REMEDIATION_REPORT.md](docs/phases/PHASE_07_REMEDIATION_REPORT.md)) |
+| **Application Implementation** | `PHASES 01–07 IMPLEMENTED & REMEDIATED (Workflow Planner/Executor Phases 08–17 NOT STARTED)` |
 | **Next Phase** | `08` — Workflow planning and optimization |
 | **Ready for Phase 01** | `COMPLETE` |
 | **Ready for Phase 02** | `COMPLETE` |
@@ -22,7 +22,7 @@ Last Updated: 2026-12-03
 | **Ready for Phase 05** | `COMPLETE` |
 | **Ready for Phase 06** | `COMPLETE` |
 | **Ready for Phase 07** | `COMPLETE` |
-| **Ready for Phase 08** | `CONDITIONAL (Live Gemini Smoke Pending GEMINI_API_KEY)` |
+| **Ready for Phase 08** | `GO` |
 
 ---
 
@@ -37,7 +37,7 @@ Last Updated: 2026-12-03
 | 04 | Business backend APIs | P0 | `COMPLETE` | [PHASE_04_REPORT.md](docs/phases/PHASE_04_REPORT.md) / [PHASE_04_VERIFICATION_REPORT.md](docs/phases/PHASE_04_VERIFICATION_REPORT.md) |
 | 05 | Frontend and admin dashboard | P0 | `COMPLETE` | [PHASE_05_REPORT.md](docs/phases/PHASE_05_REPORT.md) / [PHASE_05_VERIFICATION_REPORT.md](docs/phases/PHASE_05_VERIFICATION_REPORT.md) |
 | 06 | Action registry engine | P0 | `COMPLETE` | [PHASE_06_REPORT.md](docs/phases/PHASE_06_REPORT.md) / [PHASE_06_VERIFICATION_REPORT.md](docs/phases/PHASE_06_VERIFICATION_REPORT.md) |
-| 07 | AI intent understanding engine | P0 | `CONDITIONAL COMPLETE` | [PHASE_07_REPORT.md](docs/phases/PHASE_07_REPORT.md) / [PHASE_07_VERIFICATION_REPORT.md](docs/phases/PHASE_07_VERIFICATION_REPORT.md) |
+| 07 | AI intent understanding engine | P0 | `COMPLETE` | [PHASE_07_REPORT.md](docs/phases/PHASE_07_REPORT.md) / [PHASE_07_REMEDIATION_REPORT.md](docs/phases/PHASE_07_REMEDIATION_REPORT.md) / [PHASE_07_LIVE_GEMINI_VERIFICATION.md](docs/phases/PHASE_07_LIVE_GEMINI_VERIFICATION.md) |
 | 08 | Workflow planning and optimization | P0 | `NOT STARTED` | — |
 | 09 | Workflow execution engine | P0 | `NOT STARTED` | — |
 | 10 | Approval and clarification system | P0 | `NOT STARTED` | — |

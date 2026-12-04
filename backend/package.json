@@ -19,7 +19,8 @@
     "auth:provision-demo": "tsx prisma/provision-demo.ts",
     "actions:verify": "tsx src/engines/action-registry/verify-registry.ts",
     "intents:verify": "tsx src/engines/intent/verify-intents.ts",
-    "ai:smoke": "tsx src/engines/intent/ai-smoke.ts",
+    "ai:smoke": "tsx prisma/ensure-test-seed.ts && tsx src/engines/intent/ai-smoke.ts",
+    "ai:smoke:e2e": "tsx prisma/ensure-test-seed.ts && tsx src/engines/intent/ai-smoke-e2e.ts",
     "db:studio": "prisma studio --port 5555 --browser none"
   },
   "dependencies": {

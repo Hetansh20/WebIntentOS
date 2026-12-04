@@ -142,8 +142,19 @@ export function evaluateIntentPermissions(params: {
     }
   }
 
-  if (params.parameters.categoryNameOrSlug || params.parameters.productNames?.length || params.parameters.productSkus?.length) requiredSet.add("products:read");
-  if (params.parameters.supplierNameOrCode || params.parameters.groupBySupplier || params.requestedOutputs.some(o=>o === "SUPPLIER_LIST" || o === "PURCHASE_ORDER_DRAFT_PREVIEW")) {
+  if (
+    params.parameters.categoryNameOrSlug ||
+    params.parameters.productNames?.length ||
+    params.parameters.productSkus?.length
+  )
+    requiredSet.add("products:read");
+  if (
+    params.parameters.supplierNameOrCode ||
+    params.parameters.groupBySupplier ||
+    params.requestedOutputs.some(
+      (o) => o === "SUPPLIER_LIST" || o === "PURCHASE_ORDER_DRAFT_PREVIEW",
+    )
+  ) {
     requiredSet.add("suppliers:read");
   }
 
