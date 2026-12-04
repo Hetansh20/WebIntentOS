@@ -935,7 +935,8 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
               in: "path",
               required: true,
               schema: { type: "string", format: "uuid" },
-              description: "UUID of the owned planned workflow in VALIDATING or AWAITING_APPROVAL state",
+              description:
+                "UUID of the owned planned workflow in VALIDATING or AWAITING_APPROVAL state",
             },
           ],
           summary:

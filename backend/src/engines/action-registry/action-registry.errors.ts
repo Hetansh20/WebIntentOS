@@ -1,4 +1,8 @@
-import { ACTION_ERROR_CODES, type ActionErrorCode, type ExecutionOutcome } from "@intentflow/shared";
+import {
+  ACTION_ERROR_CODES,
+  type ActionErrorCode,
+  type ExecutionOutcome,
+} from "@intentflow/shared";
 import { AppError } from "../../errors/app-error.js";
 
 export type ActionErrorClassification =

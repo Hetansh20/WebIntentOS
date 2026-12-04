@@ -28,7 +28,8 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
       input.supplierId || (input.supplierIds && input.supplierIds.length > 0)
         ? ["suppliers:read"]
         : [],
-    dynamicPermissionHint: "Filtering by supplierId or supplierIds additionally requires suppliers:read.",
+    dynamicPermissionHint:
+      "Filtering by supplierId or supplierIds additionally requires suppliers:read.",
     riskLevel: "LOW",
     sideEffect: "READ_ONLY",
     approvalPolicy: "NOT_REQUIRED",

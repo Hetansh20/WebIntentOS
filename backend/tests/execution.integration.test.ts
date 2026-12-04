@@ -238,9 +238,8 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
       .set("Idempotency-Key", execKey)
       .send({})
       .expect(200);
-    const replayData = (
-      replayRes.body as { data: { executionId: string; replayed?: boolean } }
-    ).data;
+    const replayData = (replayRes.body as { data: { executionId: string; replayed?: boolean } })
+      .data;
     expect(replayData.executionId).toBe(execData.executionId);
     expect(replayData.replayed).toBe(true);
     expect(await prisma.report.count({ where: { workflowId } })).toBe(1);
@@ -376,7 +375,9 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
       .send({})
       .expect(200);
     const poExecData = (
-      poExec.body as { data: { workflowStatus: string; executionStatus: string; requiresApproval: boolean } }
+      poExec.body as {
+        data: { workflowStatus: string; executionStatus: string; requiresApproval: boolean };
+      }
     ).data;
     expect(poExecData.workflowStatus).toBe("AWAITING_APPROVAL");
     expect(poExecData.executionStatus).toBe("PAUSED_FOR_APPROVAL");
@@ -427,8 +428,14 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
 
     // Concurrent claim race: 1 wins (200), 1 gets 409 conflict
     const [r1, r2] = await Promise.all([
-      adminAgent.post(`/api/v1/workflows/${workflowId}/execute`).set("X-CSRF-Token", adminCsrf).send({}),
-      adminAgent.post(`/api/v1/workflows/${workflowId}/execute`).set("X-CSRF-Token", adminCsrf).send({}),
+      adminAgent
+        .post(`/api/v1/workflows/${workflowId}/execute`)
+        .set("X-CSRF-Token", adminCsrf)
+        .send({}),
+      adminAgent
+        .post(`/api/v1/workflows/${workflowId}/execute`)
+        .set("X-CSRF-Token", adminCsrf)
+        .send({}),
     ]);
     const statuses = [r1.status, r2.status].sort((a, b) => a - b);
     expect(statuses).toEqual([200, 409]);

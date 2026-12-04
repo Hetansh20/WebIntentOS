@@ -86,11 +86,7 @@ export interface ExecutionPersistenceAdapter {
     executionId: string;
     workflowStatus: "AWAITING_APPROVAL" | "VERIFYING" | "FAILED" | "BLOCKED" | "CANCELLED";
     executionStatus:
-      | "PAUSED_FOR_APPROVAL"
-      | "AWAITING_VERIFICATION"
-      | "FAILED"
-      | "OUTCOME_UNKNOWN"
-      | "CANCELLED";
+      "PAUSED_FOR_APPROVAL" | "AWAITING_VERIFICATION" | "FAILED" | "OUTCOME_UNKNOWN" | "CANCELLED";
     pausedAtStepId: string | null;
     failureCategory?: string | null;
     failureCode?: string | null;
@@ -594,11 +590,7 @@ export class WorkflowExecutionEngine {
           workflowId: params.workflowId,
           executionId: params.executionId,
           workflowStatus: isCancelled ? "CANCELLED" : isUnknown ? "BLOCKED" : "FAILED",
-          executionStatus: isCancelled
-            ? "CANCELLED"
-            : isUnknown
-              ? "OUTCOME_UNKNOWN"
-              : "FAILED",
+          executionStatus: isCancelled ? "CANCELLED" : isUnknown ? "OUTCOME_UNKNOWN" : "FAILED",
           pausedAtStepId: null,
           failureCategory: execErr.classification,
           failureCode: execErr.code,

@@ -32,7 +32,9 @@ export async function runExecutionVerification(): Promise<Record<string, unknown
     sideEffect: "ARTIFACT_CREATION",
     approvalPolicy: "NOT_REQUIRED",
     preconditions: [],
-    effects: [{ factType: "REPORT_GENERATED", scopeKeys: ["reportType"], description: "Generated" }],
+    effects: [
+      { factType: "REPORT_GENERATED", scopeKeys: ["reportType"], description: "Generated" },
+    ],
     inputPorts: [{ key: "reportType", type: "REPORT_TYPE", required: true, description: "Type" }],
     outputPorts: [{ key: "reportId", type: "REPORT_ID", description: "Report UUID" }],
     dependencies: [],
@@ -65,9 +67,21 @@ export async function runExecutionVerification(): Promise<Record<string, unknown
     riskLevel: "LOW",
     sideEffect: "ARTIFACT_ACCESS",
     approvalPolicy: "NOT_REQUIRED",
-    preconditions: [{ factType: "REPORT_GENERATED", scopeKeys: ["reportId"], description: "Report exists", preconditionClass: "DATA_DEPENDENCY", required: true }],
-    effects: [{ factType: "REPORT_ARTIFACT_AVAILABLE", scopeKeys: ["reportId"], description: "Exported" }],
-    inputPorts: [{ key: "reportId", type: "REPORT_ID", required: true, description: "Report UUID" }],
+    preconditions: [
+      {
+        factType: "REPORT_GENERATED",
+        scopeKeys: ["reportId"],
+        description: "Report exists",
+        preconditionClass: "DATA_DEPENDENCY",
+        required: true,
+      },
+    ],
+    effects: [
+      { factType: "REPORT_ARTIFACT_AVAILABLE", scopeKeys: ["reportId"], description: "Exported" },
+    ],
+    inputPorts: [
+      { key: "reportId", type: "REPORT_ID", required: true, description: "Report UUID" },
+    ],
     outputPorts: [{ key: "downloadUrl", type: "STRING", description: "Download path" }],
     dependencies: [],
     cost: createActionCost({ baseCost: 1, databaseCost: 0, computationCost: 0 }),

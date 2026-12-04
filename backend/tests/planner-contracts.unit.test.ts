@@ -483,9 +483,9 @@ describe("Phase 08 Planning Contracts, Scoped State Identity, Plan Validator & H
     const prodSearch = prodCands.find((c) => c.actionId === "products.search")!;
     expect(prodSearch.concreteInput.supplierIds).toEqual([s1, s2]);
     expect(prodSearch.concreteInput.supplierId).toBeUndefined();
-    expect(registry.resolveRequiredPermissions("products.search", prodSearch.concreteInput)).toContain(
-      "suppliers:read",
-    );
+    expect(
+      registry.resolveRequiredPermissions("products.search", prodSearch.concreteInput),
+    ).toContain("suppliers:read");
 
     const invIntent = basePaymentIntent({
       objectiveType: "INVENTORY_SEARCH",
@@ -500,8 +500,8 @@ describe("Phase 08 Planning Contracts, Scoped State Identity, Plan Validator & H
     const invSearch = invCands.find((c) => c.actionId === "inventory.search")!;
     expect(invSearch.concreteInput.supplierIds).toEqual([s1, s2]);
     expect(invSearch.concreteInput.supplierId).toBeUndefined();
-    expect(registry.resolveRequiredPermissions("inventory.search", invSearch.concreteInput)).toContain(
-      "suppliers:read",
-    );
+    expect(
+      registry.resolveRequiredPermissions("inventory.search", invSearch.concreteInput),
+    ).toContain("suppliers:read");
   });
 });

@@ -19,7 +19,11 @@ export class ExecutionController {
     try {
       const workflowIdParsed = uuidSchema.safeParse(req.params.workflowId);
       if (!workflowIdParsed.success) {
-        throw new AppError(400, "VALIDATION_ERROR", "workflowId path parameter must be a valid UUID.");
+        throw new AppError(
+          400,
+          "VALIDATION_ERROR",
+          "workflowId path parameter must be a valid UUID.",
+        );
       }
 
       const parsedBody = workflowExecuteRequestSchema.safeParse(req.body ?? {});
@@ -83,7 +87,11 @@ export class ExecutionController {
     try {
       const workflowIdParsed = uuidSchema.safeParse(req.params.workflowId);
       if (!workflowIdParsed.success) {
-        throw new AppError(400, "VALIDATION_ERROR", "workflowId path parameter must be a valid UUID.");
+        throw new AppError(
+          400,
+          "VALIDATION_ERROR",
+          "workflowId path parameter must be a valid UUID.",
+        );
       }
 
       const parsedBody = workflowCancelRequestSchema.safeParse(req.body ?? {});

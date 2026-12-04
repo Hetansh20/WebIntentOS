@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { PERMISSION_CODES, type PlanStep, type TrustedRuntimeOutputEnvelope } from "@intentflow/shared";
+import {
+  PERMISSION_CODES,
+  type PlanStep,
+  type TrustedRuntimeOutputEnvelope,
+} from "@intentflow/shared";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createActionCost } from "../src/engines/action-registry/action-cost.js";
@@ -86,7 +90,9 @@ function buildRegistry(params?: {
     sideEffect: "ARTIFACT_CREATION",
     approvalPolicy: "NOT_REQUIRED",
     preconditions: [],
-    effects: [{ factType: "REPORT_GENERATED", scopeKeys: ["reportType"], description: "Generated" }],
+    effects: [
+      { factType: "REPORT_GENERATED", scopeKeys: ["reportType"], description: "Generated" },
+    ],
     inputPorts: [{ key: "reportType", type: "REPORT_TYPE", required: true, description: "Type" }],
     outputPorts: [{ key: "reportId", type: "REPORT_ID", description: "Report ID" }],
     dependencies: [],
@@ -285,9 +291,7 @@ describe("Phase 09-V Workflow Execution Engine, Provenance, Approval Boundary & 
           executionId,
           planHash,
           planVersion: 1,
-          trustedOutputs: new Map([
-            ["step-01", { ...validEnvelope, executionId: randomUUID() }],
-          ]),
+          trustedOutputs: new Map([["step-01", { ...validEnvelope, executionId: randomUUID() }]]),
           stepStatuses: new Map([["step-01", "SUCCEEDED"]]),
         },
         registry,

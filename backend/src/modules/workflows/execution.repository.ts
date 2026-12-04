@@ -549,8 +549,7 @@ export class ExecutionRepository {
             outcome: record.outcome,
             outputJson: (record.output ?? undefined) as Prisma.InputJsonValue | undefined,
             operationRefJson: (record.operationRef ?? undefined) as
-              | Prisma.InputJsonValue
-              | undefined,
+              Prisma.InputJsonValue | undefined,
             errorCode: record.errorCode,
             errorCategory: record.errorCategory,
             errorMessage: record.errorMessage,
@@ -665,7 +664,8 @@ export class ExecutionRepository {
             throw new ExecutionError({
               statusCode: 409,
               code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
-              message: "Stale execution worker attempted to finalize an already-finalized execution.",
+              message:
+                "Stale execution worker attempted to finalize an already-finalized execution.",
               classification: "CONFLICT",
               outcome: "NOT_EXECUTED",
             });

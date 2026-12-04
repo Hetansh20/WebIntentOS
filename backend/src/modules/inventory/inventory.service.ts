@@ -107,10 +107,7 @@ export class InventoryService {
       productWhere.category = { slug: query.categorySlug };
     }
     const effectiveSupplierIds = Array.from(
-      new Set([
-        ...(query.supplierId ? [query.supplierId] : []),
-        ...(query.supplierIds ?? []),
-      ]),
+      new Set([...(query.supplierId ? [query.supplierId] : []), ...(query.supplierIds ?? [])]),
     );
     if (effectiveSupplierIds.length === 1) {
       productWhere.defaultSupplierId = effectiveSupplierIds[0];
@@ -133,7 +130,10 @@ export class InventoryService {
     assertServicePermissions(this.permissionEngine, ctx, ["inventory:read"]);
     const canReadSuppliers = hasServicePermission(this.permissionEngine, ctx, "suppliers:read");
 
-    if ((query.supplierId || (query.supplierIds && query.supplierIds.length > 0)) && !canReadSuppliers) {
+    if (
+      (query.supplierId || (query.supplierIds && query.supplierIds.length > 0)) &&
+      !canReadSuppliers
+    ) {
       throw new AppError(
         403,
         BUSINESS_ERROR_CODES.PERMISSION_DENIED,

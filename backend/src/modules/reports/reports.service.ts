@@ -235,7 +235,9 @@ export class ReportsService {
     const idempotencyKey = options?.idempotencyKey?.trim() || undefined;
     const requestHash = idempotencyKey ? computeReportRequestHash(input) : null;
 
-    const resolveExistingIdempotentReport = async (existing: Report): Promise<ReportMetadataDto | null> => {
+    const resolveExistingIdempotentReport = async (
+      existing: Report,
+    ): Promise<ReportMetadataDto | null> => {
       if (existing.requestHash !== requestHash) {
         throw new AppError(
           409,

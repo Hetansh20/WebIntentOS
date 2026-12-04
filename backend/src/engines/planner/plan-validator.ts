@@ -202,7 +202,12 @@ export function validateWorkflowPlan(params: {
       .map((id) => stepMap.get(id)?.stepIndex)
       .filter((idx): idx is number => idx !== undefined)
       .sort((a, b) => a - b);
-    if (!isDeepStrictEqual([...step.dependsOnStepIndices].sort((a, b) => a - b), expectedIndices)) {
+    if (
+      !isDeepStrictEqual(
+        [...step.dependsOnStepIndices].sort((a, b) => a - b),
+        expectedIndices,
+      )
+    ) {
       errors.push(`Step '${step.stepId}' dependsOnStepIndices disagrees with dependsOnStepIds.`);
     }
 
@@ -263,7 +268,9 @@ export function validateWorkflowPlan(params: {
         if (
           expectedReq &&
           !sourceStep.expectedEffects.some(
-            (ef) => ef.predicate === expectedReq.requiredFactPredicate && ef.scopeId === expectedReq.scopeId,
+            (ef) =>
+              ef.predicate === expectedReq.requiredFactPredicate &&
+              ef.scopeId === expectedReq.scopeId,
           )
         ) {
           errors.push(

@@ -332,7 +332,9 @@ export class ActionRegistry {
         return { outcome: "SUCCEEDED", output: validated };
       } catch (err) {
         const outcome: ExecutionOutcome =
-          def.sideEffect === "READ_ONLY" ? "FAILED_CONFIRMED_NO_EFFECT" : "COMMITTED_OUTPUT_INVALID";
+          def.sideEffect === "READ_ONLY"
+            ? "FAILED_CONFIRMED_NO_EFFECT"
+            : "COMMITTED_OUTPUT_INVALID";
         return { outcome, error: err };
       }
     } catch (err) {

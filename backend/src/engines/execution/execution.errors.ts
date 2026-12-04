@@ -2,11 +2,7 @@ import type { ExecutionOutcome } from "@intentflow/shared";
 import { AppError } from "../../errors/app-error.js";
 
 export type ExecutionErrorClassification =
-  | "PERMANENT"
-  | "TRANSIENT"
-  | "AUTHORIZATION"
-  | "CONFLICT"
-  | "UNKNOWN_OUTCOME";
+  "PERMANENT" | "TRANSIENT" | "AUTHORIZATION" | "CONFLICT" | "UNKNOWN_OUTCOME";
 
 export class ExecutionError extends AppError {
   public readonly classification: ExecutionErrorClassification;

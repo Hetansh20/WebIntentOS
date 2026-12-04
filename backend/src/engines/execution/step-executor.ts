@@ -69,7 +69,9 @@ function extractErrorInfo(err: unknown): {
   };
 }
 
-function extractOperationRef(output: Record<string, unknown> | undefined): Record<string, unknown> | null {
+function extractOperationRef(
+  output: Record<string, unknown> | undefined,
+): Record<string, unknown> | null {
   if (!output) return null;
   const ref: Record<string, unknown> = {};
   if (typeof output.reportId === "string") {
