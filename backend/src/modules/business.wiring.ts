@@ -41,7 +41,7 @@ export interface BusinessServicesBundle {
 
 export function buildBusinessServices(
   prisma: PrismaClient,
-  auth: AuthRuntimeContext,
+  auth: Pick<AuthRuntimeContext, "permissionEngine">,
 ): BusinessServicesBundle {
   const confirmationService = new OperationConfirmationService(prisma);
   const categoriesService = new CategoriesService(prisma, auth.permissionEngine);
@@ -121,3 +121,4 @@ export function createBusinessApiRouter(
 
   return api;
 }
+

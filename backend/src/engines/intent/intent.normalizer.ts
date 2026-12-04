@@ -5,7 +5,7 @@ import {
   type ResolvedDateInterval,
 } from "@intentflow/shared";
 import { istDatePartsToUtc, resolveDateWindow } from "../../business/date-range.js";
-import { decimalToPaise, paiseToInrString } from "../../business/money.js";
+import { MAX_CATALOG_PRICE_PAISE, paiseToInrString } from "../../business/money.js";
 import { IntentEngineError } from "./intent.errors.js";
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
@@ -31,13 +31,30 @@ function isValidCalendarDate(year: number, month: number, day: number): boolean 
   return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
 }
 
+// NUMERIC(12,2) stores up to twelve digits of paise.
+const MAX_DATABASE_PAISE = 999_999_999_999n;
+const UNIT_DECIMALS: Record<string, number> = {
+  k: 3,
+  thousand: 3,
+  lac: 5,
+  lakh: 5,
+  lakhs: 5,
+  crore: 7,
+  crores: 7,
+  cr: 7,
+};
+
 export function normalizeInrMoneyExpression(
   rawInput: string,
   currencyRaw?: string | null,
+  purpose: "amount" | "catalogPrice" = "amount",
 ):
   | { ok: true; inrString: string; paise: number }
   | { ok: false; clarification?: ClarificationQuestion; errorMessage: string } {
-  if (currencyRaw && !["INR", "RS", "₹"].includes(currencyRaw.trim().toUpperCase())) {
+  if (
+    currencyRaw != null &&
+    !["INR", "RS", "RS.", "₹"].includes(currencyRaw.trim().toUpperCase())
+  ) {
     return {
       ok: false,
       errorMessage: `Unsupported currency '${currencyRaw}'. IntentFlow only supports INR.`,
@@ -50,73 +67,28 @@ export function normalizeInrMoneyExpression(
     };
   }
 
-  let cleaned = rawInput
-    .trim()
-    .replace(/₹/g, "")
-    .replace(/\b(?:INR|RS\.?)\b/gi, "")
-    .replace(/,/g, "")
-    .trim();
-
-  if (/\b(?:USD|EUR|GBP|JPY|\$|€|£)\b/i.test(rawInput)) {
-    return {
-      ok: false,
-      errorMessage: `Unsupported foreign currency in '${rawInput}'. Only INR is supported.`,
-      clarification: {
-        id: "currency-inr",
-        kind: "MISSING_PARAMETER",
-        field: "currency",
-        message:
-          "Only INR (₹) monetary amounts are supported without automatic FX conversion. Please specify the amount in INR.",
-      },
-    };
+  if (rawInput.length > 128) return { ok: false, errorMessage: "Amount exceeds the input limit." };
+  const match =
+    /^(?:₹|rs\.?|inr)?\s*([\d,]+)(?:\.(\d+))?\s*(k|thousand|lac|lakhs?|crores?|cr)?$/i.exec(
+      rawInput.trim(),
+    );
+  if (!match) return { ok: false, errorMessage: "Invalid non-negative INR amount." };
+  const integer = match[1]!;
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})$/.test(integer)) {
+    return { ok: false, errorMessage: "Invalid INR digit grouping." };
   }
-
-  let multiplier = 1;
-  const suffixMatch = /^(-?\d+(?:\.\d+)?)\s*(k|thousand|lakh|lakhs|lac|crore|crores|cr)$/i.exec(
-    cleaned,
-  );
-  if (suffixMatch) {
-    cleaned = suffixMatch[1]!;
-    const unit = suffixMatch[2]!.toLowerCase();
-    if (unit === "k" || unit === "thousand") {
-      multiplier = 1_000;
-    } else if (unit.startsWith("lakh") || unit === "lac") {
-      multiplier = 100_000;
-    } else if (unit.startsWith("crore") || unit === "cr") {
-      multiplier = 10_000_000;
-    }
+  const places = 2 + (UNIT_DECIMALS[match[3]?.toLowerCase() ?? ""] ?? 0);
+  const fraction = (match[2] ?? "").replace(/0+$/, "");
+  if (fraction.length > places)
+    return { ok: false, errorMessage: "Amount contains a fraction of one paise." };
+  const exact = BigInt(integer.replace(/,/g, "") + fraction.padEnd(places, "0"));
+  if (
+    exact > MAX_DATABASE_PAISE ||
+    (purpose === "catalogPrice" && (exact === 0n || exact > BigInt(MAX_CATALOG_PRICE_PAISE)))
+  ) {
+    return { ok: false, errorMessage: "Amount lies outside the supported monetary range." };
   }
-
-  if (!/^-?\d+(?:\.\d+)?$/.test(cleaned)) {
-    return {
-      ok: false,
-      errorMessage: `Malformed monetary amount '${rawInput}'.`,
-    };
-  }
-
-  if (cleaned.startsWith("-")) {
-    return {
-      ok: false,
-      errorMessage: `Negative monetary amount '${rawInput}' is not permitted.`,
-    };
-  }
-
-  // Exact integer-paise arithmetic via decimal string shifting
-  const [wholePart, fracPart = ""] = cleaned.split(".");
-  if (multiplier === 1 && fracPart.length > 2 && !/^0+$/.test(fracPart.slice(2))) {
-    return {
-      ok: false,
-      errorMessage: `Monetary precision exceeds 2 decimal places in '${rawInput}'.`,
-    };
-  }
-
-  const baseNumber =
-    Number(wholePart) * multiplier + (fracPart ? Number(`0.${fracPart}`) * multiplier : 0);
-  if (!Number.isFinite(baseNumber) || baseNumber < 0) {
-    return { ok: false, errorMessage: `Invalid monetary amount '${rawInput}'.` };
-  }
-
-  const paise = decimalToPaise(baseNumber.toFixed(2));
+  const paise = Number(exact);
   return {
     ok: true,
     inrString: paiseToInrString(paise),
@@ -125,8 +97,8 @@ export function normalizeInrMoneyExpression(
 }
 
 export function normalizePercentageValue(rawInput: string): number {
-  const cleaned = rawInput.trim().replace(/%$/, "").trim();
-  const num = Number(cleaned);
+  const match = /^(\d+(?:\.\d{1,4})?)\s*%?$/.exec(rawInput.trim());
+  const num = match ? Number(match[1]) : NaN;
   if (!Number.isFinite(num) || num <= 0 || num > 95) {
     throw new IntentEngineError({
       statusCode: 400,

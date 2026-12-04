@@ -1,6 +1,6 @@
 import type { ProviderIntentOutput } from "@intentflow/shared";
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedCatalog } from "../prisma/seed/catalog.seed.js";
 import { seedRbac } from "../prisma/seed/rbac.seed.js";
 import { seedSales } from "../prisma/seed/sales.seed.js";
@@ -11,6 +11,7 @@ import {
   assertConnectedTestDatabaseIdentity,
   assertSafeTestDatabaseUrl,
 } from "../src/database/test-db-guard.js";
+import { IntentEntityResolver } from "../src/engines/intent/entity-resolver.js";
 import { IntentEngineError } from "../src/engines/intent/intent.errors.js";
 import type { IntentProvider } from "../src/engines/intent/providers/intent-provider.js";
 import { FixedReferenceClock } from "../src/engines/intent/reference-clock.js";
@@ -127,6 +128,7 @@ describe("Phase 07 Real PostgreSQL Intent API, Persistence & Non-Mutation Suite 
 
   beforeEach(async () => {
     const prisma = getPrismaClient();
+    await prisma.auditLog.deleteMany();
     await prisma.workflowStep.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.user.updateMany({ data: { isActive: true } });
@@ -168,6 +170,229 @@ describe("Phase 07 Real PostgreSQL Intent API, Persistence & Non-Mutation Suite 
       },
     });
   }
+
+  it.each([
+    ["payment permission", 200],
+    ["workflow permission", 403],
+    ["role change", 200],
+    ["session revocation", 401],
+    ["session expiry", 401],
+    ["inactive account", 401],
+    ["authorization database failure", 503],
+  ] as const)("denies the in-flight request after %s", async (change, expectedStatus) => {
+    const app = buildTestApp();
+    const prisma = getPrismaClient();
+    const admin = await prisma.user.findUniqueOrThrow({
+      where: { email: "admin@intentflow.demo" },
+    });
+    const { agent, csrfToken } = await loginAgent(app, admin.email, passwords.admin);
+    const originalProvider = nextProviderHandler;
+    let notifyEntered!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      notifyEntered = resolve;
+    });
+    const resume = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    nextProviderHandler = async (objective) => {
+      notifyEntered();
+      await resume;
+      return originalProvider(objective);
+    };
+    const response = agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", csrfToken)
+      .send({
+        objective: "Analyze failed payments above INR 5000 during the past week and create a CSV.",
+      })
+      .then((res) => res);
+    // Race with early HTTP completion so a broken fixture fails instead of hanging.
+    await Promise.race([
+      entered,
+      response.then(() => {
+        throw new Error("Provider was never entered");
+      }),
+    ]);
+    let restore: (() => Promise<unknown>) | undefined;
+    try {
+      if (change === "payment permission" || change === "workflow permission") {
+        const permission = await prisma.permission.findUniqueOrThrow({
+          where: { code: change === "payment permission" ? "payments:read" : "workflows:create" },
+        });
+        const binding = { roleId: admin.roleId, permissionId: permission.id };
+        await prisma.rolePermission.delete({ where: { roleId_permissionId: binding } });
+        restore = () => prisma.rolePermission.create({ data: binding });
+      } else if (change === "role change") {
+        const viewer = await prisma.role.findUniqueOrThrow({ where: { name: "VIEWER" } });
+        await prisma.user.update({ where: { id: admin.id }, data: { roleId: viewer.id } });
+        restore = () =>
+          prisma.user.update({ where: { id: admin.id }, data: { roleId: admin.roleId } });
+      } else if (change === "inactive account") {
+        await prisma.user.update({ where: { id: admin.id }, data: { isActive: false } });
+        restore = () => prisma.user.update({ where: { id: admin.id }, data: { isActive: true } });
+      } else if (change === "authorization database failure") {
+        // Cause a real PostgreSQL error on the post-provider authorization read
+        // while retaining the database connection needed to record the failure.
+        vi.spyOn(AuthRepository.prototype, "findAuthSessionWithUserById").mockImplementationOnce(
+          async () => {
+            await prisma.$queryRaw`SELECT 1 / 0`;
+            throw new Error("Expected PostgreSQL to reject the query");
+          },
+        );
+      } else {
+        await prisma.authSession.updateMany({
+          where: { userId: admin.id, revokedAt: null },
+          data:
+            change === "session expiry"
+              ? { createdAt: new Date(Date.now() - 120000), expiresAt: new Date(Date.now() - 1000) }
+              : { revokedAt: new Date() },
+        });
+      }
+      release();
+      const res = await response;
+      expect(res.status).toBe(expectedStatus);
+      if (expectedStatus === 200) {
+        expect(res.body.data).toMatchObject({
+          interpretationStatus: "PERMISSION_DENIED",
+          planningReady: false,
+          intent: null,
+          clarifications: [],
+        });
+      } else {
+        expect(res.body.error.code).toBe("INTENT_PERMISSION_DENIED");
+        expect(res.body.data).toBeUndefined();
+      }
+      const workflow = await prisma.workflow.findFirstOrThrow({ where: { ownerUserId: admin.id } });
+      expect(workflow.status).toBe("BLOCKED");
+      expect(workflow.clarificationMetaJson).toBeNull();
+      expect(workflow.interpretedGoalJson ?? {}).not.toHaveProperty("resolvedEntities");
+      expect(await prisma.workflowStep.count()).toBe(0);
+      expect(
+        await prisma.auditLog.count({ where: { workflowId: workflow.id, outcome: "DENIED" } }),
+      ).toBe(1);
+    } finally {
+      release();
+      await response;
+      vi.restoreAllMocks();
+      await restore?.();
+    }
+  });
+
+  it.each(["before persistence", "before response"] as const)(
+    "withholds resolved clarification candidates on revocation %s",
+    async (boundary) => {
+      const app = buildTestApp();
+      const prisma = getPrismaClient();
+      const { agent, csrfToken } = await loginAgent(app, "admin@intentflow.demo", passwords.admin);
+      const admin = await prisma.user.findUniqueOrThrow({
+        where: { email: "admin@intentflow.demo" },
+      });
+      const permission = await prisma.permission.findUniqueOrThrow({
+        where: { code: "products:read" },
+      });
+      const binding = { roleId: admin.roleId, permissionId: permission.id };
+      const revoke = () =>
+        prisma.rolePermission.delete({ where: { roleId_permissionId: binding } });
+      const resolveProducts = IntentEntityResolver.prototype.resolveProductsByQuery;
+      vi.spyOn(IntentEntityResolver.prototype, "resolveProductsByQuery").mockImplementationOnce(
+        async function (this: IntentEntityResolver, ...args) {
+          const matches = await resolveProducts.call(this, ...args);
+          expect(matches.candidates.length).toBeGreaterThan(1);
+          if (boundary === "before persistence") {
+            await revoke();
+          } else {
+            const read = AuthRepository.prototype.findAuthSessionWithUserById;
+            vi.spyOn(
+              AuthRepository.prototype,
+              "findAuthSessionWithUserById",
+            ).mockImplementationOnce(async function (this: AuthRepository, id) {
+              await revoke();
+              return read.call(this, id);
+            });
+          }
+          return matches;
+        },
+      );
+      nextProviderHandler = async () => ({
+        schemaVersion: "1.0",
+        objectiveType: "PRODUCT_PRICE_UPDATE",
+        entity: "PRODUCTS",
+        subObjectives: [],
+        parameters: { productNames: ["Serum"], isActive: true },
+        requestedOutputs: ["PRICE_PREVIEW"],
+        ambiguities: [],
+        missingParameters: ["priceAdjustment"],
+      });
+      try {
+        const response = await agent
+          .post("/api/v1/intents")
+          .set("X-CSRF-Token", csrfToken)
+          .send({ objective: "Change the price of the serum." })
+          .expect(403);
+        expect(response.body.error.code).toBe("INTENT_PERMISSION_DENIED");
+        expect(response.body.data).toBeUndefined();
+        const workflow = await prisma.workflow.findFirstOrThrow({
+          where: { ownerUserId: admin.id },
+        });
+        expect(workflow).toMatchObject({
+          status: "BLOCKED",
+          interpretedGoalJson: null,
+          clarificationMetaJson: null,
+          clarificationPrompt: null,
+        });
+        expect(
+          await prisma.auditLog.count({ where: { workflowId: workflow.id, outcome: "SUCCEEDED" } }),
+        ).toBe(0);
+      } finally {
+        vi.restoreAllMocks();
+        await prisma.rolePermission.upsert({
+          where: { roleId_permissionId: binding },
+          create: binding,
+          update: {},
+        });
+      }
+    },
+  );
+
+  it("rejects a duplicate interpretation key before making a second provider call", async () => {
+    const app = buildTestApp();
+    const { agent, csrfToken } = await loginAgent(app, "admin@intentflow.demo", passwords.admin);
+    const calls = vi.fn(nextProviderHandler);
+    nextProviderHandler = calls;
+    const submit = () =>
+      agent
+        .post("/api/v1/intents")
+        .set("X-CSRF-Token", csrfToken)
+        .set("Idempotency-Key", "same-interpretation-test-key")
+        .send({ objective: "Analyze failed payments." });
+    await submit().expect(200);
+    const duplicate = await submit().expect(409);
+    expect(duplicate.body.error.code).toBe("IDEMPOTENCY_CONFLICT");
+    expect(calls).toHaveBeenCalledTimes(1);
+    expect(await getPrismaClient().workflow.count()).toBe(1);
+  });
+
+  it("rejects an invalid adapter response at the engine boundary and records FAILED", async () => {
+    const app = buildTestApp();
+    const { agent, csrfToken } = await loginAgent(app, "admin@intentflow.demo", passwords.admin);
+    const originalProvider = nextProviderHandler;
+    nextProviderHandler = async (objective) => ({
+      ...(await originalProvider(objective)),
+      unknownField: true,
+    });
+    const res = await agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", csrfToken)
+      .send({ objective: "Analyze failed payments." })
+      .expect(502);
+    expect(res.body.error.code).toBe("AI_RESPONSE_INVALID");
+    expect(
+      await getPrismaClient().workflow.count({
+        where: { status: "FAILED", failureCode: "AI_RESPONSE_INVALID" },
+      }),
+    ).toBe(1);
+  });
 
   it("enforces auth (401), CSRF (403), workflows:create, revoked session, and inactive account", async () => {
     const prisma = getPrismaClient();

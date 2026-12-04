@@ -17,6 +17,8 @@ import {
   listReportsQuerySchema,
   listSuppliersQuerySchema,
   loginRequestSchema,
+  interpretIntentRequestSchema,
+  interpretIntentResponseSchema,
   lowStockQuerySchema,
   paymentFailureAnalysisRequestSchema,
   priceConfirmRequestSchema,
@@ -32,10 +34,10 @@ import {
 } from "@intentflow/shared";
 
 function toSchema(zodSchema: z.ZodTypeAny): Record<string, unknown> {
-  const jsonSchema = z.toJSONSchema(zodSchema, { unrepresentable: "any" }) as Record<
-    string,
-    unknown
-  >;
+  const jsonSchema = z.toJSONSchema(zodSchema, {
+    target: "openapi-3.0",
+    unrepresentable: "any",
+  }) as Record<string, unknown>;
   delete jsonSchema.$schema;
   return jsonSchema;
 }
@@ -141,6 +143,7 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
     },
     servers: [{ url: serverOrigin, description: "Local IntentFlow API server" }],
     tags: [
+      { name: "Intents", description: "Authenticated interpretation and workflow metadata" },
       { name: "System", description: "Health and PostgreSQL readiness probes" },
       {
         name: "Auth",
@@ -841,32 +844,21 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
       "/api/v1/intents": {
         post: {
           tags: ["Intents"],
-          security: [{ cookieAuth: [] }, { csrfHeader: [] }],
+          security: [{ cookieAuth: [] }],
+          parameters: [csrfHeaderParam],
           summary:
             "Interpret natural-language business objective into a validated, permission-aware structured intent (Interpretation-only; never executes business mutations; requires workflows:create + CSRF)",
           requestBody: {
             required: true,
             content: {
               "application/json": {
-                schema: {
-                  type: "object",
-                  additionalProperties: false,
-                  required: ["objective"],
-                  properties: {
-                    objective: {
-                      type: "string",
-                      minLength: 3,
-                      maxLength: 2000,
-                      example:
-                        "Find all failed payments above ₹5,000 from the last seven days, analyze why they failed, and generate a CSV report.",
-                    },
-                  },
-                },
+                schema: toSchema(interpretIntentRequestSchema),
               },
             },
           },
           responses: {
             "200": {
+              content: { "application/json": { schema: toSchema(interpretIntentResponseSchema) } },
               description:
                 "Interpretation completed (READY_FOR_PLANNING, NEEDS_CLARIFICATION, UNSUPPORTED, or PERMISSION_DENIED). executionStarted is always false.",
             },
@@ -874,6 +866,8 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
             "401": commonErrorResponses["401"],
             "403": commonErrorResponses["403"],
             "429": { description: "Per-user AI rate limit or provider quota exceeded" },
+            "422": { description: "Provider safety block" },
+            "502": { description: "Invalid structured provider response" },
             "503": { description: "AI provider disabled (AI_DISABLED) or unavailable" },
             "504": { description: "AI provider request timed out" },
           },

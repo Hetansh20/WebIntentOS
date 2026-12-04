@@ -478,10 +478,7 @@ export class ReportsService {
     return this.mapMetadata(row);
   }
 
-  async downloadReportCsv(
-    ctx: BusinessAuthorizationContext,
-    rawId: string,
-  ): Promise<ReportDownloadPayload> {
+  private async requireExportableReport(ctx: BusinessAuthorizationContext, rawId:string) {
     assertServicePermissions(this.permissionEngine, ctx, ["reports:export"]);
     const id = assertValidUuid(rawId, "reportId");
 
@@ -517,6 +514,19 @@ export class ReportsService {
       );
     }
 
+    return {row:{...row,contentBytes:row.contentBytes,checksumSha256:row.checksumSha256}, requiredPerms};
+  }
+
+  async resolveExportReference(ctx:BusinessAuthorizationContext,rawId:string) {
+    const {row,requiredPerms}=await this.requireExportableReport(ctx,rawId);
+    return {id:row.id, requiredPermissions:[...requiredPerms, ...(ctx.actor.userId === row.ownerUserId ? [] : ["workflows:read_all" as const])]};
+  }
+
+  async downloadReportCsv(
+    ctx: BusinessAuthorizationContext,
+    rawId: string,
+  ): Promise<ReportDownloadPayload> {
+    const {row}=await this.requireExportableReport(ctx,rawId);
     const actualSha256 = computeSha256Hex(row.contentBytes);
     if (actualSha256 !== row.checksumSha256) {
       throw new AppError(500, "VERIFICATION_FAILED", "Stored report artifact checksum mismatch.");

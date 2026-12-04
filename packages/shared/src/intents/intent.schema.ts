@@ -58,6 +58,7 @@ export const providerStockFilterSchema = z
     operator: z.enum(["LT", "LTE", "EQ"]),
     threshold: z.number().nullable().optional(),
     targetStock: z.number().nullable().optional(),
+    operation: z.enum(["TARGET_STOCK", "ADD_STOCK"]).nullable().optional(),
   })
   .strict();
 
@@ -138,7 +139,7 @@ export const normalizedPriceAdjustmentSchema = z
 
 export const normalizedStockTargetSchema = z
   .object({
-    threshold: z.number().int().min(0).max(10000),
+    threshold: z.number().int().min(0).max(100000),
     targetStock: z.number().int().min(1).max(100000),
     activeOnly: z.boolean(),
   })

@@ -1,4 +1,4 @@
-import type { ClarificationOption } from "@intentflow/shared";
+import type { ClarificationOption, PermissionCode } from "@intentflow/shared";
 import {
   hasServicePermission,
   type BusinessAuthorizationContext,
@@ -36,6 +36,7 @@ export interface SupplierResolutionResult {
 export interface ReportResolutionResult {
   status: EntityResolutionStatus;
   reportId?: string;
+  requiredPermissions?: PermissionCode[];
 }
 
 export class IntentEntityResolver {
@@ -62,6 +63,7 @@ export class IntentEntityResolver {
       sortOrder: "asc",
     });
 
+    if (!normalized || res.pagination.totalItems > res.items.length) return {status:"MULTIPLE_MATCHES"};
     const exact = res.items.find(
       (c) => c.slug.toLowerCase() === normalized || c.name.toLowerCase() === normalized,
     );
@@ -104,90 +106,28 @@ export class IntentEntityResolver {
       return { status: "FORBIDDEN", productIds: [], candidates: [] };
     }
 
-    if (params.skus && params.skus.length > 0) {
-      const matchedIds: string[] = [];
-      const candidates: ClarificationOption[] = [];
-      for (const sku of params.skus.slice(0, 10)) {
-        const res = await this.services.productsService.listProducts(ctx, {
-          q: sku.trim(),
-          page: 1,
-          limit: 10,
-          sortBy: "name",
-          sortOrder: "asc",
-        });
-        const exact = res.items.find((p) => p.sku.toLowerCase() === sku.trim().toLowerCase());
-        if (exact) {
-          matchedIds.push(exact.id);
-          candidates.push({
-            id: exact.id,
-            label: `${exact.name} (${exact.sku})`,
-            detail: `₹${exact.priceInr}`,
-          });
-        }
-      }
-      if (matchedIds.length === params.skus.length) {
-        return { status: "EXACT_MATCH", productIds: matchedIds, candidates };
-      }
-      if (matchedIds.length === 0) {
-        return { status: "NOT_FOUND", productIds: [], candidates: [] };
-      }
-      return { status: "MULTIPLE_MATCHES", productIds: matchedIds, candidates };
+    const terms = [
+      ...(params.skus ?? []).map(value=>({value,sku:true})),
+      ...(params.names ?? []).map(value=>({value,sku:false})),
+      ...(params.searchQuery ? [{value:params.searchQuery,sku:false}] : []),
+    ];
+    if (!terms.length) return {status:"NOT_FOUND", productIds:[], candidates:[]};
+    const matches = new Map<string,ClarificationOption>();
+    for (const {value,sku} of terms) {
+      const term = value.trim();
+      if (!term || term.length > 100) return {status:"INVALID_REFERENCE",productIds:[],candidates:[]};
+      const res = await this.services.productsService.listProducts(ctx,{
+        q:term, isActive:params.isActive ?? true, page:1, limit:100, sortBy:"name",sortOrder:"asc",
+      });
+      const exact = res.items.filter(item => item.sku.toLowerCase() === term.toLowerCase() || (!sku && item.name.toLowerCase() === term.toLowerCase()));
+      const selected = exact.length || sku ? exact : res.items;
+      const options=selected.slice(0,10).map(item=>({id:item.id,label:`${item.name} (${item.sku})`,detail:`₹${item.priceInr}`}));
+      if (res.pagination.totalItems > res.items.length && !(sku && exact.length === 1)) return {status:"MULTIPLE_MATCHES",productIds:[],candidates:options};
+      if (!options.length) return {status:"NOT_FOUND",productIds:[],candidates:[]};
+      if (options.length > 1) return {status:"MULTIPLE_MATCHES",productIds:[],candidates:options};
+      matches.set(options[0]!.id,options[0]!);
     }
-
-    const term = (params.names?.[0] ?? params.searchQuery ?? "").trim();
-    if (!term) {
-      return { status: "NOT_FOUND", productIds: [], candidates: [] };
-    }
-
-    const res = await this.services.productsService.listProducts(ctx, {
-      q: term,
-      ...(params.isActive !== null && params.isActive !== undefined
-        ? { isActive: params.isActive }
-        : { isActive: true }),
-      page: 1,
-      limit: 10,
-      sortBy: "name",
-      sortOrder: "asc",
-    });
-
-    if (res.items.length === 0) {
-      return { status: "NOT_FOUND", productIds: [], candidates: [] };
-    }
-
-    const exact = res.items.find(
-      (p) =>
-        p.name.toLowerCase() === term.toLowerCase() || p.sku.toLowerCase() === term.toLowerCase(),
-    );
-    if (exact && res.items.length === 1) {
-      return {
-        status: "EXACT_MATCH",
-        productIds: [exact.id],
-        candidates: [
-          { id: exact.id, label: `${exact.name} (${exact.sku})`, detail: `₹${exact.priceInr}` },
-        ],
-      };
-    }
-
-    if (res.items.length === 1) {
-      const only = res.items[0]!;
-      return {
-        status: "UNIQUE_MATCH",
-        productIds: [only.id],
-        candidates: [
-          { id: only.id, label: `${only.name} (${only.sku})`, detail: `₹${only.priceInr}` },
-        ],
-      };
-    }
-
-    return {
-      status: "MULTIPLE_MATCHES",
-      productIds: [],
-      candidates: res.items.slice(0, 10).map((p) => ({
-        id: p.id,
-        label: `${p.name} (${p.sku})`,
-        detail: `${p.category.name} • ₹${p.priceInr}`,
-      })),
-    };
+    return {status:"UNIQUE_MATCH",productIds:[...matches.keys()],candidates:[...matches.values()]};
   }
 
   async resolveSuppliers(
@@ -199,6 +139,7 @@ export class IntentEntityResolver {
     }
 
     const term = nameOrCode.trim();
+    if (!term || term.length > 100) return {status:"INVALID_REFERENCE",supplierIds:[],candidates:[]};
     const res = await this.services.suppliersService.listSuppliers(ctx, {
       q: term,
       isActive: true,
@@ -211,8 +152,9 @@ export class IntentEntityResolver {
     if (res.items.length === 0) {
       return { status: "NOT_FOUND", supplierIds: [], candidates: [] };
     }
-    if (res.items.length === 1) {
-      const s = res.items[0]!;
+    const exactCode=res.items.find(s=>s.code.toLowerCase() === term.toLowerCase());
+    if (exactCode || res.pagination.totalItems === 1) {
+      const s = exactCode ?? res.items[0]!;
       return {
         status: "UNIQUE_MATCH",
         supplierIds: [s.id],
@@ -238,12 +180,14 @@ export class IntentEntityResolver {
       return { status: "INVALID_REFERENCE" };
     }
     try {
-      const report = await this.services.reportsService.getReportById(ctx, reportId.trim());
-      return { status: "EXACT_MATCH", reportId: report.id };
+      const report = await this.services.reportsService.resolveExportReference(ctx, reportId.trim());
+      return { status: "EXACT_MATCH", reportId: report.id, requiredPermissions:report.requiredPermissions };
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode;
       if (status === 403) return { status: "FORBIDDEN" };
-      return { status: "NOT_FOUND" };
+      if (status === 404) return { status: "NOT_FOUND" };
+      if (status === 409 || status === 410) return {status:"INVALID_REFERENCE"};
+      throw err;
     }
   }
 }

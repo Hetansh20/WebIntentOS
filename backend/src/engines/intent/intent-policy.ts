@@ -22,7 +22,6 @@ export function mapObjectiveToCandidateActions(
   objectiveType: IntentObjectiveType,
   subObjectives: readonly IntentObjectiveType[],
   requestedOutputs: readonly IntentOutputType[],
-  parameters: ProviderIntentOutput["parameters"],
 ): ActionId[] {
   const actions = new Set<ActionId>();
   const goals = new Set<IntentObjectiveType>([objectiveType, ...subObjectives]);
@@ -43,12 +42,6 @@ export function mapObjectiveToCandidateActions(
         break;
       case "INVENTORY_REPLENISHMENT":
         actions.add("inventory.calculate_reorder");
-        if (
-          requestedOutputs.includes("PURCHASE_ORDER_DRAFT_PREVIEW") ||
-          parameters.groupBySupplier
-        ) {
-          actions.add("purchase_orders.create_draft");
-        }
         break;
       case "SUPPLIER_RESOLUTION":
         actions.add("suppliers.resolve");
@@ -109,7 +102,6 @@ export function evaluateIntentPermissions(params: {
     params.objectiveType,
     params.subObjectives,
     params.requestedOutputs,
-    params.parameters,
   );
 
   const requiredSet = new Set<PermissionCode>(["workflows:create"]);
@@ -150,7 +142,8 @@ export function evaluateIntentPermissions(params: {
     }
   }
 
-  if (params.parameters.supplierNameOrCode) {
+  if (params.parameters.categoryNameOrSlug || params.parameters.productNames?.length || params.parameters.productSkus?.length) requiredSet.add("products:read");
+  if (params.parameters.supplierNameOrCode || params.parameters.groupBySupplier || params.requestedOutputs.some(o=>o === "SUPPLIER_LIST" || o === "PURCHASE_ORDER_DRAFT_PREVIEW")) {
     requiredSet.add("suppliers:read");
   }
 

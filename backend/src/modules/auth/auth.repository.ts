@@ -1,5 +1,5 @@
 import { isKnownPermissionCode, type PermissionCode, type RoleCode } from "@intentflow/shared";
-import type { PrismaClient, RoleName } from "../../generated/prisma/client.js";
+import type { Prisma, RoleName } from "../../generated/prisma/client.js";
 import type { SessionStore } from "../../security/session.service.js";
 import type {
   AuthSessionRecord,
@@ -33,9 +33,9 @@ export interface AuthUserRepository {
  * Prisma-backed repository for authentication credentials, RBAC permissions, and sessions.
  */
 export class AuthRepository implements AuthUserRepository, SessionStore {
-  private readonly prisma: PrismaClient;
+  private readonly prisma: Prisma.TransactionClient;
 
-  constructor(prisma: PrismaClient) {
+  constructor(prisma: Prisma.TransactionClient) {
     this.prisma = prisma;
   }
 

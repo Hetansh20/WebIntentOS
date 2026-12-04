@@ -43,6 +43,7 @@ export class GeminiIntentProvider implements IntentProvider {
   public readonly providerId = "gemini";
   public readonly modelId: string;
   private readonly client: GoogleGenAI;
+  private inFlight = 0;
 
   constructor(params: { apiKey: string; modelId: string }) {
     if (!params.apiKey.trim()) {
@@ -54,7 +55,10 @@ export class GeminiIntentProvider implements IntentProvider {
       });
     }
     this.modelId = params.modelId;
-    this.client = new GoogleGenAI({ apiKey: params.apiKey });
+    this.client = new GoogleGenAI({
+      apiKey: params.apiKey,
+      httpOptions: { retryOptions: { attempts: 1 } },
+    });
   }
 
   private mapProviderError(err: unknown): IntentEngineError {
@@ -127,13 +131,33 @@ export class GeminiIntentProvider implements IntentProvider {
     request: IntentProviderRequest,
     options: IntentProviderOptions,
   ): Promise<IntentProviderResult> {
+    if (this.inFlight >= 4) {
+      throw new IntentEngineError({
+        statusCode: 429,
+        code: INTENT_ERROR_CODES.AI_RATE_LIMITED,
+        message: "All AI interpretation slots are busy.",
+        classification: "TRANSIENT",
+      });
+    }
+    this.inFlight++;
+    try {
+      return await this.requestInterpretation(request, options);
+    } finally {
+      this.inFlight--;
+    }
+  }
+
+  private async requestInterpretation(
+    request: IntentProviderRequest,
+    options: IntentProviderOptions,
+  ): Promise<IntentProviderResult> {
     const startMs = Date.now();
     const maxAttempts = 1 + Math.min(Math.max(0, options.maxRetries), 1);
 
     let lastError: IntentEngineError | undefined;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const remainingMs = options.timeoutMs - (Date.now() - startMs);
-      if (remainingMs <= 100) {
+      if (options.signal?.aborted || remainingMs <= 0) {
         throw new IntentEngineError({
           statusCode: 504,
           code: INTENT_ERROR_CODES.AI_PROVIDER_TIMEOUT,
@@ -148,6 +172,7 @@ export class GeminiIntentProvider implements IntentProvider {
       options.signal?.addEventListener("abort", onExternalAbort, { once: true });
 
       try {
+        options.onProviderCall?.();
         const response = await this.client.models.generateContent({
           model: this.modelId,
           contents: request.userObjective,
@@ -161,9 +186,18 @@ export class GeminiIntentProvider implements IntentProvider {
           },
         });
 
+        if (controller.signal.aborted || Date.now() - startMs >= options.timeoutMs) {
+          throw new IntentEngineError({
+            statusCode: 504,
+            code: INTENT_ERROR_CODES.AI_PROVIDER_TIMEOUT,
+            message: "AI interpretation deadline exceeded.",
+            classification: "TRANSIENT",
+          });
+        }
         const candidate = response.candidates?.[0];
         const finishReason = candidate?.finishReason ? String(candidate.finishReason) : undefined;
         if (
+          response.promptFeedback?.blockReason ||
           finishReason === "SAFETY" ||
           finishReason === "RECITATION" ||
           finishReason === "PROHIBITED_CONTENT"
@@ -171,15 +205,15 @@ export class GeminiIntentProvider implements IntentProvider {
           throw new IntentEngineError({
             statusCode: 422,
             code: INTENT_ERROR_CODES.AI_RESPONSE_BLOCKED,
-            message: `AI provider blocked response (${finishReason}).`,
+            message: "AI provider blocked the response.",
             classification: "PERMANENT",
           });
         }
-        if (finishReason === "MAX_TOKENS") {
+        if (finishReason !== "STOP") {
           throw new IntentEngineError({
             statusCode: 502,
             code: INTENT_ERROR_CODES.AI_RESPONSE_INVALID,
-            message: "AI provider output was truncated at maxOutputTokens.",
+            message: "AI provider output was incomplete or terminated unexpectedly.",
             classification: "PERMANENT",
           });
         }
@@ -212,7 +246,7 @@ export class GeminiIntentProvider implements IntentProvider {
           throw new IntentEngineError({
             statusCode: 502,
             code: INTENT_ERROR_CODES.AI_RESPONSE_INVALID,
-            message: `AI provider output failed strict schema validation: ${validated.error.issues[0]?.message ?? "invalid schema"}`,
+            message: "AI provider output failed strict schema validation.",
             classification: "PERMANENT",
           });
         }

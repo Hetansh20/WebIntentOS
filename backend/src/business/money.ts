@@ -1,7 +1,7 @@
 import { BUSINESS_ERROR_CODES } from "@intentflow/shared";
 import { AppError } from "../errors/app-error.js";
 
-const MAX_SUPPORTED_PAISE = 1_000_000_000; // ₹1,00,00,000.00 (₹10M)
+export const MAX_CATALOG_PRICE_PAISE = 1_000_000_000; // ₹1,00,00,000.00 (₹10M)
 
 export interface DecimalLike {
   toString(): string;
@@ -120,7 +120,7 @@ export function applyPercentageDeltaPaise(
       "Calculated new price must remain strictly positive.",
     );
   }
-  if (roundedPaise > MAX_SUPPORTED_PAISE) {
+  if (roundedPaise > MAX_CATALOG_PRICE_PAISE) {
     throw new AppError(
       400,
       BUSINESS_ERROR_CODES.VALIDATION_ERROR,

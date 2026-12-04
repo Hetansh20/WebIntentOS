@@ -44,6 +44,7 @@ export class IntentsService {
   }): Promise<InterpretIntentData> {
     const workflow = await this.repository.createInterpretingWorkflow({
       ownerUserId: params.actor.userId,
+      correlationId: params.correlationId,
       rawObjective: params.request.objective,
       idempotencyKey: params.idempotencyKey,
     });
@@ -80,6 +81,9 @@ export class IntentsService {
           : null;
 
       await this.repository.completeInterpretation({
+        ownerUserId: params.actor.userId,
+        correlationId: params.correlationId,
+        actor: result.authorizationActor,
         workflowId: workflow.id,
         workflowStatus,
         intentType: result.intent?.objectiveType ?? result.interpretationStatus,
@@ -160,13 +164,24 @@ export class IntentsService {
         .completeInterpretation({
           workflowId: workflow.id,
           workflowStatus: failedStatus,
+          correlationId: params.correlationId,
+          ownerUserId: params.actor.userId,
           intentType: null,
           interpretedGoalJson: null,
           failureCategory: mapped.classification,
           failureCode: mapped.code,
           failureMessage: mapped.message,
         })
-        .catch(() => undefined);
+        .catch(() => {
+          this.logger.error(
+            {
+              event: "intent.failure_persistence_failed",
+              correlationId: params.correlationId,
+              workflowId: workflow.id,
+            },
+            "Could not persist terminal interpretation state",
+          );
+        });
 
       this.logger.warn(
         {

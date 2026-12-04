@@ -1,10 +1,13 @@
 import {
   INTENT_ERROR_CODES,
+  providerIntentOutputSchema,
   type ClarificationQuestion,
   type IntentInterpretationStatus,
   type IntentProviderMeta,
   type NormalizedIntent,
 } from "@intentflow/shared";
+import { ActionRegistryError } from "../action-registry/action-registry.errors.js";
+import type { AuthenticatedUser } from "../permissions/permission.types.js";
 import type { AiEnvConfig } from "../../config/env.js";
 import { toBusinessAuthorizationContext } from "../action-registry/action-context.js";
 import type {
@@ -30,6 +33,7 @@ import {
 import type { BusinessServicesBundle } from "../../modules/business.wiring.js";
 
 export interface InterpretObjectiveResult {
+  authorizationActor: AuthenticatedUser;
   interpretationStatus: IntentInterpretationStatus;
   intent: NormalizedIntent | null;
   clarifications: ClarificationQuestion[];
@@ -66,6 +70,29 @@ export class IntentEngine {
     this.clock = params.clock ?? new SystemReferenceClock();
   }
 
+  async resolveAuthorizedContext(ctx: ActionExecutionContext): Promise<ActionExecutionContext> {
+    let trusted: ActionExecutionContext;
+    try {
+      trusted = await this.executionContextResolver.resolveExecutionContext(ctx);
+    } catch (error) {
+      throw new IntentEngineError({
+        statusCode: error instanceof ActionRegistryError ? error.statusCode : 503,
+        code: INTENT_ERROR_CODES.INTENT_PERMISSION_DENIED,
+        message: "Current session authorization could not be established.",
+        classification: "AUTHORIZATION",
+      });
+    }
+    if (!this.permissionEngine.evaluatePermissions(trusted.actor, ["workflows:create"]).allowed) {
+      throw new IntentEngineError({
+        statusCode: 403,
+        code: INTENT_ERROR_CODES.INTENT_PERMISSION_DENIED,
+        message: "Current account lacks permission to interpret objectives.",
+        classification: "AUTHORIZATION",
+      });
+    }
+    return trusted;
+  }
+
   async interpretObjective(params: {
     rawObjective: string;
     workflowId: string;
@@ -81,21 +108,7 @@ export class IntentEngine {
       });
     }
 
-    // 1. Resolve fresh DB-backed user, role, permissions, and session state
-    const resolvedCtx = await this.executionContextResolver.resolveExecutionContext(params.ctx);
-
-    // 2. Verify workflows:create permission from DB-backed actor
-    const permDecision = this.permissionEngine.evaluatePermissions(resolvedCtx.actor, [
-      "workflows:create",
-    ]);
-    if (!permDecision.allowed) {
-      throw new IntentEngineError({
-        statusCode: 403,
-        code: INTENT_ERROR_CODES.INTENT_PERMISSION_DENIED,
-        message: "Actor lacks workflows:create permission to submit intent requests.",
-        classification: "AUTHORIZATION",
-      });
-    }
+    const resolvedCtx = await this.resolveAuthorizedContext(params.ctx);
 
     // 3. Capture SINGLE reference instant for the entire interpretation (IF-025)
     const referenceInstant = captureReferenceInstant(this.clock);
@@ -128,11 +141,21 @@ export class IntentEngine {
     );
 
     // 7. Deterministic validation, normalization, entity resolution & authorization
+    const freshCtx = await this.resolveAuthorizedContext(params.ctx);
+    const parsed = providerIntentOutputSchema.safeParse(providerResult.parsed);
+    if (!parsed.success) {
+      throw new IntentEngineError({
+        statusCode: 502,
+        code: INTENT_ERROR_CODES.AI_RESPONSE_INVALID,
+        message: "Provider response failed the intent schema.",
+        classification: "PERMANENT",
+      });
+    }
     const validation = await validateAndNormalizeIntent({
-      providerOutput: providerResult.parsed,
+      providerOutput: parsed.data,
       referenceInstant,
-      actor: resolvedCtx.actor,
-      businessCtx: toBusinessAuthorizationContext(resolvedCtx),
+      actor: freshCtx.actor,
+      businessCtx: toBusinessAuthorizationContext(freshCtx),
       workflowId: params.workflowId,
       registry: this.registry,
       permissionEngine: this.permissionEngine,
@@ -143,6 +166,7 @@ export class IntentEngine {
     });
 
     return {
+      authorizationActor: freshCtx.actor,
       interpretationStatus: validation.interpretationStatus,
       intent: validation.intent,
       clarifications: validation.clarifications,

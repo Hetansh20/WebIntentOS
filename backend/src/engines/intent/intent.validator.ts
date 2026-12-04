@@ -19,6 +19,7 @@ import {
   buildMissingParameterClarification,
 } from "./clarification.service.js";
 import { IntentEntityResolver } from "./entity-resolver.js";
+import { describeObjectives, incompatibleScope } from "./objective-contracts.js";
 import { evaluateIntentPermissions } from "./intent-policy.js";
 import { IntentEngineError } from "./intent.errors.js";
 import {
@@ -100,6 +101,22 @@ export async function validateAndNormalizeIntent(params: {
   }
 
   const clarifications: ClarificationQuestion[] = [];
+  const {goals, generates, exportsArtifact, source} = describeObjectives(providerOutput);
+  function ask(field:string,message:string) {
+    clarifications.push(buildMissingParameterClarification({id:field,field,message}));
+  }
+  const denied:IntentValidationOutcome = {interpretationStatus:"PERMISSION_DENIED",intent:null,clarifications:[],unsupportedReason:"Access to the referenced records is denied."};
+  if (providerOutput.objectiveType !== "AMBIGUOUS") {
+    const conflict = incompatibleScope(providerOutput);
+    if (conflict) return {interpretationStatus:"NEEDS_CLARIFICATION",intent:null,clarifications:[{id:"scope",field:"scope",kind:"UNSUPPORTED_COMBINATION",message:conflict}]};
+  } else {
+    return {interpretationStatus:"NEEDS_CLARIFICATION",intent:null,clarifications:[buildAmbiguousOperationClarification({id:"objective",field:"objective",message:"Please clarify the requested operation."})]};
+  }
+  if (exportsArtifact && !generates && !p.reportId) ask("reportId","Specify the existing report ID.");
+  if (p.stockFilter && p.stockFilter.threshold == null) ask("threshold","Specify the available-stock threshold.");
+  if (p.stockFilter?.threshold != null && (!Number.isInteger(p.stockFilter.threshold) || p.stockFilter.threshold < 0 || p.stockFilter.threshold > 100000)) {
+    throw new IntentEngineError({statusCode:400,code:INTENT_ERROR_CODES.INTENT_VALIDATION_FAILED,message:"Threshold must be a whole number between 0 and 100000.",classification:"VALIDATION"});
+  }
 
   // 3. Monetary normalization
   let normalizedMoneyFilter: NormalizedIntent["normalizedMoneyFilter"] = null;
@@ -178,12 +195,14 @@ export async function validateAndNormalizeIntent(params: {
           currency: "INR",
         };
       }
+    } else {
+      ask("amountFilter","Specify an INR comparison amount.");
     }
   }
 
   // 4. Date normalization using the SINGLE captured reference instant (IF-025)
   let resolvedDateRange: ResolvedDateInterval | null = null;
-  if (p.dateRange && p.dateRange.kind !== "UNSPECIFIED") {
+  if (p.dateRange) {
     const dateRes = normalizeDateRangeWithClock(p.dateRange, referenceInstant.instant, "dateRange");
     if (!dateRes.ok) {
       if (dateRes.clarification) clarifications.push(dateRes.clarification);
@@ -202,7 +221,7 @@ export async function validateAndNormalizeIntent(params: {
 
   let resolvedComparisonPeriodA: ResolvedDateInterval | null = null;
   let resolvedComparisonPeriodB: ResolvedDateInterval | null = null;
-  if (providerOutput.objectiveType === "SALES_COMPARISON") {
+  if (goals.has("SALES_COMPARISON")) {
     if (!p.comparisonPeriodA || !p.comparisonPeriodB) {
       clarifications.push(
         buildMissingParameterClarification({
@@ -268,7 +287,7 @@ export async function validateAndNormalizeIntent(params: {
         }),
       );
     } else if (p.priceAdjustment.operation === "EXPLICIT_PRICE") {
-      const priceRes = normalizeInrMoneyExpression(p.priceAdjustment.valueRaw, "INR");
+      const priceRes = normalizeInrMoneyExpression(p.priceAdjustment.valueRaw, "INR", "catalogPrice");
       if (!priceRes.ok) {
         throw new IntentEngineError({
           statusCode: 400,
@@ -292,11 +311,10 @@ export async function validateAndNormalizeIntent(params: {
   // 6. Stock & replenishment validation
   let normalizedStockTarget: NormalizedIntent["normalizedStockTarget"] = null;
   if (
-    providerOutput.objectiveType === "INVENTORY_REPLENISHMENT" ||
-    providerOutput.objectiveType === "PURCHASE_ORDER_DRAFT"
+    goals.has("INVENTORY_REPLENISHMENT") || goals.has("PURCHASE_ORDER_DRAFT") || source === "INVENTORY_REPLENISHMENT"
   ) {
     const threshold = p.stockFilter?.threshold ?? 10;
-    const targetStock = p.stockFilter?.targetStock ?? null;
+    const targetStock = p.stockFilter?.targetStock ?? (source === "INVENTORY_REPLENISHMENT" && !goals.has("INVENTORY_REPLENISHMENT") && !goals.has("PURCHASE_ORDER_DRAFT") ? 50 : null);
     if (!Number.isInteger(threshold) || threshold < 0) {
       throw new IntentEngineError({
         statusCode: 400,
@@ -313,11 +331,11 @@ export async function validateAndNormalizeIntent(params: {
           message: "What target available stock quantity should products be restocked to?",
         }),
       );
-    } else if (!Number.isInteger(targetStock) || targetStock <= 0) {
+    } else if (!Number.isInteger(targetStock) || targetStock <= 0 || targetStock > 100000 || targetStock < threshold) {
       throw new IntentEngineError({
         statusCode: 400,
         code: INTENT_ERROR_CODES.INTENT_VALIDATION_FAILED,
-        message: "Target stock quantity must be a positive integer.",
+        message: "Target stock must be a positive whole number at least as large as the threshold and at most 100000.",
         classification: "VALIDATION",
       });
     } else {
@@ -330,8 +348,8 @@ export async function validateAndNormalizeIntent(params: {
   }
 
   // 7. Report generation required parameters
-  if (providerOutput.objectiveType === "REPORT_GENERATION") {
-    if (!p.reportType || p.reportType === "UNSPECIFIED") {
+  if (generates) {
+    if (!source || source === "UNSPECIFIED") {
       clarifications.push(
         buildMissingParameterClarification({
           id: "report-type",
@@ -357,12 +375,13 @@ export async function validateAndNormalizeIntent(params: {
     if (catRes.status === "EXACT_MATCH" || catRes.status === "UNIQUE_MATCH") {
       resolvedEntities.categoryId = catRes.categoryId;
       resolvedEntities.categorySlug = catRes.categorySlug;
-    } else if (catRes.status === "NOT_FOUND") {
+    } else if (catRes.status === "FORBIDDEN") return denied;
+    else {
       clarifications.push(
         buildMissingParameterClarification({
           id: "category-not-found",
           field: "categorySlug",
-          message: `Category '${p.categoryNameOrSlug}' was not found. Please specify a valid category.`,
+          message: `Specify a unique existing category for this filter.`,
         }),
       );
     }
@@ -370,8 +389,6 @@ export async function validateAndNormalizeIntent(params: {
 
   const needsSpecificProductIdentity =
     providerOutput.objectiveType === "PRODUCT_PRICE_UPDATE" &&
-    !p.categoryNameOrSlug &&
-    p.isPremium === null &&
     (Boolean(p.productSkus?.length) || Boolean(p.productNames?.length) || Boolean(p.searchQuery));
 
   if (
@@ -387,7 +404,7 @@ export async function validateAndNormalizeIntent(params: {
       isActive: p.isActive,
     });
     if (prodRes.status === "EXACT_MATCH" || prodRes.status === "UNIQUE_MATCH") {
-      resolvedEntities.productIds = prodRes.productIds;
+      resolvedEntities.productIds = [...new Set(prodRes.productIds)];
     } else if (prodRes.status === "MULTIPLE_MATCHES") {
       clarifications.push(
         buildEntitySelectionClarification({
@@ -398,7 +415,8 @@ export async function validateAndNormalizeIntent(params: {
           options: prodRes.candidates,
         }),
       );
-    } else if (prodRes.status === "NOT_FOUND") {
+    } else if (prodRes.status === "FORBIDDEN") return denied;
+    else {
       clarifications.push(
         buildMissingParameterClarification({
           id: "product-not-found",
@@ -417,6 +435,8 @@ export async function validateAndNormalizeIntent(params: {
     );
   }
 
+  if (goals.has("PRODUCT_COMPARISON") && !clarifications.some(q => q.field === "productIds") && (resolvedEntities.productIds.length < 2 || resolvedEntities.productIds.length > 10)) ask("productIds","Choose two to ten distinct products to compare.");
+  if (goals.has("SUPPLIER_RESOLUTION") && !goals.has("INVENTORY_REPLENISHMENT") && !goals.has("PURCHASE_ORDER_DRAFT") && !p.categoryNameOrSlug && !resolvedEntities.productIds.length && !p.supplierNameOrCode) ask("selection","Specify a product, supplier or category to resolve.");
   if (p.supplierNameOrCode) {
     const supRes = await params.entityResolver.resolveSuppliers(
       params.businessCtx,
@@ -433,10 +453,11 @@ export async function validateAndNormalizeIntent(params: {
           options: supRes.candidates,
         }),
       );
-    }
+    } else if(supRes.status === "FORBIDDEN") return denied;
+    else ask("supplierIds","Specify a unique existing supplier for this filter.");
   }
 
-  if (providerOutput.objectiveType === "REPORT_EXPORT" && p.reportId) {
+  if (exportsArtifact && p.reportId) {
     const repRes = await params.entityResolver.resolveReportReference(
       params.businessCtx,
       p.reportId,
@@ -451,6 +472,7 @@ export async function validateAndNormalizeIntent(params: {
     }
     if (repRes.status === "EXACT_MATCH") {
       resolvedEntities.reportId = repRes.reportId;
+      policy.requiredPermissions = [...new Set([...policy.requiredPermissions, ...(repRes.requiredPermissions ?? [])])];
     } else {
       clarifications.push(
         buildMissingParameterClarification({
@@ -464,8 +486,7 @@ export async function validateAndNormalizeIntent(params: {
 
   // Incorporate provider-detected ambiguities when no specific structured clarification was added yet
   if (
-    providerOutput.objectiveType === "AMBIGUOUS" ||
-    (providerOutput.ambiguities.length > 0 && clarifications.length === 0)
+    providerOutput.ambiguities.length > 0 && clarifications.length === 0
   ) {
     clarifications.push(
       buildAmbiguousOperationClarification({
@@ -497,8 +518,12 @@ export async function validateAndNormalizeIntent(params: {
     ...(p.method ? { method: p.method.trim().toUpperCase() } : {}),
     ...(p.failureCode ? { failureCode: p.failureCode.trim().toUpperCase() } : {}),
     ...(p.topLimit ? { topLimit: p.topLimit } : {}),
-    ...(p.reportType && p.reportType !== "UNSPECIFIED" ? { reportType: p.reportType } : {}),
-    ...(p.reportFormat && p.reportFormat !== "UNSPECIFIED" ? { reportFormat: p.reportFormat } : {}),
+    ...(generates ? { reportType:source, reportFormat:"CSV" } : {}),
+    ...(exportsArtifact && generates ? { reportReference:"GENERATED_ARTIFACT" } : {}),
+    ...(resolvedEntities.reportId ? {reportId:resolvedEntities.reportId} : {}),
+    ...(p.stockFilter ? { stockFilter:{operator:p.stockFilter.operator, threshold:p.stockFilter.threshold} } : {}),
+    ...(p.groupBySupplier != null ? {groupBySupplier:p.groupBySupplier} : {}),
+
     ...(normalizedMoneyFilter ? { moneyFilter: normalizedMoneyFilter } : {}),
     ...(resolvedDateRange ? { dateRange: resolvedDateRange } : {}),
     ...(resolvedComparisonPeriodA ? { periodA: resolvedComparisonPeriodA } : {}),
@@ -514,6 +539,9 @@ export async function validateAndNormalizeIntent(params: {
   const { fingerprint } = buildCanonicalScope(providerOutput.objectiveType, {
     referenceTimestampIso: referenceInstant.iso,
     businessTimezone: referenceInstant.timezone,
+    entity: providerOutput.entity,
+    subObjectives: providerOutput.subObjectives,
+    requestedOutputs: providerOutput.requestedOutputs,
     ...normalizedFilters,
   });
 

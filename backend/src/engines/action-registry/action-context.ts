@@ -1,6 +1,6 @@
 import { ACTION_ERROR_CODES } from "@intentflow/shared";
 import type { BusinessAuthorizationContext } from "../../business/authorization-context.js";
-import type { PrismaClient } from "../../generated/prisma/client.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { AuthRepository } from "../../modules/auth/auth.repository.js";
 import { SessionService } from "../../security/session.service.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
@@ -44,7 +44,7 @@ export function createActionExecutionContext(params: {
  * on every ActionRegistry execution. Never trusts role or permission snapshots on ctx.actor.
  */
 export function createDatabaseExecutionContextResolver(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   sessionTtlSeconds = 3600,
 ): ExecutionContextResolver {
   const authRepository = new AuthRepository(prisma);

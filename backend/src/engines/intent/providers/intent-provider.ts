@@ -16,6 +16,7 @@ export interface IntentProviderOptions {
   readonly maxOutputTokens: number;
   readonly maxRetries: number;
   readonly signal?: AbortSignal;
+  readonly onProviderCall?: () => void;
 }
 
 export interface IntentProviderResult {
@@ -140,6 +141,7 @@ export const PROVIDER_OUTPUT_JSON_SCHEMA: Record<string, unknown> = {
             operator: { type: "string", enum: ["LT", "LTE", "EQ"] },
             threshold: { type: ["number", "null"] },
             targetStock: { type: ["number", "null"] },
+            operation: {type:["string","null"], enum:["TARGET_STOCK","ADD_STOCK",null]},
           },
         },
         topLimit: { type: ["integer", "null"] },

@@ -77,6 +77,7 @@ export function parseCsvRecords(csvContent: string): string[][] {
   let row: string[] = [];
   let field = "";
   let inQuotes = false;
+  let closedQuote = false;
 
   for (let i = 0; i < csvContent.length; i += 1) {
     const ch = csvContent[i]!;
@@ -88,6 +89,7 @@ export function parseCsvRecords(csvContent: string): string[][] {
           i += 1;
         } else {
           inQuotes = false;
+          closedQuote = true;
         }
       } else {
         field += ch;
@@ -95,7 +97,12 @@ export function parseCsvRecords(csvContent: string): string[][] {
       continue;
     }
 
+    if (closedQuote && ch !== "," && ch !== "\r" && ch !== "\n") {
+      throw new Error("Unexpected character after closing CSV quote.");
+    }
+    closedQuote = false;
     if (ch === '"') {
+      if (field.length) throw new Error("Unexpected quote in unquoted CSV field.");
       inQuotes = true;
     } else if (ch === ",") {
       row.push(field);
@@ -118,7 +125,8 @@ export function parseCsvRecords(csvContent: string): string[][] {
     }
   }
 
-  if (field.length > 0 || row.length > 0) {
+  if (inQuotes) throw new Error("Unclosed quoted CSV field.");
+  if (closedQuote || field.length > 0 || row.length > 0) {
     row.push(field);
     records.push(row);
   }

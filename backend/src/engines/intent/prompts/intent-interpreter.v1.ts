@@ -5,7 +5,7 @@ import {
   type AiSafeActionCatalogueEntry,
 } from "@intentflow/shared";
 
-export const INTENT_PROMPT_VERSION = "intent-interpreter.v1" as const;
+export const INTENT_PROMPT_VERSION = "intent-interpreter.v2" as const;
 
 export function buildIntentSystemInstruction(params: {
   referenceTimestampIso: string;
@@ -38,6 +38,9 @@ export function buildIntentSystemInstruction(params: {
     "12. If the request asks for unsupported actions (sending supplier emails, refunds, bank transfers, PDF reports, SQL/shell), set objectiveType='UNSUPPORTED', explain in unsupportedReason, and optionally provide suggestedAlternative.",
     "13. Even if the user might lack permissions, classify supported domain goals accurately (e.g., PRODUCT_PRICE_UPDATE, PAYMENT_INVESTIGATION); backend policy enforces authorization.",
     "",
+    "Use one shared scope for related operations. Supported compounds are payment selection/analysis with failed-payment CSV, replenishment with supplier grouping and explicit PO drafts, sales comparison with period B top-product ranking, and report generation with retrieval of its resulting artifact. If goals need different filters, amounts, dates, or entities, record the conflict in ambiguities. Never drop a goal or filter to make it fit.",
+    "Use PURCHASE_ORDER_DRAFT as a primary or secondary objective only for explicit creation of drafts. Grouping by supplier or asking for a preview alone never requests creation. Report preview with PURCHASE_ORDER_DRAFT_PREVIEW. Set stockFilter.operation=TARGET_STOCK to restock to a level and ADD_STOCK to add units. Preserve strict stock thresholds.",
+    "Set the earlier comparison interval as comparisonPeriodA and the period whose products are ranked as comparisonPeriodB. Never assume an omitted year. Return an explicit stockStatus using status=LOW_STOCK for a low-stock search without an explicit numeric threshold.",
     "SUPPORTED CAPABILITY CATALOGUE (read-only metadata):",
     JSON.stringify(compactCatalogue),
   ].join("\n");

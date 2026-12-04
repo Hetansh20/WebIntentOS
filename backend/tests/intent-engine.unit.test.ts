@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { GenerateContentResponse, FinishReason } from "@google/genai";
 import { parseCsvRecords, serializeToCsv } from "../src/business/csv.js";
 import { parseAiEnv } from "../src/config/env.js";
 import {
@@ -143,5 +144,118 @@ describe("Phase 07 Intent Provider, Normalizers, IF-024 CSV & IF-025 Reference C
     expect(records[1]?.[1]).toBe('Line 1\nLine 2, "quoted" — ₹500');
     expect(records[2]?.[1]).toBe("");
     expect(records[2]?.[2]).toBe("0");
+  });
+});
+
+describe("Phase 07-V exact monetary and CSV boundaries", () => {
+  it.each([
+    ["Rs. 5000", "5000.00"],
+    ["INR 5000", "5000.00"],
+    ["5000", "5000.00"],
+    ["₹1,23,45,678.99", "12345678.99"],
+    ["9,999,999,999.99", "9999999999.99"],
+    ["0.00001k", "0.01"],
+    ["0.0000001 lakh", "0.01"],
+    ["0.000000001 crore", "0.01"],
+    ["0", "0.00"],
+    ["2.0000", "2.00"],
+  ])("parses %s exactly", (input, expected) => {
+    expect(normalizeInrMoneyExpression(input)).toMatchObject({ ok: true, inrString: expected });
+  });
+  it.each([
+    "1,23",
+    "12,3456",
+    "1,234,56",
+    "1e4",
+    "0xff",
+    "$500",
+    "NaN",
+    "Infinity",
+    "-1",
+    "0.000001k",
+    "10000000000",
+    "₹ 1 INR",
+    "",
+    "0.0000000001 crore",
+  ])("rejects %s", (input) => {
+    expect(normalizeInrMoneyExpression(input).ok).toBe(false);
+  });
+  it("enforces catalog price limits independently of payment filter bounds", () => {
+    expect(normalizeInrMoneyExpression("1 crore", "INR", "catalogPrice").ok).toBe(true);
+    for (const price of ["10000000.01", "0"])
+      expect(normalizeInrMoneyExpression(price, "INR", "catalogPrice").ok).toBe(false);
+  });
+  it.each(["0x10", "1e1", "NaN", "Infinity", "0.00001", "-10", "1%%", "95.0001"])(
+    "rejects percentage %s",
+    (input) => {
+      expect(() => normalizePercentageValue(input)).toThrow();
+    },
+  );
+  it("accepts both percentage boundaries supported by price adjustment", () => {
+    expect(normalizePercentageValue("0.0001%")).toBe(0.0001);
+    expect(normalizePercentageValue("95%")).toBe(95);
+  });
+  it("rejects malformed quotes and preserves empty cells and trailing record boundaries", () => {
+    for (const text of ['a,"open', 'un"quoted', '"ok"x'])
+      expect(() => parseCsvRecords(text)).toThrow();
+    expect(parseCsvRecords('""')).toEqual([[""]]);
+    expect(parseCsvRecords('a,\r\n"₹\r\n€",b\r\n')).toEqual([
+      ["a", ""],
+      ["₹\r\n€", "b"],
+    ]);
+  });
+});
+
+describe("Gemini request boundaries", () => {
+  const req = { systemInstruction: "system", userObjective: "sales", responseJsonSchema: {} };
+  const opts = { timeoutMs: 5000, maxRetries: 1, maxOutputTokens: 512 };
+  const provider = () => new GeminiIntentProvider({ apiKey: "test-only", modelId: "test-model" });
+  it.each([undefined, FinishReason.MAX_TOKENS, FinishReason.OTHER, FinishReason.SAFETY])(
+    "rejects unfinished or blocked candidate %s",
+    async (finishReason) => {
+      const gemini = provider();
+      const res = new GenerateContentResponse();
+      res.candidates = [finishReason ? { finishReason } : {}];
+      const sdk = vi.spyOn(gemini["client"].models, "generateContent").mockResolvedValue(res);
+      await expect(gemini.interpret(req, opts)).rejects.toThrow();
+      expect(sdk).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("allows four pending calls, rejects overflow, and releases slots on failure", async () => {
+    const gemini = provider();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sdk = vi
+      .spyOn(gemini["client"].models, "generateContent")
+      .mockImplementation(async () => {
+        await gate;
+        throw new Error("invalid request");
+      });
+    const pending = Promise.allSettled(
+      Array.from({ length: 4 }, () => gemini.interpret(req, opts)),
+    );
+    await expect(gemini.interpret(req, opts)).rejects.toMatchObject({ statusCode: 429 });
+    expect(sdk).toHaveBeenCalledTimes(4);
+    release();
+    await pending;
+    await expect(gemini.interpret(req, opts)).rejects.toMatchObject({ statusCode: 503 });
+    expect(sdk).toHaveBeenCalledTimes(5);
+  });
+  it("counts dispatches, bounds retries and honors pre-dispatch cancellation", async () => {
+    const gemini = provider();
+    const dispatched = vi.fn();
+    const sdk = vi
+      .spyOn(gemini["client"].models, "generateContent")
+      .mockRejectedValue(Object.assign(new Error("temporarily unavailable"), { status: 503 }));
+    await expect(
+      gemini.interpret(req, { ...opts, maxRetries: 3, onProviderCall: dispatched }),
+    ).rejects.toMatchObject({ statusCode: 503 });
+    await expect(
+      gemini.interpret(req, { ...opts, signal: AbortSignal.abort(), onProviderCall: dispatched }),
+    ).rejects.toMatchObject({ statusCode: 504 });
+    expect(sdk).toHaveBeenCalledTimes(2);
+    expect(dispatched).toHaveBeenCalledTimes(2);
   });
 });
