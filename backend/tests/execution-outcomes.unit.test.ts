@@ -155,8 +155,12 @@ describe("IF-026 Execution Outcome Classification Suite", () => {
     );
     expect(confirmedNoEffect.outcome).toBe("FAILED_CONFIRMED_NO_EFFECT");
 
-    const invalidOutput = await registry.executeWithOutcome("orders.search", { value: "c" }, ctx);
-    expect(invalidOutput.outcome).toBe("COMMITTED_OUTPUT_INVALID");
+    const invalidOutputNoCommit = await registry.executeWithOutcome(
+      "orders.search",
+      { value: "c" },
+      ctx,
+    );
+    expect(invalidOutputNoCommit.outcome).toBe("OUTCOME_UNKNOWN");
 
     const unknownOutcome = await registry.executeWithOutcome(
       "reports.generate",

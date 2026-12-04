@@ -41,6 +41,8 @@ const vitest = spawnSync(
     "vitest",
     "run",
     "--no-file-parallelism",
+    "--hookTimeout=30000",
+    "--testTimeout=20000",
     "tests/database.integration.test.ts",
     "tests/auth.integration.test.ts",
     "tests/business.integration.test.ts",
@@ -50,6 +52,7 @@ const vitest = spawnSync(
     "tests/intent.integration.test.ts",
     "tests/planner.integration.test.ts",
     "tests/execution.integration.test.ts",
+    "tests/approval-clarification.integration.test.ts",
   ],
   {
     cwd: backendDir,

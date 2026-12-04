@@ -28,15 +28,28 @@ export interface ApprovalAuthority {
     validatedInput: unknown;
     ctx: ActionExecutionContext;
   }): Promise<void>;
+  executeWithinApprovedTransaction?<TOutput>(params: {
+    actionId: ActionId;
+    validatedInput: unknown;
+    ctx: ActionExecutionContext;
+    invokeHandler: (txCtx: ActionExecutionContext) => Promise<TOutput>;
+  }): Promise<TOutput>;
 }
 
 export interface ActionExecutionContext {
   readonly actor: AuthenticatedUser;
   readonly correlationId: string;
   readonly workflowId?: string;
+  readonly executionId?: string;
+  readonly claimToken?: string;
+  readonly planHash?: string;
+  readonly planVersion?: number;
   readonly stepId?: string;
+  readonly workflowStepId?: string;
+  readonly attemptId?: string;
   readonly idempotencyKey?: string;
   readonly approvalEvidenceId?: string;
+  readonly txToken?: object;
   readonly signal?: AbortSignal;
 }
 

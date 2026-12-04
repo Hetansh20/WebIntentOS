@@ -2,10 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   EXECUTION_ERROR_CODES,
   type ExecutionOutcome,
+  type PlanStep,
   type StepExecutionSummary,
   type WorkflowExecutionResult,
   type WorkflowPlan,
 } from "@intentflow/shared";
+import { computeApprovalPayloadHash } from "../../engines/approval/approval-payload-hash.js";
 import type {
   ExecutionPersistenceAdapter,
   PersistedStepSnapshot,
@@ -18,7 +20,6 @@ import type {
   Prisma,
   PrismaClient,
   WorkflowExecution,
-  WorkflowStep,
   WorkflowStepAttempt,
 } from "../../generated/prisma/client.js";
 
@@ -46,49 +47,79 @@ function computeExecutionRequestHash(params: {
     .digest("hex");
 }
 
+/**
+ * IF-063: Reconstructs historical execution results strictly from immutable
+ * plan step descriptors + the execution's own persisted WorkflowStepAttempt rows.
+ * Never falls back to mutable WorkflowStep state belonging to other executions.
+ */
 function buildHistoricalExecutionResult(params: {
   execution: WorkflowExecution;
   workflowStatus: string;
-  workflowSteps: readonly WorkflowStep[];
+  planSteps: readonly PlanStep[];
   attempts: readonly WorkflowStepAttempt[];
   replayed?: boolean;
   pausedExecutionReused?: boolean;
 }): WorkflowExecutionResult {
-  const attemptsByStepId = new Map<string, WorkflowStepAttempt[]>();
+  const attemptsByLogicalKey = new Map<string, WorkflowStepAttempt[]>();
   for (const att of params.attempts) {
-    const list = attemptsByStepId.get(att.workflowStepId) ?? [];
+    if (att.executionId !== params.execution.id) continue;
+    const key = `${att.actionId}:${att.scopeId ?? ""}`;
+    const list = attemptsByLogicalKey.get(key) ?? [];
     list.push(att);
-    attemptsByStepId.set(att.workflowStepId, list);
+    attemptsByLogicalKey.set(key, list);
   }
 
-  const steps: StepExecutionSummary[] = params.workflowSteps.map((s) => {
-    const stepAttempts = (attemptsByStepId.get(s.id) ?? []).sort(
-      (a, b) => a.attemptNumber - b.attemptNumber,
-    );
-    const latest = stepAttempts[stepAttempts.length - 1];
+  const steps: StepExecutionSummary[] = params.planSteps.map((planStep) => {
+    const matching = (
+      attemptsByLogicalKey.get(`${planStep.actionId}:${planStep.scopeId}`) ?? []
+    ).sort((a, b) => a.attemptNumber - b.attemptNumber);
+    const latest = matching[matching.length - 1];
     if (latest) {
       return {
-        stepId: s.logicalStepId,
-        stepIndex: s.stepIndex,
-        actionId: s.actionId,
+        stepId: planStep.stepId,
+        stepIndex: planStep.stepIndex,
+        actionId: planStep.actionId,
         status: latest.status,
         outcome: latest.outcome as ExecutionOutcome,
-        attemptCount: stepAttempts.length,
-        durationMs: stepAttempts.reduce((acc, a) => acc + (a.durationMs ?? 0), 0),
+        attemptCount: matching.length,
+        durationMs: matching.reduce((acc, a) => acc + (a.durationMs ?? 0), 0),
         errorCode: latest.errorCode,
         errorMessage: latest.errorMessage,
       };
     }
+
+    // No attempt record exists for this step in this execution:
+    // Only report NOT_EXECUTED when trustworthy execution status proves invocation never occurred
+    const neverInvokedByDesign =
+      params.execution.status === "PAUSED_FOR_APPROVAL" ||
+      params.execution.status === "CANCELLED" ||
+      params.execution.status === "FAILED" ||
+      params.execution.status === "OUTCOME_UNKNOWN";
+
+    if (neverInvokedByDesign) {
+      return {
+        stepId: planStep.stepId,
+        stepIndex: planStep.stepIndex,
+        actionId: planStep.actionId,
+        status: "PENDING",
+        outcome: "NOT_EXECUTED",
+        attemptCount: 0,
+        durationMs: null,
+        errorCode: null,
+        errorMessage: null,
+      };
+    }
+
     return {
-      stepId: s.logicalStepId,
-      stepIndex: s.stepIndex,
-      actionId: s.actionId,
-      status: s.status,
-      outcome: s.lastOutcome as ExecutionOutcome,
-      attemptCount: s.attemptCount,
-      durationMs: s.durationMs,
-      errorCode: s.errorCode,
-      errorMessage: s.errorMessage,
+      stepId: planStep.stepId,
+      stepIndex: planStep.stepIndex,
+      actionId: planStep.actionId,
+      status: "FAILED",
+      outcome: "OUTCOME_UNKNOWN",
+      attemptCount: 0,
+      durationMs: null,
+      errorCode: EXECUTION_ERROR_CODES.EXECUTION_OUTCOME_UNKNOWN,
+      errorMessage: "Historical attempt record unavailable; outcome preserved as unknown.",
     };
   });
 
@@ -133,6 +164,7 @@ export type ClaimExecutionOutcome =
   | {
       kind: "CLAIMED";
       executionId: string;
+      claimToken: string;
       workflowId: string;
       ownerUserId: string;
       plan: WorkflowPlan;
@@ -162,7 +194,8 @@ export class ExecutionRepository {
     deadlineMs: number;
   }): Promise<ClaimExecutionOutcome> {
     const now = new Date();
-    const leaseOwner = `worker:${params.correlationId}:${randomUUID().slice(0, 8)}`;
+    const claimToken = randomUUID();
+    const leaseOwner = `worker:${params.correlationId}:${claimToken.slice(0, 8)}`;
     const leaseExpiresAt = new Date(now.getTime() + Math.max(params.deadlineMs, 30_000));
     const deadlineAt = new Date(now.getTime() + params.deadlineMs);
 
@@ -225,7 +258,7 @@ export class ExecutionRepository {
         });
       }
 
-      // Revalidate plan, registryVersion, planHash, and current actor authorization BEFORE replay or claim (IF-054)
+      // Revalidate plan, registryVersion, planHash, and current actor authorization BEFORE replay or claim
       const plan = params.engine.validateExecutablePlan({
         rawPlanJson: workflow.planJson,
         rawIntentJson: workflow.interpretedGoalJson,
@@ -279,7 +312,6 @@ export class ExecutionRepository {
             });
           }
 
-          // Check immutable request fingerprint (if recorded on original execution)
           const replayFingerprint = computeExecutionRequestHash({
             workflowId: workflow.id,
             ownerUserId: workflow.ownerUserId,
@@ -314,7 +346,7 @@ export class ExecutionRepository {
             result: buildHistoricalExecutionResult({
               execution: existingExec,
               workflowStatus: workflow.status,
-              workflowSteps: workflow.steps,
+              planSteps: plan.steps,
               attempts: existingExec.stepAttempts,
               replayed: true,
             }),
@@ -335,8 +367,6 @@ export class ExecutionRepository {
         });
       }
 
-      // IF-058: Safe paused execution identity — do NOT create a new WorkflowExecution
-      // when the workflow is genuinely paused in AWAITING_APPROVAL without an approved Phase 10 record.
       if (workflow.status === "AWAITING_APPROVAL") {
         const pausedExec = await tx.workflowExecution.findFirst({
           where: {
@@ -349,14 +379,132 @@ export class ExecutionRepository {
           },
         });
         if (pausedExec) {
+          const approvedForPausedStep = pausedExec.pausedAtStepId
+            ? await tx.workflowApproval.findFirst({
+                where: {
+                  workflowId: workflow.id,
+                  executionId: pausedExec.id,
+                  planHash: pausedExec.planHash,
+                  planVersion: pausedExec.planVersion,
+                  logicalStepId: pausedExec.pausedAtStepId,
+                  status: "APPROVED",
+                  decidedByUserId: { not: null },
+                  consumedAt: null,
+                  expiresAt: { gt: now },
+                },
+                select: { id: true },
+              })
+            : null;
+
+          if (!approvedForPausedStep) {
+            return {
+              kind: "REPLAYED",
+              result: buildHistoricalExecutionResult({
+                execution: pausedExec,
+                workflowStatus: workflow.status,
+                planSteps: plan.steps,
+                attempts: pausedExec.stepAttempts,
+                pausedExecutionReused: true,
+              }),
+            };
+          }
+
+          // Safe paused execution continuation: resume the ORIGINAL execution with a new fenced claimToken
+          const wfClaimed = await tx.workflow.updateMany({
+            where: {
+              id: workflow.id,
+              status: "AWAITING_APPROVAL",
+              version: workflow.version,
+            },
+            data: {
+              status: "EXECUTING",
+              version: { increment: 1 },
+            },
+          });
+          if (wfClaimed.count !== 1) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+              message: "Workflow was claimed concurrently during approval continuation.",
+              classification: "CONFLICT",
+              outcome: "NOT_EXECUTED",
+            });
+          }
+
+          const execResumed = await tx.workflowExecution.updateMany({
+            where: {
+              id: pausedExec.id,
+              status: "PAUSED_FOR_APPROVAL",
+            },
+            data: {
+              status: "RUNNING",
+              claimToken,
+              leaseOwner,
+              leaseExpiresAt,
+              deadlineAt,
+            },
+          });
+          if (execResumed.count !== 1) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+              message: "Paused execution was already resumed concurrently.",
+              classification: "CONFLICT",
+              outcome: "NOT_EXECUTED",
+            });
+          }
+
+          await tx.auditLog.create({
+            data: {
+              workflowId: workflow.id,
+              actorUserId: params.actor.userId,
+              correlationId: params.correlationId,
+              eventType: "WORKFLOW_EXECUTION_CONTINUATION_CLAIMED",
+              actorRole: params.actor.role,
+              targetEntity: "WorkflowExecution",
+              targetId: pausedExec.id,
+              outcome: "INFO",
+              detailsJson: {
+                planHash: pausedExec.planHash,
+                planVersion: pausedExec.planVersion,
+                approvalId: approvedForPausedStep.id,
+                resumedFromStepId: pausedExec.pausedAtStepId,
+              },
+            },
+          });
+
           return {
-            kind: "REPLAYED",
-            result: buildHistoricalExecutionResult({
-              execution: pausedExec,
-              workflowStatus: workflow.status,
-              workflowSteps: workflow.steps,
-              attempts: pausedExec.stepAttempts,
-              pausedExecutionReused: true,
+            kind: "CLAIMED",
+            executionId: pausedExec.id,
+            claimToken,
+            workflowId: workflow.id,
+            ownerUserId: workflow.ownerUserId,
+            plan,
+            planVersion: pausedExec.planVersion,
+            startedAt: pausedExec.startedAt,
+            persistedSteps: workflow.steps.map((s) => {
+              const latest = s.stepAttempts[0];
+              return {
+                id: s.id,
+                logicalStepId: s.logicalStepId,
+                stepIndex: s.stepIndex,
+                actionId: s.actionId,
+                status: s.status,
+                lastOutcome: s.lastOutcome as ExecutionOutcome,
+                outputJson: s.outputJson,
+                attemptCount: s.attemptCount,
+                durationMs: s.durationMs,
+                errorCode: s.errorCode,
+                errorMessage: s.errorMessage,
+                latestAttemptId: latest?.id ?? null,
+                latestAttemptNumber: latest?.attemptNumber ?? null,
+                latestAttemptPlanHash: latest?.planHash ?? null,
+                latestAttemptPlanVersion: latest?.planVersion ?? null,
+                latestAttemptExecutionId: latest?.executionId ?? null,
+                latestAttemptActionVersion: latest?.actionVersion ?? null,
+                latestAttemptScopeId: latest?.scopeId ?? null,
+                latestAttemptCompleteness: latest?.completeness ?? null,
+              };
             }),
           };
         }
@@ -421,6 +569,7 @@ export class ExecutionRepository {
           requestHash,
           planHash: plan.planHash,
           planVersion: workflow.version,
+          claimToken,
           status: "RUNNING",
           leaseOwner,
           leaseExpiresAt,
@@ -450,6 +599,7 @@ export class ExecutionRepository {
       return {
         kind: "CLAIMED",
         executionId: execution.id,
+        claimToken,
         workflowId: workflow.id,
         ownerUserId: workflow.ownerUserId,
         plan,
@@ -476,6 +626,7 @@ export class ExecutionRepository {
             latestAttemptExecutionId: latest?.executionId ?? null,
             latestAttemptActionVersion: latest?.actionVersion ?? null,
             latestAttemptScopeId: latest?.scopeId ?? null,
+            latestAttemptCompleteness: latest?.completeness ?? null,
           };
         }),
       };
@@ -487,6 +638,23 @@ export class ExecutionRepository {
     return {
       async markStepRunning(params) {
         return prisma.$transaction(async (tx) => {
+          const fenced = await tx.workflowExecution.updateMany({
+            where: {
+              id: params.executionId,
+              claimToken: params.claimToken,
+              status: { in: ["CLAIMED", "RUNNING"] },
+            },
+            data: { currentStepIndex: params.currentStepIndex },
+          });
+          if (fenced.count === 0) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+              message: "Stale execution claim rejected before marking step RUNNING.",
+              classification: "CONFLICT",
+              outcome: "NOT_EXECUTED",
+            });
+          }
           const step = await tx.workflowStep.update({
             where: {
               workflowId_logicalStepId: {
@@ -500,53 +668,100 @@ export class ExecutionRepository {
               startedAt: new Date(),
             },
           });
-          await tx.workflowExecution.update({
-            where: { id: params.executionId },
-            data: { currentStepIndex: params.currentStepIndex },
-          });
           return { workflowStepId: step.id };
         });
       },
 
       async reserveStepAttempt(params) {
-        const created = await prisma.workflowStepAttempt.create({
-          data: {
-            executionId: params.executionId,
-            workflowStepId: params.workflowStepId,
-            attemptNumber: params.attemptNumber,
-            actionId: params.actionId,
-            actionVersion: params.actionVersion,
-            planHash: params.planHash,
-            planVersion: params.planVersion,
-            scopeId: params.scopeId,
-            attemptState: "RESERVED",
-            status: "RUNNING",
-            outcome: "NOT_EXECUTED",
-            resolvedInputJson: params.resolvedInput as Prisma.InputJsonValue,
-            idempotencyKey: params.idempotencyKey,
-          },
-          select: { id: true },
+        return prisma.$transaction(async (tx) => {
+          const active = await tx.workflowExecution.findFirst({
+            where: {
+              id: params.executionId,
+              claimToken: params.claimToken,
+              status: { in: ["CLAIMED", "RUNNING"] },
+            },
+            select: { id: true },
+          });
+          if (!active) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+              message: "Stale execution claim rejected at attempt reservation.",
+              classification: "CONFLICT",
+              outcome: "NOT_EXECUTED",
+            });
+          }
+
+          const created = await tx.workflowStepAttempt.create({
+            data: {
+              executionId: params.executionId,
+              workflowStepId: params.workflowStepId,
+              attemptNumber: params.attemptNumber,
+              actionId: params.actionId,
+              actionVersion: params.actionVersion,
+              planHash: params.planHash,
+              planVersion: params.planVersion,
+              scopeId: params.scopeId,
+              claimToken: params.claimToken,
+              attemptState: "RESERVED",
+              status: "RUNNING",
+              outcome: "NOT_EXECUTED",
+              resolvedInputJson: params.resolvedInput as Prisma.InputJsonValue,
+              idempotencyKey: params.idempotencyKey,
+            },
+            select: { id: true },
+          });
+          return { attemptId: created.id };
         });
-        return { attemptId: created.id };
       },
 
-      async markAttemptInvocationStarted(attemptId) {
-        await prisma.workflowStepAttempt.update({
-          where: { id: attemptId },
+      async markAttemptInvocationStarted(attemptId, claimToken) {
+        const updated = await prisma.workflowStepAttempt.updateMany({
+          where: {
+            id: attemptId,
+            claimToken,
+            attemptState: "RESERVED",
+            execution: {
+              claimToken,
+              status: { in: ["CLAIMED", "RUNNING"] },
+            },
+          },
           data: {
             attemptState: "INVOCATION_STARTED",
             outcome: "OUTCOME_UNKNOWN",
           },
         });
+        if (updated.count === 0) {
+          throw new ExecutionError({
+            statusCode: 409,
+            code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+            message: "Stale execution claim or invalid attempt state at invocation start.",
+            classification: "CONFLICT",
+            outcome: "NOT_EXECUTED",
+          });
+        }
       },
 
-      async completeStepAttempt(attemptId: string, record: StepAttemptCompletionRecord) {
-        await prisma.workflowStepAttempt.update({
-          where: { id: attemptId },
+      async completeStepAttempt(
+        attemptId: string,
+        claimToken: string,
+        record: StepAttemptCompletionRecord,
+      ) {
+        const updated = await prisma.workflowStepAttempt.updateMany({
+          where: {
+            id: attemptId,
+            claimToken,
+            attemptState: "INVOCATION_STARTED",
+            execution: {
+              claimToken,
+              status: { in: ["CLAIMED", "RUNNING"] },
+            },
+          },
           data: {
             attemptState: record.attemptState,
             status: record.status,
             outcome: record.outcome,
+            completeness: record.completeness,
             outputJson: (record.output ?? undefined) as Prisma.InputJsonValue | undefined,
             operationRefJson: (record.operationRef ?? undefined) as
               Prisma.InputJsonValue | undefined,
@@ -558,11 +773,20 @@ export class ExecutionRepository {
             completedAt: new Date(),
           },
         });
+        if (updated.count === 0) {
+          throw new ExecutionError({
+            statusCode: 409,
+            code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+            message: "Stale execution claim rejected during attempt completion.",
+            classification: "CONFLICT",
+            outcome: "OUTCOME_UNKNOWN",
+          });
+        }
       },
 
-      async markAttemptReconciliationRequired(attemptId, message) {
-        await prisma.workflowStepAttempt.update({
-          where: { id: attemptId },
+      async markAttemptReconciliationRequired(attemptId, claimToken, message) {
+        await prisma.workflowStepAttempt.updateMany({
+          where: { id: attemptId, claimToken },
           data: {
             attemptState: "OUTCOME_UNRESOLVED",
             status: "FAILED",
@@ -578,8 +802,30 @@ export class ExecutionRepository {
 
       async markStepCompleted(params) {
         await prisma.$transaction(async (tx) => {
-          await tx.workflowStep.update({
-            where: { id: params.workflowStepId },
+          const active = await tx.workflowExecution.findFirst({
+            where: {
+              id: params.executionId,
+              claimToken: params.claimToken,
+              status: { in: ["CLAIMED", "RUNNING"] },
+            },
+            select: { id: true },
+          });
+          if (!active) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+              message: "Stale execution claim rejected at step completion.",
+              classification: "CONFLICT",
+              outcome: "OUTCOME_UNKNOWN",
+            });
+          }
+
+          const stepUpdated = await tx.workflowStep.updateMany({
+            where: {
+              id: params.workflowStepId,
+              lastExecutionId: params.executionId,
+              status: "RUNNING",
+            },
             data: {
               status: params.status,
               lastOutcome: params.outcome,
@@ -593,11 +839,21 @@ export class ExecutionRepository {
               completedAt: new Date(),
             },
           });
+          if (stepUpdated.count === 0) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+              message: "Step completion rejected due to concurrent state or claim change.",
+              classification: "CONFLICT",
+              outcome: "OUTCOME_UNKNOWN",
+            });
+          }
 
           if (params.status === "SUCCEEDED") {
             await tx.workflowStepAttempt.updateMany({
               where: {
                 executionId: params.executionId,
+                claimToken: params.claimToken,
                 workflowStepId: params.workflowStepId,
                 status: "SUCCEEDED",
               },
@@ -610,6 +866,9 @@ export class ExecutionRepository {
       },
 
       async findApprovedApprovalForStep(params) {
+        if (!params.confirmationId || !params.workflowStepId) {
+          return null;
+        }
         const approval = await prisma.workflowApproval.findFirst({
           where: {
             workflowId: params.workflowId,
@@ -617,9 +876,10 @@ export class ExecutionRepository {
             planHash: params.planHash,
             planVersion: params.planVersion,
             logicalStepId: params.logicalStepId,
+            workflowStepId: params.workflowStepId,
             actionId: params.actionId,
             actionVersion: params.actionVersion,
-            ...(params.confirmationId ? { confirmationId: params.confirmationId } : {}),
+            confirmationId: params.confirmationId,
             status: "APPROVED",
             decidedByUserId: { not: null },
             consumedAt: null,
@@ -633,6 +893,132 @@ export class ExecutionRepository {
         return approval;
       },
 
+      async createPendingApprovalAndPause(params) {
+        await prisma.$transaction(async (tx) => {
+          const updatedExec = await tx.workflowExecution.updateMany({
+            where: {
+              id: params.executionId,
+              claimToken: params.claimToken,
+              status: { in: ["CLAIMED", "RUNNING"] },
+            },
+            data: {
+              status: "PAUSED_FOR_APPROVAL",
+              pausedAtStepId: params.logicalStepId,
+            },
+          });
+          if (updatedExec.count === 0) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+              message: "Stale execution worker cannot create pending approval or pause.",
+              classification: "CONFLICT",
+              outcome: "NOT_EXECUTED",
+            });
+          }
+
+          const confirmation = await tx.operationConfirmation.findFirst({
+            where: {
+              id: params.confirmationId,
+              workflowId: params.workflowId,
+              status: "PENDING",
+              expiresAt: { gt: new Date() },
+            },
+          });
+          if (!confirmation) {
+            throw new ExecutionError({
+              statusCode: 409,
+              code: EXECUTION_ERROR_CODES.EXECUTION_INVALID_STATE,
+              message:
+                "Prepared confirmation is missing, expired, or does not belong to this workflow.",
+              classification: "CONFLICT",
+              outcome: "NOT_EXECUTED",
+            });
+          }
+
+          const existingPending = await tx.workflowApproval.findFirst({
+            where: {
+              workflowId: params.workflowId,
+              executionId: params.executionId,
+              logicalStepId: params.logicalStepId,
+              status: "PENDING",
+            },
+            select: { id: true },
+          });
+
+          let approvalId = existingPending?.id;
+          if (!existingPending) {
+            const payloadHash = computeApprovalPayloadHash({
+              workflowId: params.workflowId,
+              executionId: params.executionId,
+              logicalStepId: params.logicalStepId,
+              planHash: params.planHash,
+              planVersion: params.planVersion,
+              actionId: params.actionId,
+              actionVersion: params.actionVersion,
+              confirmationId: params.confirmationId,
+              confirmationPayloadHash: confirmation.payloadHash,
+            });
+
+            const created = await tx.workflowApproval.create({
+              data: {
+                workflowId: params.workflowId,
+                executionId: params.executionId,
+                planHash: params.planHash,
+                planVersion: params.planVersion,
+                logicalStepId: params.logicalStepId,
+                workflowStepId: params.workflowStepId,
+                requestedByUserId: params.actor.userId,
+                status: "PENDING",
+                actionId: params.actionId,
+                actionVersion: params.actionVersion,
+                confirmationId: params.confirmationId,
+                payloadJson: (params.previewOutput ??
+                  confirmation.previewJson) as Prisma.InputJsonValue,
+                payloadHash,
+                snapshotHash: confirmation.snapshotHash,
+                expectedVersionsJson: {},
+                previewJson: (params.previewOutput ??
+                  confirmation.previewJson) as Prisma.InputJsonValue,
+                expiresAt: confirmation.expiresAt,
+              },
+              select: { id: true },
+            });
+            approvalId = created.id;
+          }
+
+          await tx.workflow.updateMany({
+            where: {
+              id: params.workflowId,
+              status: "EXECUTING",
+            },
+            data: {
+              status: "AWAITING_APPROVAL",
+              version: { increment: 1 },
+            },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              workflowId: params.workflowId,
+              actorUserId: params.actor.userId,
+              correlationId: params.correlationId,
+              eventType: "WORKFLOW_APPROVAL_REQUESTED",
+              actorRole: params.actor.role,
+              actionId: params.actionId,
+              targetEntity: "WorkflowApproval",
+              targetId: approvalId ?? params.executionId,
+              outcome: "INFO",
+              detailsJson: {
+                executionId: params.executionId,
+                logicalStepId: params.logicalStepId,
+                confirmationId: params.confirmationId,
+                planHash: params.planHash,
+              },
+            },
+          });
+        });
+      },
+
       async isCancellationRequested(executionId) {
         const exec = await prisma.workflowExecution.findUnique({
           where: { id: executionId },
@@ -644,10 +1030,10 @@ export class ExecutionRepository {
       async finalizeExecution(params) {
         const now = new Date();
         await prisma.$transaction(async (tx) => {
-          // Fencing: only finalize if this execution is still active (CLAIMED/RUNNING)
           const updatedExec = await tx.workflowExecution.updateMany({
             where: {
               id: params.executionId,
+              claimToken: params.claimToken,
               status: { in: ["CLAIMED", "RUNNING"] },
             },
             data: {
@@ -665,7 +1051,7 @@ export class ExecutionRepository {
               statusCode: 409,
               code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
               message:
-                "Stale execution worker attempted to finalize an already-finalized execution.",
+                "Stale execution worker attempted to finalize an already-finalized or superseded execution.",
               classification: "CONFLICT",
               outcome: "NOT_EXECUTED",
             });

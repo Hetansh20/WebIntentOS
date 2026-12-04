@@ -84,6 +84,7 @@ describe("Phase 06-V Action Registry, Auth Revalidation, Report & Mutation Secur
     await prisma.report.deleteMany();
     await prisma.purchaseOrderItem.deleteMany();
     await prisma.purchaseOrder.deleteMany();
+    await prisma.workflowClarification.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.payment.deleteMany();
     await prisma.orderItem.deleteMany();
@@ -470,7 +471,9 @@ describe("Phase 06-V Action Registry, Auth Revalidation, Report & Mutation Secur
         { mode: "EXECUTE", confirmationId: pricePrepare.preview.confirmationId! },
         adminCtx,
       ),
-    ).rejects.toThrow(/Phase 10 WorkflowApproval engine/i);
+    ).rejects.toThrow(
+      /requires complete workflow, execution, claim, step, confirmation, and approval bindings/i,
+    );
 
     // IF-003: Expired confirmation persists EXPIRED status in PostgreSQL
     await prisma.operationConfirmation.update({

@@ -33,6 +33,10 @@ import { IntentsController } from "./modules/intents/intents.controller.js";
 import { createIntentsRouter } from "./modules/intents/intents.routes.js";
 import { IntentsService } from "./modules/intents/intents.service.js";
 import { createPlannerEngine } from "./engines/planner/planner.factory.js";
+import { ApprovalController } from "./modules/workflows/approval.controller.js";
+import { ApprovalService } from "./modules/workflows/approval.service.js";
+import { ClarificationController } from "./modules/workflows/clarification.controller.js";
+import { ClarificationService } from "./modules/workflows/clarification.service.js";
 import { ExecutionController } from "./modules/workflows/execution.controller.js";
 import { ExecutionService } from "./modules/workflows/execution.service.js";
 import { PlanningController } from "./modules/workflows/planning.controller.js";
@@ -228,12 +232,25 @@ export function createApp(options: CreateAppOptions = {}): Express {
         permissionEngine: authRuntime.permissionEngine,
         logger,
       });
+      const approvalService = new ApprovalService({
+        prisma: options.prisma,
+        registry: actionRegistry,
+        permissionEngine: authRuntime.permissionEngine,
+        executionService,
+      });
+      const clarificationService = new ClarificationService({
+        prisma: options.prisma,
+        permissionEngine: authRuntime.permissionEngine,
+        planningService,
+      });
       app.use(
         "/api/v1/workflows",
         createWorkflowsRouter(
           new PlanningController(planningService),
           authRuntime,
           new ExecutionController(executionService),
+          new ApprovalController(approvalService),
+          new ClarificationController(clarificationService),
         ),
       );
     }

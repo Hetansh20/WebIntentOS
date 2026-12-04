@@ -132,5 +132,8 @@ export function toBusinessAuthorizationContext(
     actor: ctx.actor,
     correlationId: ctx.correlationId,
     ...(ctx.idempotencyKey ? { idempotencyKey: ctx.idempotencyKey } : {}),
+    ...(ctx.workflowId ? { workflowId: ctx.workflowId } : {}),
+    ...(ctx.executionId ? { executionId: ctx.executionId } : {}),
+    ...(ctx.txToken ? { txToken: ctx.txToken } : {}),
   };
 }

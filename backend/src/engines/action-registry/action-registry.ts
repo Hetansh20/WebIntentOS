@@ -55,6 +55,39 @@ export interface ActionExecutionOutcomeResult<TOutput = unknown> {
   error?: unknown;
 }
 
+function hasCommitEvidence(def: AnyActionDefinition, rawOutput: unknown): boolean {
+  if (rawOutput === null || typeof rawOutput !== "object" || Array.isArray(rawOutput)) {
+    return false;
+  }
+  const obj = rawOutput as Record<string, unknown>;
+  if (obj.__commitConfirmed === true) {
+    return true;
+  }
+  if (def.sideEffect === "ARTIFACT_CREATION") {
+    const report = obj.report as Record<string, unknown> | undefined;
+    const desc = obj.artifactDescriptor as Record<string, unknown> | undefined;
+    return (
+      typeof obj.reportId === "string" &&
+      report?.status === "GENERATED" &&
+      typeof desc?.checksumSha256 === "string"
+    );
+  }
+  if (def.sideEffect === "BUSINESS_MUTATION") {
+    if (obj.stage === "EXECUTED" && obj.result !== null && typeof obj.result === "object") {
+      return true;
+    }
+    if (
+      obj.stage === "PREVIEW" &&
+      obj.preview !== null &&
+      typeof obj.preview === "object" &&
+      typeof (obj.preview as Record<string, unknown>).confirmationId === "string"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export class ActionRegistry {
   readonly #definitions = new Map<ActionId, AnyActionDefinition>();
   private readonly permissionEngine: PermissionEngine;
@@ -309,7 +342,21 @@ export class ActionRegistry {
 
       let rawOutput: unknown;
       try {
-        rawOutput = await def.handler(validatedInput, resolvedCtx);
+        const inputObj = validatedInput as { mode?: string } | null;
+        if (
+          def.approvalPolicy === "REQUIRED" &&
+          inputObj?.mode === "EXECUTE" &&
+          this.approvalAuthority?.executeWithinApprovedTransaction
+        ) {
+          rawOutput = await this.approvalAuthority.executeWithinApprovedTransaction({
+            actionId: def.id,
+            validatedInput,
+            ctx: resolvedCtx,
+            invokeHandler: (txCtx) => def.handler(validatedInput, txCtx),
+          });
+        } else {
+          rawOutput = await def.handler(validatedInput, resolvedCtx);
+        }
       } catch (err) {
         if (err instanceof ActionRegistryError) {
           return { outcome: err.executionOutcome, error: err };
@@ -331,11 +378,14 @@ export class ActionRegistry {
         const validated = this.validateOutput(def.id, rawOutput) as TOutput;
         return { outcome: "SUCCEEDED", output: validated };
       } catch (err) {
-        const outcome: ExecutionOutcome =
-          def.sideEffect === "READ_ONLY"
-            ? "FAILED_CONFIRMED_NO_EFFECT"
-            : "COMMITTED_OUTPUT_INVALID";
-        return { outcome, error: err };
+        if (def.sideEffect === "READ_ONLY") {
+          return { outcome: "FAILED_CONFIRMED_NO_EFFECT", error: err };
+        }
+        const committed = hasCommitEvidence(def, rawOutput);
+        return {
+          outcome: committed ? "COMMITTED_OUTPUT_INVALID" : "OUTCOME_UNKNOWN",
+          error: err,
+        };
       }
     } catch (err) {
       return { outcome: "NOT_EXECUTED", error: err };

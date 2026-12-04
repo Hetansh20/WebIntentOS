@@ -68,6 +68,7 @@ export class ExecutionService {
       workflowId: claim.workflowId,
       ownerUserId: claim.ownerUserId,
       executionId: claim.executionId,
+      claimToken: claim.claimToken,
       plan: claim.plan,
       planVersion: claim.planVersion,
       persistedSteps: claim.persistedSteps,

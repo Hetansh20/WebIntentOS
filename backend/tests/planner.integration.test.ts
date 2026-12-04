@@ -71,6 +71,7 @@ describe("Phase 08 Real PostgreSQL Deterministic Planner, Concurrency & Business
     await prisma.report.deleteMany();
     await prisma.purchaseOrderItem.deleteMany();
     await prisma.purchaseOrder.deleteMany();
+    await prisma.workflowClarification.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.payment.deleteMany();
     await prisma.orderItem.deleteMany();
@@ -112,6 +113,7 @@ describe("Phase 08 Real PostgreSQL Deterministic Planner, Concurrency & Business
     await prisma.workflowStepAttempt.deleteMany();
     await prisma.workflowExecution.deleteMany();
     await prisma.workflowStep.deleteMany();
+    await prisma.workflowClarification.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.user.updateMany({ data: { isActive: true } });
     const eval01 = loadEvaluationCases().find((c) => c.id === "eval-01")!;

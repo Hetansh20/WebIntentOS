@@ -14,6 +14,9 @@ export interface BusinessAuthorizationContext {
   actor: AuthenticatedUser;
   correlationId: string;
   idempotencyKey?: string;
+  workflowId?: string;
+  executionId?: string;
+  txToken?: object;
 }
 
 export function assertValidUuid(value: string, fieldLabel = "id"): string {

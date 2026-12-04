@@ -21,6 +21,11 @@ import {
   interpretIntentResponseSchema,
   planWorkflowRequestSchema,
   planWorkflowResponseDataSchema,
+  approveWorkflowRequestSchema,
+  rejectWorkflowRequestSchema,
+  approvalDecisionResponseSchema,
+  submitClarificationRequestSchema,
+  submitClarificationResponseSchema,
   workflowCancelRequestSchema,
   workflowExecuteRequestSchema,
   workflowExecutionResultSchema,
@@ -1002,6 +1007,182 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
             "403": commonErrorResponses["403"],
             "404": { description: "Workflow not found" },
             "409": { description: "No active execution to cancel" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/approvals": {
+        get: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary: "List approval requests for an owned workflow",
+          responses: {
+            "200": { description: "List of WorkflowApproval records" },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/approvals/{approvalId}": {
+        get: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+            {
+              name: "approvalId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary: "Get a specific WorkflowApproval record",
+          responses: {
+            "200": { description: "WorkflowApproval detail" },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/approve": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary:
+            "Approve a pending consequential workflow step with expectedDecisionVersion, expectedPayloadHash, and expectedSnapshotHash, then resume original execution atomically (Requires workflows:create + action permissions + CSRF)",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: toSchema(approveWorkflowRequestSchema) } },
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(approvalDecisionResponseSchema) },
+                  },
+                },
+              },
+              description: "Approval granted and optional continuation completed into VERIFYING",
+            },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+            "409": {
+              description: "Version conflict, payload/snapshot mismatch, or already consumed",
+            },
+            "410": { description: "Approval or bound confirmation expired" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/reject": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary:
+            "Reject a pending workflow approval and cancel remaining consequential execution",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: toSchema(rejectWorkflowRequestSchema) } },
+          },
+          responses: {
+            "200": { description: "Approval rejected and workflow cancelled" },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "409": { description: "Version conflict or non-pending approval" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/clarifications": {
+        get: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary: "List persisted clarification contexts for an owned workflow",
+          responses: {
+            "200": { description: "List of WorkflowClarification contexts" },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/clarify": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary:
+            "Submit structured clarification answers with expectedRevision, merge deterministically preserving reference clock, and replan when resolved",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: toSchema(submitClarificationRequestSchema) } },
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(submitClarificationResponseSchema) },
+                  },
+                },
+              },
+              description: "Clarification updated (PARTIALLY_ANSWERED or RESOLVED + planned)",
+            },
+            "400": commonErrorResponses["400"],
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+            "409": { description: "Clarification revision conflict or already resolved" },
           },
         },
       },

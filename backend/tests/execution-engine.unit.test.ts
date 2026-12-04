@@ -10,7 +10,10 @@ import { createActionCost } from "../src/engines/action-registry/action-cost.js"
 import { ActionRegistry } from "../src/engines/action-registry/action-registry.js";
 import type { ExecutionContextResolver } from "../src/engines/action-registry/action.types.js";
 import { createExecutionDeadlineController } from "../src/engines/execution/execution-deadline.js";
-import { isStepApprovalGated } from "../src/engines/execution/execution.engine.js";
+import {
+  deriveActualOutputCompleteness,
+  isStepApprovalGated,
+} from "../src/engines/execution/execution.engine.js";
 import { assertValidExecutionTransition } from "../src/engines/execution/execution-state-machine.js";
 import { ExecutionError } from "../src/engines/execution/execution.errors.js";
 import { resolveStepRuntimeInput } from "../src/engines/execution/runtime-binding-resolver.js";
@@ -50,7 +53,12 @@ function buildRegistry(params?: {
     description: "Search products for execution tests",
     category: "PRODUCTS",
     inputSchema: z.object({ q: z.string() }).strict(),
-    outputSchema: z.object({ items: z.array(z.string()) }).strict(),
+    outputSchema: z
+      .object({
+        items: z.array(z.string()).optional(),
+        productIds: z.array(z.string()).optional(),
+      })
+      .strict(),
     requiredPermissions: ["products:read"],
     riskLevel: "LOW",
     sideEffect: "READ_ONLY",
@@ -58,7 +66,10 @@ function buildRegistry(params?: {
     preconditions: [],
     effects: [{ factType: "PRODUCTS_RESOLVED", scopeKeys: ["q"], description: "Resolved" }],
     inputPorts: [{ key: "q", type: "STRING", required: true, description: "Query" }],
-    outputPorts: [{ key: "items", type: "PRODUCT_ID_LIST", description: "Product IDs" }],
+    outputPorts: [
+      { key: "items", type: "PRODUCT_ID_LIST", description: "Product IDs" },
+      { key: "productIds", type: "PRODUCT_ID_LIST", description: "Product IDs" },
+    ],
     dependencies: [],
     cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
     timeoutMs: 5_000,
@@ -198,6 +209,53 @@ function buildRegistry(params?: {
     handler: async (input) => ({ stage: input.mode }),
   });
 
+  registry.register({
+    id: "products.compare",
+    version: 1,
+    title: "Compare Products",
+    description: "Compare 2 to 10 products",
+    category: "PRODUCTS",
+    inputSchema: z.object({ ids: z.array(z.string().uuid()).min(2).max(10) }).strict(),
+    outputSchema: z.object({ products: z.array(z.unknown()) }).strict(),
+    requiredPermissions: ["products:read"],
+    riskLevel: "LOW",
+    sideEffect: "READ_ONLY",
+    approvalPolicy: "NOT_REQUIRED",
+    preconditions: [],
+    effects: [{ factType: "PRODUCTS_RESOLVED", scopeKeys: ["ids"], description: "Compared" }],
+    inputPorts: [
+      {
+        key: "ids",
+        type: "PRODUCT_ID_LIST",
+        required: true,
+        minItems: 2,
+        maxItems: 10,
+        description: "IDs",
+      },
+    ],
+    outputPorts: [{ key: "products", type: "PRODUCT_COMPARISON_RESULT", description: "Compared" }],
+    dependencies: [],
+    cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
+    timeoutMs: 5_000,
+    retryPolicy: {
+      retryable: false,
+      maxAttempts: 1,
+      retryableErrorCodes: [],
+      backoffStrategy: "NONE",
+      backoffMs: 0,
+      requiresStateVerificationBeforeRetry: false,
+      requiresIdempotencyKey: false,
+    },
+    idempotency: { policy: "NOT_REQUIRED", scopeDescription: "Read", keyHeaderSupported: false },
+    verification: {
+      strategy: "RECORD_READBACK",
+      mutatesState: false,
+      readbackChecks: ["products"],
+    },
+    businessServiceName: "ProductsService",
+    handler: async () => ({ products: [] }),
+  });
+
   registry.freeze();
   return registry;
 }
@@ -316,6 +374,59 @@ describe("Phase 09-V Workflow Execution Engine, Provenance, Approval Boundary & 
       }),
     ).toThrowError(ExecutionError);
 
+    // IF-060: Bounded page or INCOMPLETE_OR_UNKNOWN cannot satisfy BUSINESS_MUTATION or multi-item comparison
+    expect(
+      deriveActualOutputCompleteness("products.search", {
+        isCompleteDataset: false,
+        productIds: [reportId],
+      }),
+    ).toBe("BOUNDED_PAGE");
+    expect(deriveActualOutputCompleteness("products.search", { productIds: [reportId] })).toBe(
+      "INCOMPLETE_OR_UNKNOWN",
+    );
+
+    const compareStep: PlanStep = {
+      ...baseStep,
+      actionId: "products.compare",
+      sideEffect: "READ_ONLY",
+      symbolicBindings: [
+        {
+          targetInput: "ids",
+          sourceStepId: "step-01",
+          sourceActionId: "products.search",
+          sourceOutput: "productIds",
+          portType: "PRODUCT_ID_LIST",
+          scopeId: "prod:default",
+        },
+      ],
+      scopeId: "prod:default",
+    };
+    expect(() =>
+      resolveStepRuntimeInput({
+        step: compareStep,
+        context: {
+          workflowId,
+          executionId,
+          planHash,
+          planVersion: 1,
+          trustedOutputs: new Map([
+            [
+              "step-01",
+              {
+                ...validEnvelope,
+                actionId: "products.search",
+                scopeId: "prod:default",
+                completeness: "BOUNDED_PAGE",
+                validatedOutput: { productIds: [randomUUID(), randomUUID()] },
+              },
+            ],
+          ]),
+          stepStatuses: new Map([["step-01", "SUCCEEDED"]]),
+        },
+        registry,
+      }),
+    ).toThrowError(ExecutionError);
+
     // Adversarial 3: Prototype pollution key rejected
     expect(() =>
       resolveStepRuntimeInput({
@@ -398,6 +509,7 @@ describe("Phase 09-V Workflow Execution Engine, Provenance, Approval Boundary & 
       const searchRes = await executePlanStepWithRetries({
         workflowId: randomUUID(),
         executionId: randomUUID(),
+        claimToken: randomUUID(),
         workflowStepId: randomUUID(),
         planHash: "0123456789abcdef0123456789abcdef",
         planVersion: 1,
@@ -458,6 +570,7 @@ describe("Phase 09-V Workflow Execution Engine, Provenance, Approval Boundary & 
         executePlanStepWithRetries({
           workflowId: randomUUID(),
           executionId: randomUUID(),
+          claimToken: randomUUID(),
           workflowStepId: randomUUID(),
           planHash: "0123456789abcdef0123456789abcdef",
           planVersion: 1,

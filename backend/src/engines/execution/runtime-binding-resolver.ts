@@ -186,6 +186,23 @@ export function resolveStepRuntimeInput(params: {
       });
     }
 
+    if (
+      envelope.completeness === "INCOMPLETE_OR_UNKNOWN" &&
+      (step.sideEffect === "BUSINESS_MUTATION" ||
+        targetPort.type === "CONFIRMATION_ID" ||
+        (targetPort.type === "PRODUCT_ID_LIST" &&
+          targetPort.minItems !== undefined &&
+          targetPort.minItems >= 2))
+    ) {
+      throw new ExecutionError({
+        statusCode: 422,
+        code: EXECUTION_ERROR_CODES.EXECUTION_PROVENANCE_INVALID,
+        message: `Unverified output completeness '${envelope.completeness}' cannot satisfy '${step.actionId}.${binding.targetInput}'.`,
+        classification: "PERMANENT",
+        outcome: "NOT_EXECUTED",
+      });
+    }
+
     if (Array.isArray(boundValue)) {
       if (targetPort.minItems !== undefined && boundValue.length < targetPort.minItems) {
         throw new ExecutionError({
@@ -205,11 +222,15 @@ export function resolveStepRuntimeInput(params: {
           outcome: "NOT_EXECUTED",
         });
       }
-      if (envelope.completeness === "BOUNDED_PAGE" && step.sideEffect === "BUSINESS_MUTATION") {
+      if (
+        envelope.completeness === "BOUNDED_PAGE" &&
+        (step.sideEffect === "BUSINESS_MUTATION" ||
+          (targetPort.minItems !== undefined && targetPort.minItems >= 2))
+      ) {
         throw new ExecutionError({
           statusCode: 422,
           code: EXECUTION_ERROR_CODES.EXECUTION_PROVENANCE_INVALID,
-          message: `Cannot bind BOUNDED_PAGE output into BUSINESS_MUTATION step '${step.stepId}'.`,
+          message: `Cannot bind BOUNDED_PAGE output into '${step.stepId}' (${step.actionId}).`,
           classification: "PERMANENT",
           outcome: "NOT_EXECUTED",
         });
@@ -217,7 +238,17 @@ export function resolveStepRuntimeInput(params: {
     }
 
     // 7. Resolve only the authoritative binding
-    resolved[binding.targetInput] = boundValue;
+    let finalBoundValue = boundValue;
+    if (
+      targetPort.type === "CONFIRMATION_ID" &&
+      boundValue !== null &&
+      typeof boundValue === "object" &&
+      !Array.isArray(boundValue) &&
+      typeof (boundValue as Record<string, unknown>).confirmationId === "string"
+    ) {
+      finalBoundValue = (boundValue as Record<string, unknown>).confirmationId as string;
+    }
+    resolved[binding.targetInput] = finalBoundValue;
   }
 
   // 8. Validate the complete resulting action input

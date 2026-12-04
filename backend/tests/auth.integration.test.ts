@@ -41,6 +41,7 @@ async function cleanAuthTables(): Promise<void> {
   await prisma.report.deleteMany();
   await prisma.purchaseOrderItem.deleteMany();
   await prisma.purchaseOrder.deleteMany();
+  await prisma.workflowClarification.deleteMany();
   await prisma.workflow.deleteMany();
   await prisma.operationConfirmation.deleteMany();
   await prisma.authSession.deleteMany();

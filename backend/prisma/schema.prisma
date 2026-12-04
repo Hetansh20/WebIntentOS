@@ -122,6 +122,16 @@ enum ApprovalStatus {
   REJECTED
   EXPIRED
   CONSUMED
+  INVALIDATED
+}
+
+enum ClarificationStatus {
+  OPEN
+  PARTIALLY_ANSWERED
+  RESOLVED
+  EXPIRED
+  CANCELLED
+  INVALIDATED
 }
 
 enum AuditOutcome {
@@ -237,6 +247,8 @@ model OperationConfirmation {
   previewJson    Json                      @map("preview_json")
   status         ConfirmationStatus        @default(PENDING)
   idempotencyKey String?                   @map("idempotency_key")
+  workflowId     String?                   @map("workflow_id") @db.Uuid
+  executionId    String?                   @map("execution_id") @db.Uuid
   resultJson     Json?                     @map("result_json")
   expiresAt      DateTime                  @map("expires_at") @db.Timestamptz(6)
   consumedAt     DateTime?                 @map("consumed_at") @db.Timestamptz(6)
@@ -512,10 +524,11 @@ model Workflow {
   createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  ownerUser      User                @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  ownerUser      User                    @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   steps          WorkflowStep[]
   executions     WorkflowExecution[]
   approvals      WorkflowApproval[]
+  clarifications WorkflowClarification[]
   auditLogs      AuditLog[]
   purchaseOrders PurchaseOrder[]
   reports        Report[]
@@ -574,6 +587,7 @@ model WorkflowExecution {
   requestHash       String?         @map("request_hash")
   planHash          String          @map("plan_hash")
   planVersion       Int             @map("plan_version")
+  claimToken        String          @default(uuid()) @map("claim_token")
   status            ExecutionStatus @default(CLAIMED)
   currentStepIndex  Int?            @map("current_step_index")
   pausedAtStepId    String?         @map("paused_at_step_id")
@@ -609,6 +623,8 @@ model WorkflowStepAttempt {
   planHash               String?          @map("plan_hash")
   planVersion            Int?             @map("plan_version")
   scopeId                String?          @map("scope_id")
+  completeness           String?          @map("completeness")
+  claimToken             String?          @map("claim_token")
   attemptState           String           @default("RESERVED") @map("attempt_state")
   status                 StepStatus       @default(RUNNING)
   outcome                ExecutionOutcome @default(NOT_EXECUTED)
@@ -634,23 +650,28 @@ model WorkflowStepAttempt {
 
 model WorkflowApproval {
   id                   String         @id @default(uuid()) @db.Uuid
-  workflowId           String         @map("workflow_id") @db.Uuid
-  executionId          String?        @map("execution_id") @db.Uuid
-  planHash             String?        @map("plan_hash")
-  planVersion          Int?           @map("plan_version")
-  logicalStepId        String?        @map("logical_step_id")
-  requestedByUserId    String         @map("requested_by_user_id") @db.Uuid
-  decidedByUserId      String?        @map("decided_by_user_id") @db.Uuid
-  status               ApprovalStatus @default(PENDING)
-  actionId             String         @map("action_id")
-  actionVersion        Int?           @map("action_version")
-  confirmationId       String?        @map("confirmation_id") @db.Uuid
-  payloadJson          Json           @map("payload_json")
-  payloadHash          String         @map("payload_hash")
-  snapshotHash         String         @map("snapshot_hash")
-  expectedVersionsJson Json           @map("expected_versions_json")
-  previewJson          Json           @map("preview_json")
-  expiresAt            DateTime       @map("expires_at") @db.Timestamptz(6)
+  workflowId              String         @map("workflow_id") @db.Uuid
+  executionId             String?        @map("execution_id") @db.Uuid
+  planHash                String?        @map("plan_hash")
+  planVersion             Int?           @map("plan_version")
+  logicalStepId           String?        @map("logical_step_id")
+  workflowStepId          String?        @map("workflow_step_id") @db.Uuid
+  requestedByUserId       String         @map("requested_by_user_id") @db.Uuid
+  decidedByUserId         String?        @map("decided_by_user_id") @db.Uuid
+  status                  ApprovalStatus @default(PENDING)
+  decisionVersion         Int            @default(1) @map("decision_version")
+  actionId                String         @map("action_id")
+  actionVersion           Int?           @map("action_version")
+  confirmationId          String?        @map("confirmation_id") @db.Uuid
+  payloadJson             Json           @map("payload_json")
+  payloadHash             String         @map("payload_hash")
+  snapshotHash            String         @map("snapshot_hash")
+  expectedVersionsJson    Json           @map("expected_versions_json")
+  previewJson             Json           @map("preview_json")
+  resultJson              Json?          @map("result_json")
+  consumedByExecutionId   String?        @map("consumed_by_execution_id") @db.Uuid
+  consumedByAttemptId     String?        @map("consumed_by_attempt_id") @db.Uuid
+  expiresAt               DateTime       @map("expires_at") @db.Timestamptz(6)
   decidedAt            DateTime?      @map("decided_at") @db.Timestamptz(6)
   consumedAt           DateTime?      @map("consumed_at") @db.Timestamptz(6)
   decisionComment      String?        @map("decision_comment") @db.Text
@@ -665,6 +686,31 @@ model WorkflowApproval {
   @@index([status])
   @@index([expiresAt])
   @@map("workflow_approvals")
+}
+
+model WorkflowClarification {
+  id                    String              @id @default(uuid()) @db.Uuid
+  workflowId            String              @map("workflow_id") @db.Uuid
+  ownerUserId           String              @map("owner_user_id") @db.Uuid
+  revision              Int                 @default(1)
+  status                ClarificationStatus @default(OPEN)
+  originalObjective     String              @map("original_objective") @db.Text
+  referenceTimestampIso String              @map("reference_timestamp_iso")
+  partialIntentJson     Json                @map("partial_intent_json")
+  questionsJson         Json                @map("questions_json")
+  answersJson           Json                @map("answers_json")
+  missingFields         String[]            @default([]) @map("missing_fields")
+  resolvedIntentJson    Json?               @map("resolved_intent_json")
+  expiresAt             DateTime            @map("expires_at") @db.Timestamptz(6)
+  resolvedAt            DateTime?           @map("resolved_at") @db.Timestamptz(6)
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+
+  @@unique([workflowId, revision])
+  @@index([workflowId, status])
+  @@map("workflow_clarifications")
 }
 
 model AuditLog {

@@ -19,6 +19,7 @@ import {
   canonicalJsonHash,
   OperationConfirmationService,
 } from "../../business/confirmation.service.js";
+import { resolveInternalTx } from "../../business/tx-bridge.js";
 import {
   applyPercentageDeltaPaise,
   decimalToPaise,
@@ -424,10 +425,14 @@ export class ProductsService {
     ]);
 
     const confirmationId = assertValidUuid(input.confirmationId, "confirmationId");
+    const internalTx = resolveInternalTx(ctx.txToken);
     const execution = await this.confirmationService.executeWithConfirmation({
       ctx,
       operationType: "PRICE_UPDATE",
       confirmationId,
+      ...(internalTx && ctx.workflowId
+        ? { tx: internalTx, expectedWorkflowId: ctx.workflowId }
+        : {}),
       verifyAndApply: async (tx, locked) => {
         const preview = locked.previewJson as unknown as FrozenPricePreviewPayload;
         if (!preview || !Array.isArray(preview.items) || preview.items.length === 0) {

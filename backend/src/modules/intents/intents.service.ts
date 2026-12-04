@@ -98,6 +98,42 @@ export class IntentsService {
         clarificationMetaJson: (result.clarifications.length > 0
           ? { questions: result.clarifications }
           : null) as unknown as Prisma.InputJsonValue | null,
+        clarificationRecord:
+          workflowStatus === "AWAITING_CLARIFICATION"
+            ? {
+                originalObjective: params.request.objective,
+                referenceTimestampIso: result.referenceInstant.iso,
+                partialIntentJson: (result.intent ?? {
+                  schemaVersion: "1.0",
+                  interpretationId: workflow.id,
+                  workflowId: workflow.id,
+                  referenceTimestampIso: result.referenceInstant.iso,
+                  businessTimezone: result.referenceInstant.timezone,
+                  objectiveType: "PRODUCT_PRICE_UPDATE",
+                  entity: "PRODUCTS",
+                  subObjectives: [],
+                  resolvedDateRange: null,
+                  resolvedComparisonPeriodA: null,
+                  resolvedComparisonPeriodB: null,
+                  normalizedMoneyFilter: null,
+                  normalizedPriceAdjustment: null,
+                  normalizedStockTarget: null,
+                  normalizedFilters: { isActive: true },
+                  resolvedEntities: { productIds: [], supplierIds: [] },
+                  canonicalScopeFingerprint: "00000000000000000000000000000000",
+                  requestedOutputs: ["PRICE_PREVIEW"],
+                  requiredPermissions: ["products:read", "products:update_price"],
+                  requiresHumanApproval: true,
+                  autonomousExecutionBlockedByPhase: false,
+                  candidateActionIds: ["products.update_price"],
+                  promptVersion: result.providerMeta.promptVersion,
+                  providerId: result.providerMeta.providerId,
+                  modelId: result.providerMeta.modelId,
+                }) as unknown as Prisma.InputJsonValue,
+                questionsJson: result.clarifications as unknown as Prisma.InputJsonValue,
+                missingFields: result.clarifications.map((q) => q.field),
+              }
+            : null,
         ...(workflowStatus === "BLOCKED"
           ? {
               failureCategory: result.interpretationStatus,

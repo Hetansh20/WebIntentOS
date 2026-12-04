@@ -63,6 +63,13 @@ export class IntentsRepository {
     interpretedGoalJson: Prisma.InputJsonValue | null;
     clarificationPrompt?: string | null;
     clarificationMetaJson?: Prisma.InputJsonValue | null;
+    clarificationRecord?: {
+      originalObjective: string;
+      referenceTimestampIso: string;
+      partialIntentJson: Prisma.InputJsonValue;
+      questionsJson: Prisma.InputJsonValue;
+      missingFields: string[];
+    } | null;
     failureCategory?: string | null;
     failureCode?: string | null;
     failureMessage?: string | null;
@@ -118,6 +125,23 @@ export class IntentsRepository {
             classification: "AUTHORIZATION",
             message:
               "Authorization or workflow state changed before interpretation could be finalized.",
+          });
+        }
+        if (params.workflowStatus === "AWAITING_CLARIFICATION" && params.clarificationRecord) {
+          await tx.workflowClarification.create({
+            data: {
+              workflowId: params.workflowId,
+              ownerUserId: params.ownerUserId,
+              revision: 1,
+              status: "OPEN",
+              originalObjective: params.clarificationRecord.originalObjective,
+              referenceTimestampIso: params.clarificationRecord.referenceTimestampIso,
+              partialIntentJson: params.clarificationRecord.partialIntentJson,
+              questionsJson: params.clarificationRecord.questionsJson,
+              answersJson: [],
+              missingFields: params.clarificationRecord.missingFields,
+              expiresAt: new Date(Date.now() + 24 * 3600_000),
+            },
           });
         }
         const outcome =

@@ -74,6 +74,7 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
     await prisma.report.deleteMany();
     await prisma.purchaseOrderItem.deleteMany();
     await prisma.purchaseOrder.deleteMany();
+    await prisma.workflowClarification.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.payment.deleteMany();
     await prisma.orderItem.deleteMany();
@@ -118,6 +119,7 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
     await prisma.workflowStep.deleteMany();
     await prisma.report.deleteMany();
     await prisma.operationConfirmation.deleteMany();
+    await prisma.workflowClarification.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.user.updateMany({ data: { isActive: true } });
     const eval01 = loadEvaluationCases().find((c) => c.id === "eval-01")!;
@@ -133,6 +135,7 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
     await prisma.workflowStep.deleteMany();
     await prisma.report.deleteMany();
     await prisma.operationConfirmation.deleteMany();
+    await prisma.workflowClarification.deleteMany();
     await prisma.workflow.deleteMany();
     await closeDatabase();
   });

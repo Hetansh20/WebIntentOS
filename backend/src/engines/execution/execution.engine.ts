@@ -33,6 +33,75 @@ export function isStepApprovalGated(step: PlanStep, meta: PublicActionMetadata):
   );
 }
 
+export function deriveActualOutputCompleteness(
+  actionId: string,
+  output: Record<string, unknown>,
+): string {
+  if (output.isCompleteDataset === false) {
+    return "BOUNDED_PAGE";
+  }
+  if (output.isCompleteDataset === true) {
+    return "COMPLETE_SELECTION";
+  }
+  if (actionId === "products.compare" && Array.isArray(output.products)) {
+    return "COMPLETE_SELECTION";
+  }
+  if (actionId === "inventory.calculate_reorder" && output.totalReorderUnits !== undefined) {
+    return "COMPLETE_SELECTION";
+  }
+  if (actionId === "suppliers.resolve" && Array.isArray(output.suppliers)) {
+    return "COMPLETE_SELECTION";
+  }
+  if (
+    actionId === "payments.analyze_failures" ||
+    actionId === "sales.get_summary" ||
+    actionId === "sales.compare"
+  ) {
+    return "AGGREGATE_COMPLETE";
+  }
+  if (
+    actionId === "reports.generate" &&
+    typeof output.reportId === "string" &&
+    output.artifactDescriptor !== null &&
+    typeof output.artifactDescriptor === "object"
+  ) {
+    return "AGGREGATE_COMPLETE";
+  }
+  if (
+    actionId === "reports.export" &&
+    (typeof output.protectedDownloadPath === "string" || typeof output.downloadUrl === "string")
+  ) {
+    return "COMPLETE_SELECTION";
+  }
+  if (actionId === "products.update_price") {
+    if (
+      output.stage === "PREVIEW" &&
+      output.preview &&
+      typeof output.preview === "object" &&
+      typeof (output.preview as Record<string, unknown>).confirmationId === "string"
+    ) {
+      return "VALIDATED_FILTER_SCOPE";
+    }
+    if (output.stage === "EXECUTED" && output.result) {
+      return "VALIDATED_FILTER_SCOPE";
+    }
+  }
+  if (actionId === "purchase_orders.create_draft") {
+    if (
+      output.stage === "PREVIEW" &&
+      output.preview &&
+      typeof output.preview === "object" &&
+      typeof (output.preview as Record<string, unknown>).confirmationId === "string"
+    ) {
+      return "COMPLETE_SELECTION";
+    }
+    if (output.stage === "EXECUTED" && output.result) {
+      return "COMPLETE_SELECTION";
+    }
+  }
+  return "INCOMPLETE_OR_UNKNOWN";
+}
+
 export interface ApprovalBoundaryQuery {
   workflowId: string;
   workflowOwnerUserId: string;
@@ -40,9 +109,10 @@ export interface ApprovalBoundaryQuery {
   planHash: string;
   planVersion: number;
   logicalStepId: string;
+  workflowStepId: string;
   actionId: string;
   actionVersion: number;
-  confirmationId?: string;
+  confirmationId: string;
 }
 
 export interface ExecutionPersistenceAdapter {
@@ -50,10 +120,12 @@ export interface ExecutionPersistenceAdapter {
     workflowId: string;
     logicalStepId: string;
     executionId: string;
+    claimToken: string;
     currentStepIndex: number;
   }): Promise<{ workflowStepId: string }>;
   reserveStepAttempt(params: {
     executionId: string;
+    claimToken: string;
     workflowStepId: string;
     attemptNumber: number;
     actionId: string;
@@ -64,12 +136,21 @@ export interface ExecutionPersistenceAdapter {
     idempotencyKey: string;
     resolvedInput: Record<string, unknown>;
   }): Promise<{ attemptId: string }>;
-  markAttemptInvocationStarted(attemptId: string): Promise<void>;
-  completeStepAttempt(attemptId: string, record: StepAttemptCompletionRecord): Promise<void>;
-  markAttemptReconciliationRequired(attemptId: string, message: string): Promise<void>;
+  markAttemptInvocationStarted(attemptId: string, claimToken: string): Promise<void>;
+  completeStepAttempt(
+    attemptId: string,
+    claimToken: string,
+    record: StepAttemptCompletionRecord,
+  ): Promise<void>;
+  markAttemptReconciliationRequired(
+    attemptId: string,
+    claimToken: string,
+    message: string,
+  ): Promise<void>;
   markStepCompleted(params: {
     workflowStepId: string;
     executionId: string;
+    claimToken: string;
     status: "SUCCEEDED" | "FAILED";
     outcome: ExecutionOutcome;
     attemptCount: number;
@@ -80,10 +161,26 @@ export interface ExecutionPersistenceAdapter {
     errorMessage: string | null;
   }): Promise<void>;
   findApprovedApprovalForStep(params: ApprovalBoundaryQuery): Promise<{ id: string } | null>;
+  createPendingApprovalAndPause(params: {
+    workflowId: string;
+    executionId: string;
+    claimToken: string;
+    planHash: string;
+    planVersion: number;
+    logicalStepId: string;
+    workflowStepId: string;
+    actionId: string;
+    actionVersion: number;
+    confirmationId: string;
+    previewOutput: Record<string, unknown> | null;
+    actor: AuthenticatedUser;
+    correlationId: string;
+  }): Promise<void>;
   isCancellationRequested(executionId: string): Promise<boolean>;
   finalizeExecution(params: {
     workflowId: string;
     executionId: string;
+    claimToken: string;
     workflowStatus: "AWAITING_APPROVAL" | "VERIFYING" | "FAILED" | "BLOCKED" | "CANCELLED";
     executionStatus:
       "PAUSED_FOR_APPROVAL" | "AWAITING_VERIFICATION" | "FAILED" | "OUTCOME_UNKNOWN" | "CANCELLED";
@@ -118,6 +215,7 @@ export interface PersistedStepSnapshot {
   latestAttemptExecutionId?: string | null;
   latestAttemptActionVersion?: number | null;
   latestAttemptScopeId?: string | null;
+  latestAttemptCompleteness?: string | null;
 }
 
 export class WorkflowExecutionEngine {
@@ -206,6 +304,7 @@ export class WorkflowExecutionEngine {
     workflowId: string;
     ownerUserId: string;
     executionId: string;
+    claimToken: string;
     plan: WorkflowPlan;
     planVersion: number;
     persistedSteps: readonly PersistedStepSnapshot[];
@@ -226,9 +325,11 @@ export class WorkflowExecutionEngine {
     const stepSummaries = new Map<string, StepExecutionSummary>();
     const planStepById = new Map(params.plan.steps.map((s) => [s.stepId, s]));
 
+    const persistedStepIdByLogicalId = new Map<string, string>();
+
     for (const ps of params.persistedSteps) {
+      persistedStepIdByLogicalId.set(ps.logicalStepId, ps.id);
       stepStatuses.set(ps.logicalStepId, ps.status);
-      const planStep = planStepById.get(ps.logicalStepId);
       if (
         ps.status === "SUCCEEDED" &&
         ps.outputJson !== null &&
@@ -242,6 +343,7 @@ export class WorkflowExecutionEngine {
         ps.latestAttemptActionVersion &&
         ps.latestAttemptScopeId
       ) {
+        const persistedOutput = ps.outputJson as Record<string, unknown>;
         trustedOutputs.set(ps.logicalStepId, {
           workflowId: params.workflowId,
           executionId: ps.latestAttemptExecutionId,
@@ -254,8 +356,10 @@ export class WorkflowExecutionEngine {
           attemptId: ps.latestAttemptId,
           attemptNumber: ps.latestAttemptNumber,
           scopeId: ps.latestAttemptScopeId,
-          completeness: planStep?.expectedEffects[0]?.completeness ?? "COMPLETE_SELECTION",
-          validatedOutput: ps.outputJson as Record<string, unknown>,
+          completeness:
+            ps.latestAttemptCompleteness ??
+            deriveActualOutputCompleteness(ps.actionId, persistedOutput),
+          validatedOutput: persistedOutput,
         });
       }
       stepSummaries.set(ps.logicalStepId, {
@@ -298,6 +402,7 @@ export class WorkflowExecutionEngine {
           await params.persistence.finalizeExecution({
             workflowId: params.workflowId,
             executionId: params.executionId,
+            claimToken: params.claimToken,
             workflowStatus: "CANCELLED",
             executionStatus: "CANCELLED",
             pausedAtStepId: null,
@@ -329,7 +434,7 @@ export class WorkflowExecutionEngine {
         let approvalEvidenceId: string | undefined;
 
         if (isStepApprovalGated(step, meta)) {
-          // Resolve confirmationId binding if available from upstream PREPARE step
+          // IF-064: Exact approval and confirmation association — missing confirmationId immediately blocks/pauses
           let boundConfirmationId: string | undefined;
           const confBinding = step.symbolicBindings.find((b) => b.targetInput === "confirmationId");
           if (confBinding) {
@@ -345,36 +450,68 @@ export class WorkflowExecutionEngine {
             ) {
               boundConfirmationId = (rawConf as Record<string, unknown>).confirmationId as string;
             }
+          } else if (typeof step.concreteInput.confirmationId === "string") {
+            boundConfirmationId = step.concreteInput.confirmationId;
           }
 
-          const approved = await params.persistence.findApprovedApprovalForStep({
-            workflowId: params.workflowId,
-            workflowOwnerUserId: params.ownerUserId,
-            executionId: params.executionId,
-            planHash: params.plan.planHash,
-            planVersion: params.planVersion,
-            logicalStepId: step.stepId,
-            actionId: step.actionId,
-            actionVersion: step.actionVersion,
-            confirmationId: boundConfirmationId,
-          });
+          const persistedStepId = persistedStepIdByLogicalId.get(step.stepId);
+          const approved =
+            boundConfirmationId && persistedStepId
+              ? await params.persistence.findApprovedApprovalForStep({
+                  workflowId: params.workflowId,
+                  workflowOwnerUserId: params.ownerUserId,
+                  executionId: params.executionId,
+                  planHash: params.plan.planHash,
+                  planVersion: params.planVersion,
+                  logicalStepId: step.stepId,
+                  workflowStepId: persistedStepId,
+                  actionId: step.actionId,
+                  actionVersion: step.actionVersion,
+                  confirmationId: boundConfirmationId,
+                })
+              : null;
           if (!approved) {
-            await params.persistence.finalizeExecution({
-              workflowId: params.workflowId,
-              executionId: params.executionId,
-              workflowStatus: "AWAITING_APPROVAL",
-              executionStatus: "PAUSED_FOR_APPROVAL",
-              pausedAtStepId: step.stepId,
-              actor: params.actor,
-              correlationId: params.correlationId,
-              auditEventType: "WORKFLOW_PAUSED_FOR_APPROVAL",
-              auditOutcome: "INFO",
-              detailsJson: {
-                pausedAtStepId: step.stepId,
+            if (boundConfirmationId && persistedStepId) {
+              const confBindingUpstream = step.symbolicBindings.find(
+                (b) => b.targetInput === "confirmationId",
+              );
+              const previewOut = confBindingUpstream
+                ? (trustedOutputs.get(confBindingUpstream.sourceStepId)?.validatedOutput ?? null)
+                : null;
+              await params.persistence.createPendingApprovalAndPause({
+                workflowId: params.workflowId,
+                executionId: params.executionId,
+                claimToken: params.claimToken,
+                planHash: params.plan.planHash,
+                planVersion: params.planVersion,
+                logicalStepId: step.stepId,
+                workflowStepId: persistedStepId,
                 actionId: step.actionId,
-                confirmationId: boundConfirmationId ?? null,
-              },
-            });
+                actionVersion: step.actionVersion,
+                confirmationId: boundConfirmationId,
+                previewOutput: previewOut,
+                actor: params.actor,
+                correlationId: params.correlationId,
+              });
+            } else {
+              await params.persistence.finalizeExecution({
+                workflowId: params.workflowId,
+                executionId: params.executionId,
+                claimToken: params.claimToken,
+                workflowStatus: "AWAITING_APPROVAL",
+                executionStatus: "PAUSED_FOR_APPROVAL",
+                pausedAtStepId: step.stepId,
+                actor: params.actor,
+                correlationId: params.correlationId,
+                auditEventType: "WORKFLOW_PAUSED_FOR_APPROVAL",
+                auditOutcome: "INFO",
+                detailsJson: {
+                  pausedAtStepId: step.stepId,
+                  actionId: step.actionId,
+                  confirmationId: boundConfirmationId ?? null,
+                },
+              });
+            }
             return {
               executionId: params.executionId,
               workflowId: params.workflowId,
@@ -410,6 +547,7 @@ export class WorkflowExecutionEngine {
           workflowId: params.workflowId,
           logicalStepId: step.stepId,
           executionId: params.executionId,
+          claimToken: params.claimToken,
           currentStepIndex: step.stepIndex,
         });
         stepStatuses.set(step.stepId, "RUNNING");
@@ -417,6 +555,7 @@ export class WorkflowExecutionEngine {
         const stepResult = await executePlanStepWithRetries({
           workflowId: params.workflowId,
           executionId: params.executionId,
+          claimToken: params.claimToken,
           workflowStepId,
           planHash: params.plan.planHash,
           planVersion: params.planVersion,
@@ -432,6 +571,7 @@ export class WorkflowExecutionEngine {
           onAttemptReserved: (input) =>
             params.persistence.reserveStepAttempt({
               executionId: params.executionId,
+              claimToken: params.claimToken,
               workflowStepId,
               attemptNumber: input.attemptNumber,
               actionId: step.actionId,
@@ -443,16 +583,22 @@ export class WorkflowExecutionEngine {
               resolvedInput: input.resolvedInput,
             }),
           onAttemptInvocationStarted: (attemptId) =>
-            params.persistence.markAttemptInvocationStarted(attemptId),
+            params.persistence.markAttemptInvocationStarted(attemptId, params.claimToken),
           onAttemptCompleted: (attemptId, record) =>
-            params.persistence.completeStepAttempt(attemptId, record),
+            params.persistence.completeStepAttempt(attemptId, params.claimToken, record),
           onMarkReconciliationRequired: (attemptId, message) =>
-            params.persistence.markAttemptReconciliationRequired(attemptId, message),
+            params.persistence.markAttemptReconciliationRequired(
+              attemptId,
+              params.claimToken,
+              message,
+            ),
+          deriveCompleteness: deriveActualOutputCompleteness,
         });
 
         await params.persistence.markStepCompleted({
           workflowStepId,
           executionId: params.executionId,
+          claimToken: params.claimToken,
           status: stepResult.succeeded ? "SUCCEEDED" : "FAILED",
           outcome: stepResult.finalOutcome,
           attemptCount: stepResult.attemptCount,
@@ -489,7 +635,7 @@ export class WorkflowExecutionEngine {
             attemptId: stepResult.lastAttemptId,
             attemptNumber: stepResult.attemptCount,
             scopeId: step.scopeId,
-            completeness: step.expectedEffects[0]?.completeness ?? "COMPLETE_SELECTION",
+            completeness: deriveActualOutputCompleteness(step.actionId, stepResult.output),
             validatedOutput: stepResult.output,
           });
           continue;
@@ -504,6 +650,7 @@ export class WorkflowExecutionEngine {
         await params.persistence.finalizeExecution({
           workflowId: params.workflowId,
           executionId: params.executionId,
+          claimToken: params.claimToken,
           workflowStatus: targetWorkflowStatus,
           executionStatus: targetExecStatus,
           pausedAtStepId: null,
@@ -544,6 +691,7 @@ export class WorkflowExecutionEngine {
       await params.persistence.finalizeExecution({
         workflowId: params.workflowId,
         executionId: params.executionId,
+        claimToken: params.claimToken,
         workflowStatus: "VERIFYING",
         executionStatus: "AWAITING_VERIFICATION",
         pausedAtStepId: null,
@@ -589,6 +737,7 @@ export class WorkflowExecutionEngine {
         .finalizeExecution({
           workflowId: params.workflowId,
           executionId: params.executionId,
+          claimToken: params.claimToken,
           workflowStatus: isCancelled ? "CANCELLED" : isUnknown ? "BLOCKED" : "FAILED",
           executionStatus: isCancelled ? "CANCELLED" : isUnknown ? "OUTCOME_UNKNOWN" : "FAILED",
           pausedAtStepId: null,

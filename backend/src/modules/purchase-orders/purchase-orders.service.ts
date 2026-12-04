@@ -19,6 +19,7 @@ import {
   canonicalJsonHash,
   OperationConfirmationService,
 } from "../../business/confirmation.service.js";
+import { resolveInternalTx } from "../../business/tx-bridge.js";
 import { buildPaginationMeta, computePaginationOffset } from "../../business/pagination.js";
 import type { PermissionEngine } from "../../engines/permissions/permission.engine.js";
 import { AppError } from "../../errors/app-error.js";
@@ -285,10 +286,14 @@ export class PurchaseOrdersService {
     ]);
 
     const confirmationId = assertValidUuid(input.confirmationId, "confirmationId");
+    const internalTx = resolveInternalTx(ctx.txToken);
     const execution = await this.confirmationService.executeWithConfirmation({
       ctx,
       operationType: "PURCHASE_ORDER_DRAFT",
       confirmationId,
+      ...(internalTx && ctx.workflowId
+        ? { tx: internalTx, expectedWorkflowId: ctx.workflowId }
+        : {}),
       verifyAndApply: async (tx, locked) => {
         const preview = locked.previewJson as unknown as FrozenPoConfirmationPayload;
         if (!preview || !Array.isArray(preview.groups) || preview.groups.length === 0) {
@@ -413,6 +418,7 @@ export class PurchaseOrdersService {
               poNumber,
               supplierId: group.supplierId,
               createdByUserId: ctx.actor.userId,
+              ...(ctx.workflowId ? { workflowId: ctx.workflowId } : {}),
               status: "DRAFT",
               totalEstimatedInr: "0.00",
               notes: finalNotes,

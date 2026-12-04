@@ -57,6 +57,8 @@ export class OperationConfirmationService {
         snapshotHash: canonicalJsonHash(params.snapshot),
         previewJson: params.preview,
         status: "PENDING",
+        workflowId: params.ctx.workflowId ?? null,
+        executionId: params.ctx.executionId ?? null,
         expiresAt,
       },
       select: {
@@ -75,6 +77,8 @@ export class OperationConfirmationService {
     ctx: BusinessAuthorizationContext;
     operationType: ConfirmationOperationType;
     confirmationId: string;
+    tx?: Prisma.TransactionClient;
+    expectedWorkflowId?: string;
     verifyAndApply: (
       tx: Prisma.TransactionClient,
       record: {
@@ -85,10 +89,10 @@ export class OperationConfirmationService {
       },
     ) => Promise<TResult>;
   }): Promise<{ idempotentReplay: boolean; result: TResult }> {
-    const { ctx, operationType, confirmationId, verifyAndApply } = params;
+    const { ctx, operationType, confirmationId, verifyAndApply, expectedWorkflowId } = params;
     const idempotencyKey = ctx.idempotencyKey;
 
-    return this.prisma.$transaction(async (tx) => {
+    const runInTx = async (tx: Prisma.TransactionClient) => {
       if (idempotencyKey) {
         const existingIdemp = await tx.operationConfirmation.findUnique({
           where: {
@@ -131,7 +135,9 @@ export class OperationConfirmationService {
         where: {
           id: confirmationId,
           userId: ctx.actor.userId,
-          sessionId: ctx.actor.sessionId,
+          ...(expectedWorkflowId
+            ? { workflowId: expectedWorkflowId }
+            : { workflowId: null, sessionId: ctx.actor.sessionId }),
           operationType,
           status: "PENDING",
           expiresAt: { gt: now },
@@ -162,7 +168,21 @@ export class OperationConfirmationService {
             "Confirmation does not match this operation type.",
           );
         }
-        if (existing.sessionId !== ctx.actor.sessionId) {
+        if (!expectedWorkflowId && existing.workflowId !== null) {
+          throw new AppError(
+            403,
+            BUSINESS_ERROR_CODES.CONFIRMATION_INVALID,
+            "Workflow-owned confirmation requires workflow approval and cannot be consumed manually.",
+          );
+        }
+        if (expectedWorkflowId && existing.workflowId !== expectedWorkflowId) {
+          throw new AppError(
+            403,
+            BUSINESS_ERROR_CODES.CONFIRMATION_INVALID,
+            "Confirmation does not belong to this workflow.",
+          );
+        }
+        if (!expectedWorkflowId && existing.sessionId !== ctx.actor.sessionId) {
           throw new AppError(
             403,
             BUSINESS_ERROR_CODES.CONFIRMATION_INVALID,
@@ -178,7 +198,6 @@ export class OperationConfirmationService {
         }
         if (existing.status === "EXPIRED" || existing.expiresAt.getTime() <= now.getTime()) {
           if (existing.status === "PENDING") {
-            // Persist EXPIRED outside the rolled-back transaction so status matches reality
             await this.prisma.operationConfirmation.updateMany({
               where: { id: existing.id, status: "PENDING" },
               data: { status: "EXPIRED" },
@@ -217,6 +236,11 @@ export class OperationConfirmationService {
         idempotentReplay: false,
         result: appliedResult,
       };
-    });
+    };
+
+    if (params.tx) {
+      return runInTx(params.tx);
+    }
+    return this.prisma.$transaction(runInTx);
   }
 }

@@ -15,6 +15,7 @@ export interface StepAttemptCompletionRecord {
   attemptState: AttemptLifecycleState;
   status: "SUCCEEDED" | "FAILED";
   outcome: ExecutionOutcome;
+  completeness: string | null;
   output: Record<string, unknown> | null;
   operationRef: Record<string, unknown> | null;
   errorCode: string | null;
@@ -98,6 +99,7 @@ function sleep(ms: number): Promise<void> {
 export async function executePlanStepWithRetries(params: {
   workflowId: string;
   executionId: string;
+  claimToken: string;
   workflowStepId: string;
   planHash: string;
   planVersion: number;
@@ -117,6 +119,7 @@ export async function executePlanStepWithRetries(params: {
   onAttemptInvocationStarted: (attemptId: string) => Promise<void>;
   onAttemptCompleted: (attemptId: string, record: StepAttemptCompletionRecord) => Promise<void>;
   onMarkReconciliationRequired: (attemptId: string, message: string) => Promise<void>;
+  deriveCompleteness?: (actionId: string, output: Record<string, unknown>) => string;
 }): Promise<StepExecutionResult> {
   const { step, registry, deadline } = params;
   const meta = registry.getPublicMetadata(step.actionId);
@@ -155,7 +158,13 @@ export async function executePlanStepWithRetries(params: {
         actor: params.actor,
         correlationId: params.correlationId,
         workflowId: params.workflowId,
+        executionId: params.executionId,
+        claimToken: params.claimToken,
+        planHash: params.planHash,
+        planVersion: params.planVersion,
         stepId: step.stepId,
+        workflowStepId: params.workflowStepId,
+        attemptId,
         idempotencyKey: stepIdempotencyKey,
         approvalEvidenceId: params.approvalEvidenceId,
         signal: deadline.signal,
@@ -167,11 +176,15 @@ export async function executePlanStepWithRetries(params: {
 
     if (res.outcome === "SUCCEEDED" && res.output) {
       const operationRef = extractOperationRef(res.output);
+      const completeness = params.deriveCompleteness
+        ? params.deriveCompleteness(step.actionId, res.output)
+        : "INCOMPLETE_OR_UNKNOWN";
       try {
         await params.onAttemptCompleted(attemptId, {
           attemptState: "RESULT_VALIDATED",
           status: "SUCCEEDED",
           outcome: "SUCCEEDED",
+          completeness,
           output: res.output,
           operationRef,
           errorCode: null,
@@ -224,6 +237,7 @@ export async function executePlanStepWithRetries(params: {
       attemptState,
       status: "FAILED",
       outcome: res.outcome,
+      completeness: null,
       output: null,
       operationRef: null,
       errorCode: errInfo.code,

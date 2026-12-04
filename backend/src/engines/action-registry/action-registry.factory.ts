@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { BusinessServicesBundle } from "../../modules/business.wiring.js";
+import { DatabaseApprovalAuthority } from "../approval/approval-authority.js";
 import type { PermissionEngine } from "../permissions/permission.engine.js";
 import {
   createDatabaseExecutionContextResolver,
@@ -28,7 +29,9 @@ export function createActionRegistry(
 
   const registry = new ActionRegistry(permissionEngine, {
     executionContextResolver,
-    approvalAuthority: options?.approvalAuthority,
+    approvalAuthority:
+      options?.approvalAuthority ??
+      (options?.prisma ? new DatabaseApprovalAuthority(options.prisma) : undefined),
   });
 
   const allDefinitions = [
