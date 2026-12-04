@@ -314,10 +314,14 @@ export class ActionRegistry {
         if (err instanceof ActionRegistryError) {
           return { outcome: err.executionOutcome, error: err };
         }
-        if (err instanceof AppError && err.statusCode < 500) {
+        if (def.sideEffect === "READ_ONLY") {
           return { outcome: "FAILED_CONFIRMED_NO_EFFECT", error: err };
         }
-        if (def.sideEffect === "READ_ONLY") {
+        if (
+          err instanceof AppError &&
+          err.details &&
+          (err.details as { rollbackConfirmed?: unknown }).rollbackConfirmed === true
+        ) {
           return { outcome: "FAILED_CONFIRMED_NO_EFFECT", error: err };
         }
         return { outcome: "OUTCOME_UNKNOWN", error: err };

@@ -1,31 +1,33 @@
 import {
   EXECUTION_ERROR_CODES,
+  type AttemptLifecycleState,
   type ExecutionOutcome,
   type PlanStep,
 } from "@intentflow/shared";
+import { AppError } from "../../errors/app-error.js";
 import { ActionRegistryError } from "../action-registry/action-registry.errors.js";
 import type { ActionRegistry } from "../action-registry/action-registry.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
-import { AppError } from "../../errors/app-error.js";
 import type { ExecutionDeadlineController } from "./execution-deadline.js";
 import { ExecutionError } from "./execution.errors.js";
 
-export interface StepAttemptRecord {
-  attemptNumber: number;
+export interface StepAttemptCompletionRecord {
+  attemptState: AttemptLifecycleState;
   status: "SUCCEEDED" | "FAILED";
   outcome: ExecutionOutcome;
-  resolvedInput: Record<string, unknown>;
   output: Record<string, unknown> | null;
+  operationRef: Record<string, unknown> | null;
   errorCode: string | null;
   errorCategory: string | null;
   errorMessage: string | null;
-  idempotencyKey: string;
   durationMs: number;
+  reconciliationRequired: boolean;
 }
 
 export interface StepExecutionResult {
   succeeded: boolean;
   finalOutcome: ExecutionOutcome;
+  lastAttemptId: string;
   output: Record<string, unknown> | null;
   attemptCount: number;
   totalDurationMs: number;
@@ -67,6 +69,26 @@ function extractErrorInfo(err: unknown): {
   };
 }
 
+function extractOperationRef(output: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  if (!output) return null;
+  const ref: Record<string, unknown> = {};
+  if (typeof output.reportId === "string") {
+    ref.reportId = output.reportId;
+  }
+  if (typeof output.confirmationId === "string") {
+    ref.confirmationId = output.confirmationId;
+  }
+  if (
+    output.preview &&
+    typeof output.preview === "object" &&
+    !Array.isArray(output.preview) &&
+    typeof (output.preview as Record<string, unknown>).confirmationId === "string"
+  ) {
+    ref.confirmationId = (output.preview as Record<string, unknown>).confirmationId;
+  }
+  return Object.keys(ref).length > 0 ? ref : null;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -74,7 +96,9 @@ function sleep(ms: number): Promise<void> {
 export async function executePlanStepWithRetries(params: {
   workflowId: string;
   executionId: string;
+  workflowStepId: string;
   planHash: string;
+  planVersion: number;
   step: PlanStep;
   resolvedInput: Record<string, unknown>;
   actor: AuthenticatedUser;
@@ -83,7 +107,14 @@ export async function executePlanStepWithRetries(params: {
   registry: ActionRegistry;
   deadline: ExecutionDeadlineController;
   isCancellationRequested: () => Promise<boolean>;
-  onAttemptCompleted: (record: StepAttemptRecord) => Promise<void>;
+  onAttemptReserved: (input: {
+    attemptNumber: number;
+    idempotencyKey: string;
+    resolvedInput: Record<string, unknown>;
+  }) => Promise<{ attemptId: string }>;
+  onAttemptInvocationStarted: (attemptId: string) => Promise<void>;
+  onAttemptCompleted: (attemptId: string, record: StepAttemptCompletionRecord) => Promise<void>;
+  onMarkReconciliationRequired: (attemptId: string, message: string) => Promise<void>;
 }): Promise<StepExecutionResult> {
   const { step, registry, deadline } = params;
   const meta = registry.getPublicMetadata(step.actionId);
@@ -92,6 +123,8 @@ export async function executePlanStepWithRetries(params: {
 
   let totalDurationMs = 0;
   let lastOutcome: ExecutionOutcome = "NOT_EXECUTED";
+  let lastAttemptId = "";
+  let actualAttempts = 0;
   let lastErrorCode: string | null = null;
   let lastErrorCategory: string | null = null;
   let lastErrorMessage: string | null = null;
@@ -99,6 +132,18 @@ export async function executePlanStepWithRetries(params: {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const cancelled = await params.isCancellationRequested();
     deadline.assertNotExpiredOrCancelled(cancelled);
+
+    // 1. Durable pre-invocation attempt reservation
+    const { attemptId } = await params.onAttemptReserved({
+      attemptNumber: attempt,
+      idempotencyKey: stepIdempotencyKey,
+      resolvedInput: params.resolvedInput,
+    });
+    lastAttemptId = attemptId;
+    actualAttempts = attempt;
+
+    // 2. Transition attempt to INVOCATION_STARTED (outcome defaults to OUTCOME_UNKNOWN while in-flight)
+    await params.onAttemptInvocationStarted(attemptId);
 
     const attemptStart = Date.now();
     const res = await registry.executeWithOutcome<Record<string, unknown>>(
@@ -119,23 +164,41 @@ export async function executePlanStepWithRetries(params: {
     lastOutcome = res.outcome;
 
     if (res.outcome === "SUCCEEDED" && res.output) {
-      await params.onAttemptCompleted({
-        attemptNumber: attempt,
-        status: "SUCCEEDED",
-        outcome: "SUCCEEDED",
-        resolvedInput: params.resolvedInput,
-        output: res.output,
-        errorCode: null,
-        errorCategory: null,
-        errorMessage: null,
-        idempotencyKey: stepIdempotencyKey,
-        durationMs,
-      });
+      const operationRef = extractOperationRef(res.output);
+      try {
+        await params.onAttemptCompleted(attemptId, {
+          attemptState: "RESULT_VALIDATED",
+          status: "SUCCEEDED",
+          outcome: "SUCCEEDED",
+          output: res.output,
+          operationRef,
+          errorCode: null,
+          errorCategory: null,
+          errorMessage: null,
+          durationMs,
+          reconciliationRequired: false,
+        });
+      } catch (persistErr) {
+        // Handler succeeded, but persistence of result failed! Never label NOT_EXECUTED or retry!
+        const msg =
+          persistErr instanceof Error ? persistErr.message : "Failed to persist step output.";
+        await params.onMarkReconciliationRequired(attemptId, msg).catch(() => undefined);
+        throw new ExecutionError({
+          statusCode: 500,
+          code: EXECUTION_ERROR_CODES.EXECUTION_OUTCOME_UNKNOWN,
+          message: `Action '${step.actionId}' succeeded, but result persistence failed; reconciliation required.`,
+          classification: "UNKNOWN_OUTCOME",
+          outcome: "OUTCOME_UNKNOWN",
+          details: { attemptId, operationRef },
+        });
+      }
+
       return {
         succeeded: true,
         finalOutcome: "SUCCEEDED",
+        lastAttemptId: attemptId,
         output: res.output,
-        attemptCount: attempt,
+        attemptCount: actualAttempts,
         totalDurationMs,
         errorCode: null,
         errorCategory: null,
@@ -148,17 +211,25 @@ export async function executePlanStepWithRetries(params: {
     lastErrorCategory = errInfo.category;
     lastErrorMessage = errInfo.message;
 
-    await params.onAttemptCompleted({
-      attemptNumber: attempt,
+    const attemptState: AttemptLifecycleState =
+      res.outcome === "COMMITTED_OUTPUT_INVALID"
+        ? "HANDLER_RETURNED"
+        : res.outcome === "OUTCOME_UNKNOWN"
+          ? "OUTCOME_UNRESOLVED"
+          : "RESULT_VALIDATED";
+
+    await params.onAttemptCompleted(attemptId, {
+      attemptState,
       status: "FAILED",
       outcome: res.outcome,
-      resolvedInput: params.resolvedInput,
       output: null,
+      operationRef: null,
       errorCode: errInfo.code,
       errorCategory: errInfo.category,
       errorMessage: errInfo.message,
-      idempotencyKey: stepIdempotencyKey,
       durationMs,
+      reconciliationRequired:
+        res.outcome === "OUTCOME_UNKNOWN" || res.outcome === "COMMITTED_OUTPUT_INVALID",
     });
 
     // Retry ONLY when outcome is strictly FAILED_CONFIRMED_NO_EFFECT and policy permits
@@ -194,8 +265,9 @@ export async function executePlanStepWithRetries(params: {
   return {
     succeeded: false,
     finalOutcome: lastOutcome,
+    lastAttemptId,
     output: null,
-    attemptCount: maxAttempts,
+    attemptCount: actualAttempts,
     totalDurationMs,
     errorCode: lastErrorCode,
     errorCategory: lastErrorCategory,

@@ -66,6 +66,7 @@ export class ExecutionService {
 
     return this.engine.executeClaimedWorkflow({
       workflowId: claim.workflowId,
+      ownerUserId: claim.ownerUserId,
       executionId: claim.executionId,
       plan: claim.plan,
       planVersion: claim.planVersion,

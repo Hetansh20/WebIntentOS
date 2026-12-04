@@ -92,9 +92,29 @@ export async function runExecutionVerification(): Promise<Record<string, unknown
   assertValidExecutionTransition("EXECUTING", "VERIFYING");
   assertValidExecutionTransition("EXECUTING", "AWAITING_APPROVAL");
 
+  const workflowId = randomUUID();
+  const executionId = randomUUID();
+  const planHash = "0123456789abcdef0123456789abcdef";
   const sampleReportId = randomUUID();
-  const completed = new Map<string, Record<string, unknown>>([
-    ["step-01", { reportId: sampleReportId }],
+  const completed = new Map([
+    [
+      "step-01",
+      {
+        workflowId,
+        executionId,
+        planHash,
+        planVersion: 1,
+        logicalStepId: "step-01",
+        persistedStepId: randomUUID(),
+        actionId: "reports.generate",
+        actionVersion: 1,
+        attemptId: randomUUID(),
+        attemptNumber: 1,
+        scopeId: "report:default",
+        completeness: "AGGREGATE_COMPLETE",
+        validatedOutput: { reportId: sampleReportId },
+      },
+    ],
   ]);
 
   const resolved = resolveStepRuntimeInput({
@@ -127,7 +147,14 @@ export async function runExecutionVerification(): Promise<Record<string, unknown
       cost: createActionCost({ baseCost: 1, databaseCost: 0, computationCost: 0 }),
       expectedEffects: [],
     },
-    completedStepOutputs: completed,
+    context: {
+      workflowId,
+      executionId,
+      planHash,
+      planVersion: 1,
+      trustedOutputs: completed,
+      stepStatuses: new Map([["step-01", "SUCCEEDED"]]),
+    },
     registry,
   });
 

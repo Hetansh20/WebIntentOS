@@ -130,7 +130,9 @@ describe("IF-026 Execution Outcome Classification Suite", () => {
       okHandler: async () => ({ ok: true }),
       badOutputHandler: async () => ({ wrongField: 123 }),
       clientErrorHandler: async () => {
-        throw new AppError(409, "CONFLICT_STALE_STATE", "Version conflict before commit");
+        throw new AppError(409, "CONFLICT_STALE_STATE", "Version conflict before commit", {
+          rollbackConfirmed: true,
+        });
       },
       unknownErrorHandler: async () => {
         throw new Error("Socket hang up after commit");

@@ -542,8 +542,10 @@ model WorkflowStep {
   attemptCount         Int        @default(0) @map("attempt_count")
   maxRetries           Int        @default(2) @map("max_retries")
   cost                 Int
-  idempotencyKey       String?    @map("idempotency_key")
-  errorCategory        String?    @map("error_category")
+  idempotencyKey       String?          @map("idempotency_key")
+  lastOutcome          ExecutionOutcome @default(NOT_EXECUTED) @map("last_outcome")
+  lastExecutionId      String?          @map("last_execution_id") @db.Uuid
+  errorCategory        String?          @map("error_category")
   errorCode            String?    @map("error_code")
   errorMessage         String?    @map("error_message") @db.Text
   durationMs           Int?       @map("duration_ms")
@@ -569,6 +571,7 @@ model WorkflowExecution {
   ownerUserId       String          @map("owner_user_id") @db.Uuid
   triggeredByUserId String          @map("triggered_by_user_id") @db.Uuid
   idempotencyKey    String?         @map("idempotency_key")
+  requestHash       String?         @map("request_hash")
   planHash          String          @map("plan_hash")
   planVersion       Int             @map("plan_version")
   status            ExecutionStatus @default(CLAIMED)
@@ -601,12 +604,19 @@ model WorkflowStepAttempt {
   executionId       String           @map("execution_id") @db.Uuid
   workflowStepId    String           @map("workflow_step_id") @db.Uuid
   attemptNumber     Int              @map("attempt_number")
-  actionId          String           @map("action_id")
-  status            StepStatus       @default(RUNNING)
-  outcome           ExecutionOutcome @default(NOT_EXECUTED)
-  resolvedInputJson Json             @map("resolved_input_json")
-  outputJson        Json?            @map("output_json")
-  errorCode         String?          @map("error_code")
+  actionId               String           @map("action_id")
+  actionVersion          Int?             @map("action_version")
+  planHash               String?          @map("plan_hash")
+  planVersion            Int?             @map("plan_version")
+  scopeId                String?          @map("scope_id")
+  attemptState           String           @default("RESERVED") @map("attempt_state")
+  status                 StepStatus       @default(RUNNING)
+  outcome                ExecutionOutcome @default(NOT_EXECUTED)
+  resolvedInputJson      Json             @map("resolved_input_json")
+  outputJson             Json?            @map("output_json")
+  operationRefJson       Json?            @map("operation_ref_json")
+  reconciliationRequired Boolean          @default(false) @map("reconciliation_required")
+  errorCode              String?          @map("error_code")
   errorCategory     String?          @map("error_category")
   errorMessage      String?          @map("error_message") @db.Text
   idempotencyKey    String           @map("idempotency_key")
@@ -625,10 +635,16 @@ model WorkflowStepAttempt {
 model WorkflowApproval {
   id                   String         @id @default(uuid()) @db.Uuid
   workflowId           String         @map("workflow_id") @db.Uuid
+  executionId          String?        @map("execution_id") @db.Uuid
+  planHash             String?        @map("plan_hash")
+  planVersion          Int?           @map("plan_version")
+  logicalStepId        String?        @map("logical_step_id")
   requestedByUserId    String         @map("requested_by_user_id") @db.Uuid
   decidedByUserId      String?        @map("decided_by_user_id") @db.Uuid
   status               ApprovalStatus @default(PENDING)
   actionId             String         @map("action_id")
+  actionVersion        Int?           @map("action_version")
+  confirmationId       String?        @map("confirmation_id") @db.Uuid
   payloadJson          Json           @map("payload_json")
   payloadHash          String         @map("payload_hash")
   snapshotHash         String         @map("snapshot_hash")

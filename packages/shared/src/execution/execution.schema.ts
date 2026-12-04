@@ -12,6 +12,18 @@ export const EXECUTION_OUTCOMES = [
 export const executionOutcomeSchema = z.enum(EXECUTION_OUTCOMES);
 export type ExecutionOutcome = z.infer<typeof executionOutcomeSchema>;
 
+export const ATTEMPT_LIFECYCLE_STATES = [
+  "RESERVED",
+  "INVOCATION_STARTED",
+  "HANDLER_RETURNED",
+  "RESULT_VALIDATED",
+  "RESULT_PERSISTED",
+  "OUTCOME_UNRESOLVED",
+] as const;
+
+export const attemptLifecycleStateSchema = z.enum(ATTEMPT_LIFECYCLE_STATES);
+export type AttemptLifecycleState = z.infer<typeof attemptLifecycleStateSchema>;
+
 export const EXECUTION_STATUS_VALUES = [
   "CLAIMED",
   "RUNNING",
@@ -33,6 +45,7 @@ export const EXECUTION_ERROR_CODES = {
   EXECUTION_PLAN_HASH_MISMATCH: "EXECUTION_PLAN_HASH_MISMATCH",
   EXECUTION_REGISTRY_DRIFT: "EXECUTION_REGISTRY_DRIFT",
   EXECUTION_BINDING_FAILED: "EXECUTION_BINDING_FAILED",
+  EXECUTION_PROVENANCE_INVALID: "EXECUTION_PROVENANCE_INVALID",
   EXECUTION_PERMISSION_DENIED: "EXECUTION_PERMISSION_DENIED",
   EXECUTION_APPROVAL_REQUIRED: "EXECUTION_APPROVAL_REQUIRED",
   EXECUTION_TIMEOUT: "EXECUTION_TIMEOUT",
@@ -42,6 +55,45 @@ export const EXECUTION_ERROR_CODES = {
   EXECUTION_OUTPUT_INVALID: "EXECUTION_OUTPUT_INVALID",
   EXECUTION_RETRY_BLOCKED: "EXECUTION_RETRY_BLOCKED",
 } as const;
+
+export const trustedRuntimeOutputEnvelopeSchema = z
+  .object({
+    workflowId: uuidSchema,
+    executionId: uuidSchema,
+    planHash: z.string().min(16),
+    planVersion: z.number().int().min(1),
+    logicalStepId: z.string().min(1),
+    persistedStepId: uuidSchema,
+    actionId: z.string().min(1),
+    actionVersion: z.number().int().min(1),
+    attemptId: uuidSchema,
+    attemptNumber: z.number().int().min(1),
+    scopeId: z.string().min(1),
+    completeness: z.string().min(1),
+    validatedOutput: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+export type TrustedRuntimeOutputEnvelope = z.infer<typeof trustedRuntimeOutputEnvelopeSchema>;
+
+export const approvalBoundaryContractSchema = z
+  .object({
+    workflowOwnerUserId: uuidSchema,
+    decidedByUserId: uuidSchema,
+    workflowId: uuidSchema,
+    executionId: uuidSchema,
+    planHash: z.string().min(16),
+    planVersion: z.number().int().min(1),
+    logicalStepId: z.string().min(1),
+    actionId: z.string().min(1),
+    actionVersion: z.number().int().min(1),
+    confirmationId: uuidSchema,
+    payloadHash: z.string().min(16),
+    snapshotHash: z.string().min(16),
+  })
+  .strict();
+
+export type ApprovalBoundaryContract = z.infer<typeof approvalBoundaryContractSchema>;
 
 export const workflowExecuteRequestSchema = z
   .object({
@@ -95,6 +147,8 @@ export const workflowExecutionResultSchema = z
     pausedAtStepId: z.string().nullable(),
     requiresApproval: z.boolean(),
     readyForVerification: z.boolean(),
+    replayed: z.boolean().optional(),
+    pausedExecutionReused: z.boolean().optional(),
     steps: z.array(stepExecutionSummarySchema),
     startedAt: z.string(),
     completedAt: z.string().nullable(),

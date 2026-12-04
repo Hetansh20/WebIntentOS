@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { PERMISSION_CODES, type PlanStep } from "@intentflow/shared";
+import { PERMISSION_CODES, type PlanStep, type TrustedRuntimeOutputEnvelope } from "@intentflow/shared";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createActionCost } from "../src/engines/action-registry/action-cost.js";
 import { ActionRegistry } from "../src/engines/action-registry/action-registry.js";
 import type { ExecutionContextResolver } from "../src/engines/action-registry/action.types.js";
 import { createExecutionDeadlineController } from "../src/engines/execution/execution-deadline.js";
+import { isStepApprovalGated } from "../src/engines/execution/execution.engine.js";
 import { assertValidExecutionTransition } from "../src/engines/execution/execution-state-machine.js";
 import { ExecutionError } from "../src/engines/execution/execution.errors.js";
 import { resolveStepRuntimeInput } from "../src/engines/execution/runtime-binding-resolver.js";
@@ -92,11 +93,11 @@ function buildRegistry(params?: {
     cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
     timeoutMs: 5_000,
     retryPolicy: {
-      retryable: true,
-      maxAttempts: 2,
-      retryableErrorCodes: ["ACTION_TIMEOUT"],
-      backoffStrategy: "FIXED",
-      backoffMs: 5,
+      retryable: false,
+      maxAttempts: 1,
+      retryableErrorCodes: [],
+      backoffStrategy: "NONE",
+      backoffMs: 0,
       requiresStateVerificationBeforeRetry: true,
       requiresIdempotencyKey: true,
     },
@@ -150,11 +151,52 @@ function buildRegistry(params?: {
     handler: async (input) => ({ downloadUrl: `/api/v1/reports/${input.reportId}/download` }),
   });
 
+  registry.register({
+    id: "products.update_price",
+    version: 1,
+    title: "Update Product Prices",
+    description: "Prepare or execute price updates",
+    category: "PRODUCTS",
+    inputSchema: z
+      .object({
+        mode: z.enum(["PREPARE", "EXECUTE"]),
+        confirmationId: z.string().uuid().optional(),
+      })
+      .strict(),
+    outputSchema: z.object({ stage: z.string() }).strict(),
+    requiredPermissions: ["products:update_price"],
+    riskLevel: "HIGH",
+    sideEffect: "BUSINESS_MUTATION",
+    approvalPolicy: "REQUIRED",
+    preconditions: [],
+    effects: [
+      { factType: "PRICE_PREVIEW_AVAILABLE", scopeKeys: ["mode"], description: "Preview ready" },
+    ],
+    inputPorts: [],
+    outputPorts: [],
+    dependencies: [],
+    cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
+    timeoutMs: 5_000,
+    retryPolicy: {
+      retryable: false,
+      maxAttempts: 1,
+      retryableErrorCodes: [],
+      backoffStrategy: "NONE",
+      backoffMs: 0,
+      requiresStateVerificationBeforeRetry: true,
+      requiresIdempotencyKey: true,
+    },
+    idempotency: { policy: "REQUIRED", scopeDescription: "Mutation", keyHeaderSupported: true },
+    verification: { strategy: "RECORD_READBACK", mutatesState: true, readbackChecks: ["stage"] },
+    businessServiceName: "ProductsService",
+    handler: async (input) => ({ stage: input.mode }),
+  });
+
   registry.freeze();
   return registry;
 }
 
-describe("Phase 09 Workflow Execution Engine, Bindings & Retry Safety Unit Suite", () => {
+describe("Phase 09-V Workflow Execution Engine, Provenance, Approval Boundary & Durable Attempt Suite", () => {
   it("enforces execution state machine transitions and blocks illegal direct COMPLETED", () => {
     expect(() => assertValidExecutionTransition("VALIDATING", "EXECUTING")).not.toThrow();
     expect(() => assertValidExecutionTransition("EXECUTING", "VERIFYING")).not.toThrow();
@@ -167,9 +209,29 @@ describe("Phase 09 Workflow Execution Engine, Bindings & Retry Safety Unit Suite
     );
   });
 
-  it("resolves typed runtime bindings safely and blocks prototype pollution or missing upstream outputs", () => {
+  it("IF-052: validates trusted output provenance and rejects valid UUIDs from wrong execution/workflow/scope", () => {
     const registry = buildRegistry();
+    const workflowId = randomUUID();
+    const executionId = randomUUID();
+    const planHash = "0123456789abcdef0123456789abcdef";
     const reportId = randomUUID();
+
+    const validEnvelope: TrustedRuntimeOutputEnvelope = {
+      workflowId,
+      executionId,
+      planHash,
+      planVersion: 1,
+      logicalStepId: "step-01",
+      persistedStepId: randomUUID(),
+      actionId: "reports.generate",
+      actionVersion: 1,
+      attemptId: randomUUID(),
+      attemptNumber: 1,
+      scopeId: "report:default",
+      completeness: "AGGREGATE_COMPLETE",
+      validatedOutput: { reportId },
+    };
+
     const baseStep: PlanStep = {
       stepId: "step-02",
       stepIndex: 1,
@@ -202,34 +264,116 @@ describe("Phase 09 Workflow Execution Engine, Bindings & Retry Safety Unit Suite
 
     const resolved = resolveStepRuntimeInput({
       step: baseStep,
-      completedStepOutputs: new Map([["step-01", { reportId }]]),
+      context: {
+        workflowId,
+        executionId,
+        planHash,
+        planVersion: 1,
+        trustedOutputs: new Map([["step-01", validEnvelope]]),
+        stepStatuses: new Map([["step-01", "SUCCEEDED"]]),
+      },
       registry,
     });
     expect(resolved).toEqual({ reportId });
 
+    // Adversarial 1: Valid reportId UUID, but envelope came from a different executionId
+    expect(() =>
+      resolveStepRuntimeInput({
+        step: baseStep,
+        context: {
+          workflowId,
+          executionId,
+          planHash,
+          planVersion: 1,
+          trustedOutputs: new Map([
+            ["step-01", { ...validEnvelope, executionId: randomUUID() }],
+          ]),
+          stepStatuses: new Map([["step-01", "SUCCEEDED"]]),
+        },
+        registry,
+      }),
+    ).toThrowError(ExecutionError);
+
+    // Adversarial 2: Valid reportId UUID, but envelope came from a different scopeId
+    expect(() =>
+      resolveStepRuntimeInput({
+        step: baseStep,
+        context: {
+          workflowId,
+          executionId,
+          planHash,
+          planVersion: 1,
+          trustedOutputs: new Map([
+            ["step-01", { ...validEnvelope, scopeId: "report:other-scope" }],
+          ]),
+          stepStatuses: new Map([["step-01", "SUCCEEDED"]]),
+        },
+        registry,
+      }),
+    ).toThrowError(ExecutionError);
+
+    // Adversarial 3: Prototype pollution key rejected
     expect(() =>
       resolveStepRuntimeInput({
         step: {
           ...baseStep,
           symbolicBindings: [{ ...baseStep.symbolicBindings[0]!, targetInput: "__proto__" }],
         },
-        completedStepOutputs: new Map([["step-01", { reportId }]]),
-        registry,
-      }),
-    ).toThrowError(ExecutionError);
-
-    expect(() =>
-      resolveStepRuntimeInput({
-        step: baseStep,
-        completedStepOutputs: new Map(),
+        context: {
+          workflowId,
+          executionId,
+          planHash,
+          planVersion: 1,
+          trustedOutputs: new Map([["step-01", validEnvelope]]),
+          stepStatuses: new Map([["step-01", "SUCCEEDED"]]),
+        },
         registry,
       }),
     ).toThrowError(ExecutionError);
   });
 
-  it("retries ONLY FAILED_CONFIRMED_NO_EFFECT and never retries OUTCOME_UNKNOWN", async () => {
+  it("IF-053: distinguishes PREPARE from EXECUTE in mode-dependent approval gating", () => {
+    const registry = buildRegistry();
+    const meta = registry.getPublicMetadata("products.update_price");
+
+    const prepareStep: PlanStep = {
+      stepId: "step-01",
+      stepIndex: 0,
+      actionId: "products.update_price",
+      actionVersion: 1,
+      title: "Prepare Price Update",
+      concreteInput: { mode: "PREPARE" },
+      symbolicBindings: [],
+      dependsOnStepIds: [],
+      dependsOnStepIndices: [],
+      scopeId: "prod:skincare",
+      requiredPermissions: ["products:update_price"],
+      sideEffect: "BUSINESS_MUTATION",
+      riskLevel: "HIGH",
+      approvalPolicy: "REQUIRED",
+      requiresFutureApproval: false,
+      verificationStrategy: "RECORD_READBACK",
+      cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
+      expectedEffects: [],
+    };
+    expect(isStepApprovalGated(prepareStep, meta)).toBe(false);
+
+    const executeStep: PlanStep = {
+      ...prepareStep,
+      stepId: "step-02",
+      stepIndex: 1,
+      concreteInput: { mode: "EXECUTE" },
+      requiresFutureApproval: true,
+    };
+    expect(isStepApprovalGated(executeStep, meta)).toBe(true);
+  });
+
+  it("IF-056 & IF-057: retries only READ_ONLY/rollbackConfirmed, preserves durable attempts, and marks reconciliation on persistence failure", async () => {
     let searchAttempts = 0;
     let reportAttempts = 0;
+    const lifecycleEvents: string[] = [];
+    let reconciliationAttemptId: string | null = null;
+
     const registry = buildRegistry({
       onSearch: async () => {
         searchAttempts++;
@@ -240,7 +384,7 @@ describe("Phase 09 Workflow Execution Engine, Bindings & Retry Safety Unit Suite
       },
       onReport: async () => {
         reportAttempts++;
-        throw new Error("Socket reset after artifact write");
+        return { reportId: randomUUID() };
       },
     });
 
@@ -250,7 +394,9 @@ describe("Phase 09 Workflow Execution Engine, Bindings & Retry Safety Unit Suite
       const searchRes = await executePlanStepWithRetries({
         workflowId: randomUUID(),
         executionId: randomUUID(),
+        workflowStepId: randomUUID(),
         planHash: "0123456789abcdef0123456789abcdef",
+        planVersion: 1,
         step: {
           stepId: "step-01",
           stepIndex: 0,
@@ -277,47 +423,78 @@ describe("Phase 09 Workflow Execution Engine, Bindings & Retry Safety Unit Suite
         registry,
         deadline,
         isCancellationRequested: async () => false,
-        onAttemptCompleted: async () => undefined,
+        onAttemptReserved: async ({ attemptNumber }) => {
+          lifecycleEvents.push(`reserve:${attemptNumber}`);
+          return { attemptId: randomUUID() };
+        },
+        onAttemptInvocationStarted: async () => {
+          lifecycleEvents.push("start");
+        },
+        onAttemptCompleted: async (_id, rec) => {
+          lifecycleEvents.push(`complete:${rec.outcome}`);
+        },
+        onMarkReconciliationRequired: async (attemptId) => {
+          reconciliationAttemptId = attemptId;
+        },
       });
       expect(searchRes.succeeded).toBe(true);
       expect(searchRes.attemptCount).toBe(2);
       expect(searchAttempts).toBe(2);
+      expect(lifecycleEvents).toEqual([
+        "reserve:1",
+        "start",
+        "complete:FAILED_CONFIRMED_NO_EFFECT",
+        "reserve:2",
+        "start",
+        "complete:SUCCEEDED",
+      ]);
 
-      const reportRes = await executePlanStepWithRetries({
-        workflowId: randomUUID(),
-        executionId: randomUUID(),
-        planHash: "0123456789abcdef0123456789abcdef",
-        step: {
-          stepId: "step-02",
-          stepIndex: 1,
-          actionId: "reports.generate",
-          actionVersion: 1,
-          title: "Report",
-          concreteInput: { reportType: "SALES_SUMMARY" },
-          symbolicBindings: [],
-          dependsOnStepIds: [],
-          dependsOnStepIndices: [],
-          scopeId: "rep:default",
-          requiredPermissions: ["reports:generate"],
-          sideEffect: "ARTIFACT_CREATION",
-          riskLevel: "MEDIUM",
-          approvalPolicy: "NOT_REQUIRED",
-          requiresFutureApproval: false,
-          verificationStrategy: "REPORT_ARTIFACT_CHECK",
-          cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
-          expectedEffects: [],
-        },
-        resolvedInput: { reportType: "SALES_SUMMARY" },
-        actor,
-        correlationId: randomUUID(),
-        registry,
-        deadline,
-        isCancellationRequested: async () => false,
-        onAttemptCompleted: async () => undefined,
-      });
-      expect(reportRes.succeeded).toBe(false);
-      expect(reportRes.finalOutcome).toBe("OUTCOME_UNKNOWN");
+      // Persistence failure after report handler succeeded -> OUTCOME_UNKNOWN + reconciliationRequired
+      await expect(
+        executePlanStepWithRetries({
+          workflowId: randomUUID(),
+          executionId: randomUUID(),
+          workflowStepId: randomUUID(),
+          planHash: "0123456789abcdef0123456789abcdef",
+          planVersion: 1,
+          step: {
+            stepId: "step-02",
+            stepIndex: 1,
+            actionId: "reports.generate",
+            actionVersion: 1,
+            title: "Report",
+            concreteInput: { reportType: "SALES_SUMMARY" },
+            symbolicBindings: [],
+            dependsOnStepIds: [],
+            dependsOnStepIndices: [],
+            scopeId: "rep:default",
+            requiredPermissions: ["reports:generate"],
+            sideEffect: "ARTIFACT_CREATION",
+            riskLevel: "MEDIUM",
+            approvalPolicy: "NOT_REQUIRED",
+            requiresFutureApproval: false,
+            verificationStrategy: "REPORT_ARTIFACT_CHECK",
+            cost: createActionCost({ baseCost: 1, databaseCost: 1, computationCost: 0 }),
+            expectedEffects: [],
+          },
+          resolvedInput: { reportType: "SALES_SUMMARY" },
+          actor,
+          correlationId: randomUUID(),
+          registry,
+          deadline,
+          isCancellationRequested: async () => false,
+          onAttemptReserved: async () => ({ attemptId: "00000000-0000-4000-8000-000000000099" }),
+          onAttemptInvocationStarted: async () => undefined,
+          onAttemptCompleted: async () => {
+            throw new Error("Simulated DB connection drop during result persistence");
+          },
+          onMarkReconciliationRequired: async (attemptId) => {
+            reconciliationAttemptId = attemptId;
+          },
+        }),
+      ).rejects.toThrow(/reconciliation required/i);
       expect(reportAttempts).toBe(1);
+      expect(reconciliationAttemptId).toBe("00000000-0000-4000-8000-000000000099");
     } finally {
       deadline.dispose();
     }

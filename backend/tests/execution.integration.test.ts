@@ -238,13 +238,49 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
       .set("Idempotency-Key", execKey)
       .send({})
       .expect(200);
-    expect((replayRes.body as { data: { executionId: string } }).data.executionId).toBe(
-      execData.executionId,
-    );
+    const replayData = (
+      replayRes.body as { data: { executionId: string; replayed?: boolean } }
+    ).data;
+    expect(replayData.executionId).toBe(execData.executionId);
+    expect(replayData.replayed).toBe(true);
     expect(await prisma.report.count({ where: { workflowId } })).toBe(1);
+
+    // Same-key conflicting expectedPlanVersion or deadlineMs rejected with 409
+    await agent
+      .post(`/api/v1/workflows/${workflowId}/execute`)
+      .set("X-CSRF-Token", csrfToken)
+      .set("Idempotency-Key", execKey)
+      .send({ deadlineMs: 12_345 })
+      .expect(409);
+
+    // Authorized report download succeeds for owner
+    const reportRow = await prisma.report.findFirstOrThrow({ where: { workflowId } });
+    const dlRes = await agent.get(`/api/v1/reports/${reportRow.id}/download`).expect(200);
+    expect(dlRes.text).toContain("Payment");
+
+    // Revoking user permission blocks idempotent replay with 403
+    const adminUser = await prisma.user.findUniqueOrThrow({
+      where: { email: "admin@intentflow.demo" },
+      include: { role: true },
+    });
+    const viewerRole = await prisma.role.findUniqueOrThrow({ where: { name: "VIEWER" } });
+    await prisma.user.update({
+      where: { id: adminUser.id },
+      data: { roleId: viewerRole.id },
+    });
+    await agent
+      .post(`/api/v1/workflows/${workflowId}/execute`)
+      .set("X-CSRF-Token", csrfToken)
+      .set("Idempotency-Key", execKey)
+      .send({})
+      .expect(403);
+    await prisma.user.update({
+      where: { id: adminUser.id },
+      data: { roleId: adminUser.roleId },
+    });
   });
 
-  it("executes PREPARE and safely pauses in AWAITING_APPROVAL before EXECUTE on Scenario 03 without mutating product prices", async () => {
+  it("executes PREPARE and safely pauses in AWAITING_APPROVAL before EXECUTE on Scenario 03 and Scenario 02, reusing paused execution identity", async () => {
     const app = buildTestApp();
     const prisma = getPrismaClient();
     const { agent, csrfToken } = await loginAgent(app, "admin@intentflow.demo", passwords.admin);
@@ -281,6 +317,7 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
     const execData = (
       execRes.body as {
         data: {
+          executionId: string;
           workflowStatus: string;
           executionStatus: string;
           requiresApproval: boolean;
@@ -294,6 +331,18 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
     expect(execData.requiresApproval).toBe(true);
     expect(execData.pausedAtStepId).not.toBeNull();
 
+    // IF-058: Repeated/concurrent requests on paused workflow reuse same executionId without creating new execution
+    const [pauseRetry1, pauseRetry2] = await Promise.all([
+      agent.post(`/api/v1/workflows/${workflowId}/execute`).set("X-CSRF-Token", csrfToken).send({}),
+      agent.post(`/api/v1/workflows/${workflowId}/execute`).set("X-CSRF-Token", csrfToken).send({}),
+    ]);
+    expect(pauseRetry1.status).toBe(200);
+    expect(pauseRetry2.status).toBe(200);
+    expect((pauseRetry1.body as { data: { executionId: string } }).data.executionId).toBe(
+      execData.executionId,
+    );
+    expect(await prisma.workflowExecution.count({ where: { workflowId } })).toBe(1);
+
     const afterPrices = await prisma.product.findMany({
       select: { id: true, priceInr: true },
       orderBy: { id: "asc" },
@@ -301,6 +350,39 @@ describe("Phase 09 Real PostgreSQL Workflow Execution, Concurrency, Approval Pau
     expect(afterPrices.map((p) => p.priceInr.toString())).toEqual(
       beforePrices.map((p) => p.priceInr.toString()),
     );
+
+    // Scenario 02: Purchase Order preparation pauses before EXECUTE with 0 PurchaseOrder rows created
+    const eval02 = loadEvaluationCases().find((c) => c.id === "eval-02")!;
+    nextProviderHandler = async () => eval02.providerSample;
+    const interp2 = await agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", csrfToken)
+      .send({
+        objective:
+          "Identify low-stock products below 10 units and prepare supplier-grouped draft purchase orders to restock to 50 units.",
+      })
+      .expect(200);
+    const wf2Id = (interp2.body as { data: { workflowId: string } }).data.workflowId;
+
+    await agent
+      .post(`/api/v1/workflows/${wf2Id}/plan`)
+      .set("X-CSRF-Token", csrfToken)
+      .send({})
+      .expect(200);
+
+    const poExec = await agent
+      .post(`/api/v1/workflows/${wf2Id}/execute`)
+      .set("X-CSRF-Token", csrfToken)
+      .send({})
+      .expect(200);
+    const poExecData = (
+      poExec.body as { data: { workflowStatus: string; executionStatus: string; requiresApproval: boolean } }
+    ).data;
+    expect(poExecData.workflowStatus).toBe("AWAITING_APPROVAL");
+    expect(poExecData.executionStatus).toBe("PAUSED_FOR_APPROVAL");
+    expect(poExecData.requiresApproval).toBe(true);
+    expect(await prisma.purchaseOrder.count()).toBe(0);
+    expect(await prisma.operationConfirmation.count()).toBeGreaterThanOrEqual(2);
   });
 
   it("enforces atomic claim under concurrency, rejects non-owners (403), and blocks tampered planHash (409)", async () => {
