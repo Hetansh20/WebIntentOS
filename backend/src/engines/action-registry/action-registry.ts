@@ -5,9 +5,11 @@ import {
   type ActionCategory,
   type ActionId,
   type AiSafeActionCatalogueEntry,
+  type ExecutionOutcome,
   type PermissionCode,
   type PublicActionMetadata,
 } from "@intentflow/shared";
+import { AppError } from "../../errors/app-error.js";
 import type { PermissionEngine } from "../permissions/permission.engine.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
 import { createFailClosedExecutionContextResolver } from "./action-context.js";
@@ -45,6 +47,12 @@ function deepCloneAndFreezePlain<T>(value: T): T {
 export interface ActionRegistryOptions {
   executionContextResolver?: ExecutionContextResolver;
   approvalAuthority?: ApprovalAuthority;
+}
+
+export interface ActionExecutionOutcomeResult<TOutput = unknown> {
+  outcome: ExecutionOutcome;
+  output?: TOutput;
+  error?: unknown;
 }
 
 export class ActionRegistry {
@@ -276,39 +284,67 @@ export class ActionRegistry {
     });
   }
 
+  async executeWithOutcome<TOutput = unknown>(
+    actionId: string,
+    rawInput: unknown,
+    ctx: ActionExecutionContext,
+  ): Promise<ActionExecutionOutcomeResult<TOutput>> {
+    let def: AnyActionDefinition;
+    try {
+      def = this.resolveInternalDefinition(actionId);
+      const resolvedCtx = await this.executionContextResolver.resolveExecutionContext(ctx);
+      const validatedInput = this.validateInput(def.id, rawInput);
+      assertActorAuthorizedForAction({
+        permissionEngine: this.permissionEngine,
+        actor: resolvedCtx.actor,
+        definition: def,
+        validatedInput,
+      });
+      await assertApprovalPolicySatisfied({
+        definition: def,
+        validatedInput,
+        ctx: resolvedCtx,
+        approvalAuthority: this.approvalAuthority,
+      });
+
+      let rawOutput: unknown;
+      try {
+        rawOutput = await def.handler(validatedInput, resolvedCtx);
+      } catch (err) {
+        if (err instanceof ActionRegistryError) {
+          return { outcome: err.executionOutcome, error: err };
+        }
+        if (err instanceof AppError && err.statusCode < 500) {
+          return { outcome: "FAILED_CONFIRMED_NO_EFFECT", error: err };
+        }
+        if (def.sideEffect === "READ_ONLY") {
+          return { outcome: "FAILED_CONFIRMED_NO_EFFECT", error: err };
+        }
+        return { outcome: "OUTCOME_UNKNOWN", error: err };
+      }
+
+      try {
+        const validated = this.validateOutput(def.id, rawOutput) as TOutput;
+        return { outcome: "SUCCEEDED", output: validated };
+      } catch (err) {
+        const outcome: ExecutionOutcome =
+          def.sideEffect === "READ_ONLY" ? "FAILED_CONFIRMED_NO_EFFECT" : "COMMITTED_OUTPUT_INVALID";
+        return { outcome, error: err };
+      }
+    } catch (err) {
+      return { outcome: "NOT_EXECUTED", error: err };
+    }
+  }
+
   async execute<TOutput = unknown>(
     actionId: string,
     rawInput: unknown,
     ctx: ActionExecutionContext,
   ): Promise<TOutput> {
-    const def = this.resolveInternalDefinition(actionId);
-
-    // 1. Resolve fresh DB-backed user, role, permissions, and session state (never trust stale snapshot)
-    const resolvedCtx = await this.executionContextResolver.resolveExecutionContext(ctx);
-
-    // 2. Validate input strictly before resolving dynamic permissions or invoking services
-    const validatedInput = this.validateInput(def.id, rawInput);
-
-    // 3. Re-evaluate static + input-dependent dynamic permissions against fresh DB grants
-    assertActorAuthorizedForAction({
-      permissionEngine: this.permissionEngine,
-      actor: resolvedCtx.actor,
-      definition: def,
-      validatedInput,
-    });
-
-    // 4. Enforce approval gate for consequential business mutations
-    await assertApprovalPolicySatisfied({
-      definition: def,
-      validatedInput,
-      ctx: resolvedCtx,
-      approvalAuthority: this.approvalAuthority,
-    });
-
-    // 5. Execute underlying Layer 7 business service adapter
-    const rawOutput = await def.handler(validatedInput, resolvedCtx);
-
-    // 6. Validate output contract strictly before returning to caller/planner
-    return this.validateOutput(def.id, rawOutput) as TOutput;
+    const result = await this.executeWithOutcome<TOutput>(actionId, rawInput, ctx);
+    if (result.outcome === "SUCCEEDED") {
+      return result.output as TOutput;
+    }
+    throw result.error;
   }
 }

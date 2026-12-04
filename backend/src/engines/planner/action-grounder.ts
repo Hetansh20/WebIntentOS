@@ -125,9 +125,11 @@ export function groundCandidateActions(params: {
             ...(intent.resolvedEntities.categoryId
               ? { categoryId: intent.resolvedEntities.categoryId }
               : {}),
-            ...(intent.resolvedEntities.supplierIds[0]
+            ...(intent.resolvedEntities.supplierIds.length === 1
               ? { supplierId: intent.resolvedEntities.supplierIds[0] }
-              : {}),
+              : intent.resolvedEntities.supplierIds.length > 1
+                ? { supplierIds: [...intent.resolvedEntities.supplierIds] }
+                : {}),
             ...(typeof filters.isPremium === "boolean" ? { isPremium: filters.isPremium } : {}),
             ...(typeof filters.isActive === "boolean" ? { isActive: filters.isActive } : {}),
           },
@@ -293,9 +295,11 @@ export function groundCandidateActions(params: {
             ...(typeof filters.categorySlug === "string"
               ? { categorySlug: filters.categorySlug }
               : {}),
-            ...(intent.resolvedEntities.supplierIds[0]
+            ...(intent.resolvedEntities.supplierIds.length === 1
               ? { supplierId: intent.resolvedEntities.supplierIds[0] }
-              : {}),
+              : intent.resolvedEntities.supplierIds.length > 1
+                ? { supplierIds: [...intent.resolvedEntities.supplierIds] }
+                : {}),
           },
           effects: [
             {
@@ -692,7 +696,7 @@ export function groundCandidateActions(params: {
               ? "INVENTORY_REPLENISHMENT"
               : "SALES_SUMMARY";
 
-      let reportFilters: Record<string, unknown> = {};
+      let reportFilters: Record<string, unknown>;
       if (reportType === "FAILED_PAYMENTS") {
         const mf = intent.normalizedMoneyFilter;
         const thresholdNum = mf?.amountInr ? Number(mf.amountInr) : 0;

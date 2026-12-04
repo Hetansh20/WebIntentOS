@@ -53,6 +53,30 @@ function isGoalSatisfied(state: PlanningState, goals: readonly PlanningGoal[]): 
   return true;
 }
 
+export function computeActionRegistryVersion(registry: ActionRegistry): string {
+  const digest = crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify(
+        registry.list().map((m) => ({
+          id: m.id,
+          version: m.version,
+          cost: m.cost,
+          requiredPermissions: m.requiredPermissions,
+          preconditions: m.preconditions,
+          effects: m.effects,
+          inputPorts: m.inputPorts,
+          outputPorts: m.outputPorts,
+          approvalPolicy: m.approvalPolicy,
+          sideEffect: m.sideEffect,
+        })),
+      ),
+    )
+    .digest("hex")
+    .slice(0, 16);
+  return `registry-${digest}`;
+}
+
 export class PlannerEngine {
   private readonly registry: ActionRegistry;
   private readonly permissionEngine: PermissionEngine;
@@ -75,27 +99,7 @@ export class PlannerEngine {
   }
 
   private computeRegistryVersion(): string {
-    const digest = crypto
-      .createHash("sha256")
-      .update(
-        JSON.stringify(
-          this.registry.list().map((m) => ({
-            id: m.id,
-            version: m.version,
-            cost: m.cost,
-            requiredPermissions: m.requiredPermissions,
-            preconditions: m.preconditions,
-            effects: m.effects,
-            inputPorts: m.inputPorts,
-            outputPorts: m.outputPorts,
-            approvalPolicy: m.approvalPolicy,
-            sideEffect: m.sideEffect,
-          })),
-        ),
-      )
-      .digest("hex")
-      .slice(0, 16);
-    return `registry-${digest}`;
+    return computeActionRegistryVersion(this.registry);
   }
 
   async resolveAuthorizedContext(

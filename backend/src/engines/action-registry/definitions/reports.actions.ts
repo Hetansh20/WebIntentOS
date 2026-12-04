@@ -93,22 +93,20 @@ export function createReportActions(services: BusinessServicesBundle): AnyAction
       interactionCost: 0,
     }),
     timeoutMs: 15_000,
-    // Phase 04 ReportsService does not yet implement persistent Idempotency-Key deduplication;
-    // therefore automatic retries are strictly disabled to prevent duplicate persisted Report rows.
     retryPolicy: {
-      retryable: false,
-      maxAttempts: 1,
-      retryableErrorCodes: [],
-      backoffStrategy: "NONE",
-      backoffMs: 0,
-      requiresStateVerificationBeforeRetry: false,
-      requiresIdempotencyKey: false,
+      retryable: true,
+      maxAttempts: 2,
+      retryableErrorCodes: ["ACTION_TIMEOUT", "ACTION_DEPENDENCY_UNAVAILABLE"],
+      backoffStrategy: "FIXED",
+      backoffMs: 250,
+      requiresStateVerificationBeforeRetry: true,
+      requiresIdempotencyKey: true,
     },
     idempotency: {
-      policy: "NOT_REQUIRED",
+      policy: "REQUIRED",
       scopeDescription:
-        "Persistent Idempotency-Key deduplication for report generation is deferred to Phase 09/11.",
-      keyHeaderSupported: false,
+        "Persistent Idempotency-Key deduplication on (ownerUserId, idempotencyKey) with canonical requestHash verification and current-permission revalidation on replay.",
+      keyHeaderSupported: true,
     },
     verification: {
       strategy: "REPORT_ARTIFACT_CHECK",
@@ -124,6 +122,10 @@ export function createReportActions(services: BusinessServicesBundle): AnyAction
       const report = await services.reportsService.generateReport(
         toBusinessAuthorizationContext(ctx),
         input,
+        {
+          workflowId: ctx.workflowId,
+          idempotencyKey: ctx.idempotencyKey,
+        },
       );
       return {
         report,

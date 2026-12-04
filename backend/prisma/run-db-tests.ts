@@ -46,8 +46,10 @@ const vitest = spawnSync(
     "tests/business.integration.test.ts",
     "tests/business.security.test.ts",
     "tests/action-registry.integration.test.ts",
+    "tests/report-idempotency.integration.test.ts",
     "tests/intent.integration.test.ts",
     "tests/planner.integration.test.ts",
+    "tests/execution.integration.test.ts",
   ],
   {
     cwd: backendDir,

@@ -53,6 +53,50 @@ function parseCsvDataRecords(csvContent: string): string[][] {
   return records.length > 1 ? records.slice(1) : [];
 }
 
+function canonicalizeJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeJsonValue);
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const v = (value as Record<string, unknown>)[key];
+      if (v !== undefined) {
+        out[key] = canonicalizeJsonValue(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+function computeReportRequestHash(input: ReportGenerateRequest): string {
+  return computeSha256Hex(
+    JSON.stringify(
+      canonicalizeJsonValue({
+        reportType: input.reportType,
+        format: input.format,
+        title: input.title ?? null,
+        filters: input.filters,
+      }),
+    ),
+  );
+}
+
+function isPrismaUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "P2002"
+  );
+}
+
+export interface ReportGenerateOptions {
+  workflowId?: string;
+  idempotencyKey?: string;
+}
+
 export interface ReportDownloadPayload {
   reportId: string;
   fileName: string;
@@ -180,12 +224,59 @@ export class ReportsService {
   async generateReport(
     ctx: BusinessAuthorizationContext,
     input: ReportGenerateRequest,
+    options?: ReportGenerateOptions,
   ): Promise<ReportMetadataDto> {
     const requiredPerms: PermissionCode[] = [
       "reports:generate",
       ...SOURCE_DATA_PERMISSIONS[input.reportType],
     ];
     assertServicePermissions(this.permissionEngine, ctx, requiredPerms);
+
+    const idempotencyKey = options?.idempotencyKey?.trim() || undefined;
+    const requestHash = idempotencyKey ? computeReportRequestHash(input) : null;
+
+    const resolveExistingIdempotentReport = async (existing: Report): Promise<ReportMetadataDto | null> => {
+      if (existing.requestHash !== requestHash) {
+        throw new AppError(
+          409,
+          BUSINESS_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+          "Idempotency key already used with different report generation parameters.",
+        );
+      }
+      const artifactPerms = this.resolveArtifactRequiredPermissions(existing);
+      assertServicePermissions(this.permissionEngine, ctx, artifactPerms);
+
+      if (existing.status === "GENERATED") {
+        return this.mapMetadata(existing);
+      }
+      if (existing.status === "PENDING") {
+        throw new AppError(
+          409,
+          BUSINESS_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+          "Report generation with this idempotency key is already in progress.",
+        );
+      }
+      return null;
+    };
+
+    let existingFailedId: string | null = null;
+    if (idempotencyKey) {
+      const existing = await this.prisma.report.findUnique({
+        where: {
+          ownerUserId_idempotencyKey: {
+            ownerUserId: ctx.actor.userId,
+            idempotencyKey,
+          },
+        },
+      });
+      if (existing) {
+        const replayed = await resolveExistingIdempotentReport(existing);
+        if (replayed) {
+          return replayed;
+        }
+        existingFailedId = existing.id;
+      }
+    }
 
     const timestampTag = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const defaultTitle =
@@ -211,22 +302,76 @@ export class ReportsService {
           : ["inventory:read"]
         : [...SOURCE_DATA_PERMISSIONS[input.reportType]];
 
-    // Create initial PENDING record first so any subsequent generation error records FAILED honestly
-    const pendingRow = await this.prisma.report.create({
-      data: {
-        ownerUserId: ctx.actor.userId,
-        title,
-        reportType: input.reportType,
-        format: input.format,
-        status: "PENDING",
-        fileName,
-        mimeType: "text/csv; charset=utf-8",
-        rowCount: 0,
-        requiredPermissions: artifactRequiredPermissions,
-        filtersJson: input.filters as unknown as Prisma.InputJsonValue,
-        expiresAt,
-      },
-    });
+    let pendingRow: Report;
+    if (existingFailedId) {
+      const reclaimed = await this.prisma.report.updateMany({
+        where: { id: existingFailedId, status: "FAILED" },
+        data: {
+          status: "PENDING",
+          title,
+          fileName,
+          requiredPermissions: artifactRequiredPermissions,
+          expiresAt,
+          ...(options?.workflowId ? { workflowId: options.workflowId } : {}),
+        },
+      });
+      if (reclaimed.count === 0) {
+        const current = await this.prisma.report.findUnique({ where: { id: existingFailedId } });
+        if (current) {
+          const replayed = await resolveExistingIdempotentReport(current);
+          if (replayed) return replayed;
+        }
+        throw new AppError(
+          409,
+          BUSINESS_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+          "Concurrent report generation claim conflict.",
+        );
+      }
+      pendingRow = await this.prisma.report.findUniqueOrThrow({ where: { id: existingFailedId } });
+    } else {
+      try {
+        // Create initial PENDING record first so any subsequent generation error records FAILED honestly
+        pendingRow = await this.prisma.report.create({
+          data: {
+            ownerUserId: ctx.actor.userId,
+            workflowId: options?.workflowId ?? null,
+            title,
+            reportType: input.reportType,
+            format: input.format,
+            status: "PENDING",
+            fileName,
+            mimeType: "text/csv; charset=utf-8",
+            rowCount: 0,
+            requiredPermissions: artifactRequiredPermissions,
+            filtersJson: input.filters as unknown as Prisma.InputJsonValue,
+            idempotencyKey: idempotencyKey ?? null,
+            requestHash,
+            expiresAt,
+          },
+        });
+      } catch (err) {
+        if (idempotencyKey && isPrismaUniqueViolation(err)) {
+          const raced = await this.prisma.report.findUnique({
+            where: {
+              ownerUserId_idempotencyKey: {
+                ownerUserId: ctx.actor.userId,
+                idempotencyKey,
+              },
+            },
+          });
+          if (raced) {
+            const replayed = await resolveExistingIdempotentReport(raced);
+            if (replayed) return replayed;
+          }
+          throw new AppError(
+            409,
+            BUSINESS_ERROR_CODES.IDEMPOTENCY_CONFLICT,
+            "Concurrent report generation with this idempotency key.",
+          );
+        }
+        throw err;
+      }
+    }
 
     try {
       let csvContent = "";

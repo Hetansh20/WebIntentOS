@@ -379,4 +379,129 @@ describe("Phase 08 Planning Contracts, Scoped State Identity, Plan Validator & H
       ]),
     ).rejects.toThrow(/missing/i);
   });
+
+  it("IF-050: rejects tampered or missing symbolicBindings even with recomputed planHash", async () => {
+    const { registry, permissionEngine } = buildTestRegistry();
+    const actor = buildAdminActor();
+    const staticResolver: ExecutionContextResolver = {
+      async resolveExecutionContext(ctx) {
+        return ctx;
+      },
+    };
+    const planner = createPlannerEngine({
+      registry,
+      permissionEngine,
+      executionContextResolver: staticResolver,
+    });
+    const workflowId = randomUUID();
+    const intent = basePaymentIntent({
+      workflowId,
+      objectiveType: "PAYMENT_INVESTIGATION",
+      entity: "PAYMENTS",
+      subObjectives: ["REPORT_GENERATION"],
+      resolvedEntities: { productIds: [], supplierIds: [] },
+      requestedOutputs: ["FAILURE_ANALYSIS", "CSV_REPORT", "REPORT_DOWNLOAD_LINK"],
+      candidateActionIds: ["payments.analyze_failures", "reports.generate", "reports.export"],
+    });
+    const planned = await planner.planWorkflow({
+      workflowId,
+      ownerUserId: actor.userId,
+      trustedIntent: intent,
+      ctx: { actor, correlationId: randomUUID(), workflowId },
+    });
+    expect(planned.outcome).toBe("PLANNED");
+    const plan = planned.plan!;
+
+    // Tamper 1: Strip symbolicBindings from reports.export and recompute planHash
+    const strippedSteps = plan.steps.map((s) =>
+      s.actionId === "reports.export" ? { ...s, symbolicBindings: [] } : s,
+    );
+    const strippedPlan = {
+      ...plan,
+      steps: strippedSteps,
+      planHash: computeCanonicalPlanHash({ ...plan, steps: strippedSteps }),
+    };
+    const strippedResult = validateWorkflowPlan({
+      plan: strippedPlan,
+      intent,
+      actor,
+      registry,
+      permissionEngine,
+    });
+    expect(strippedResult.valid).toBe(false);
+    expect(strippedResult.errors.some((e) => e.includes("Missing required symbolic binding"))).toBe(
+      true,
+    );
+
+    // Tamper 2: Forge sourceOutput on symbolicBinding + DATA_DEPENDENCY edge and recompute planHash
+    const forgedSteps = plan.steps.map((s) =>
+      s.actionId === "reports.export"
+        ? {
+            ...s,
+            symbolicBindings: s.symbolicBindings.map((b) => ({
+              ...b,
+              sourceOutput: "forgedOutputPort",
+            })),
+          }
+        : s,
+    );
+    const forgedEdges = plan.edges.map((e) =>
+      e.edgeType === "DATA_DEPENDENCY" ? { ...e, sourceOutput: "forgedOutputPort" } : e,
+    );
+    const forgedPlan = {
+      ...plan,
+      steps: forgedSteps,
+      edges: forgedEdges,
+      planHash: computeCanonicalPlanHash({ ...plan, steps: forgedSteps, edges: forgedEdges }),
+    };
+    const forgedResult = validateWorkflowPlan({
+      plan: forgedPlan,
+      intent,
+      actor,
+      registry,
+      permissionEngine,
+    });
+    expect(forgedResult.valid).toBe(false);
+    expect(forgedResult.errors.some((e) => e.includes("not exposed"))).toBe(true);
+  });
+
+  it("IF-051: preserves complete multi-supplier selection on products.search and inventory.search", () => {
+    const { registry } = buildTestRegistry();
+    const s1 = "11111111-1111-4111-8111-111111111111";
+    const s2 = "22222222-2222-4222-8222-222222222222";
+
+    const prodIntent = basePaymentIntent({
+      objectiveType: "PRODUCT_SEARCH",
+      entity: "PRODUCTS",
+      subObjectives: [],
+      resolvedEntities: { productIds: [], supplierIds: [s1, s2] },
+      requestedOutputs: ["MATCHING_RECORDS"],
+      candidateActionIds: ["products.search"],
+    });
+    const prodGoals = decomposeIntentToGoals(prodIntent);
+    const prodCands = groundCandidateActions({ intent: prodIntent, goals: prodGoals, registry });
+    const prodSearch = prodCands.find((c) => c.actionId === "products.search")!;
+    expect(prodSearch.concreteInput.supplierIds).toEqual([s1, s2]);
+    expect(prodSearch.concreteInput.supplierId).toBeUndefined();
+    expect(registry.resolveRequiredPermissions("products.search", prodSearch.concreteInput)).toContain(
+      "suppliers:read",
+    );
+
+    const invIntent = basePaymentIntent({
+      objectiveType: "INVENTORY_SEARCH",
+      entity: "INVENTORY",
+      subObjectives: [],
+      resolvedEntities: { productIds: [], supplierIds: [s1, s2] },
+      requestedOutputs: ["MATCHING_RECORDS"],
+      candidateActionIds: ["inventory.search"],
+    });
+    const invGoals = decomposeIntentToGoals(invIntent);
+    const invCands = groundCandidateActions({ intent: invIntent, goals: invGoals, registry });
+    const invSearch = invCands.find((c) => c.actionId === "inventory.search")!;
+    expect(invSearch.concreteInput.supplierIds).toEqual([s1, s2]);
+    expect(invSearch.concreteInput.supplierId).toBeUndefined();
+    expect(registry.resolveRequiredPermissions("inventory.search", invSearch.concreteInput)).toContain(
+      "suppliers:read",
+    );
+  });
 });

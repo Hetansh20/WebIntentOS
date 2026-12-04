@@ -1,4 +1,4 @@
-import { ACTION_ERROR_CODES, type ActionErrorCode } from "@intentflow/shared";
+import { ACTION_ERROR_CODES, type ActionErrorCode, type ExecutionOutcome } from "@intentflow/shared";
 import { AppError } from "../../errors/app-error.js";
 
 export type ActionErrorClassification =
@@ -8,6 +8,7 @@ export class ActionRegistryError extends AppError {
   public readonly actionCode: ActionErrorCode;
   public readonly classification: ActionErrorClassification;
   public readonly retryable: boolean;
+  public readonly executionOutcome: ExecutionOutcome;
 
   constructor(params: {
     statusCode: number;
@@ -15,6 +16,7 @@ export class ActionRegistryError extends AppError {
     message: string;
     classification: ActionErrorClassification;
     retryable?: boolean;
+    executionOutcome?: ExecutionOutcome;
     details?: Record<string, unknown>;
   }) {
     super(params.statusCode, params.code, params.message, params.details);
@@ -22,6 +24,13 @@ export class ActionRegistryError extends AppError {
     this.actionCode = params.code;
     this.classification = params.classification;
     this.retryable = params.retryable ?? false;
+    this.executionOutcome =
+      params.executionOutcome ??
+      (params.classification === "UNKNOWN_OUTCOME"
+        ? "OUTCOME_UNKNOWN"
+        : params.code === ACTION_ERROR_CODES.ACTION_OUTPUT_INVALID
+          ? "COMMITTED_OUTPUT_INVALID"
+          : "FAILED_CONFIRMED_NO_EFFECT");
   }
 }
 

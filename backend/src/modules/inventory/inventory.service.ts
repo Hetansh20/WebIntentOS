@@ -93,6 +93,7 @@ export class InventoryService {
     categoryId?: string;
     categorySlug?: string;
     supplierId?: string;
+    supplierIds?: string[];
     activeOnly?: boolean;
   }): Prisma.ProductWhereInput {
     const productWhere: Prisma.ProductWhereInput = {};
@@ -105,8 +106,16 @@ export class InventoryService {
     if (query.categorySlug) {
       productWhere.category = { slug: query.categorySlug };
     }
-    if (query.supplierId) {
-      productWhere.defaultSupplierId = query.supplierId;
+    const effectiveSupplierIds = Array.from(
+      new Set([
+        ...(query.supplierId ? [query.supplierId] : []),
+        ...(query.supplierIds ?? []),
+      ]),
+    );
+    if (effectiveSupplierIds.length === 1) {
+      productWhere.defaultSupplierId = effectiveSupplierIds[0];
+    } else if (effectiveSupplierIds.length > 1) {
+      productWhere.defaultSupplierId = { in: effectiveSupplierIds };
     }
     if (query.q) {
       productWhere.OR = [
@@ -124,7 +133,7 @@ export class InventoryService {
     assertServicePermissions(this.permissionEngine, ctx, ["inventory:read"]);
     const canReadSuppliers = hasServicePermission(this.permissionEngine, ctx, "suppliers:read");
 
-    if (query.supplierId && !canReadSuppliers) {
+    if ((query.supplierId || (query.supplierIds && query.supplierIds.length > 0)) && !canReadSuppliers) {
       throw new AppError(
         403,
         BUSINESS_ERROR_CODES.PERMISSION_DENIED,

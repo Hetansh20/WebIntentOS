@@ -77,6 +77,8 @@ describe("Phase 06-V Action Registry, Auth Revalidation, Report & Mutation Secur
     await assertConnectedTestDatabaseIdentity(prisma);
 
     await prisma.auditLog.deleteMany();
+    await prisma.workflowStepAttempt.deleteMany();
+    await prisma.workflowExecution.deleteMany();
     await prisma.workflowApproval.deleteMany();
     await prisma.workflowStep.deleteMany();
     await prisma.report.deleteMany();
@@ -109,7 +111,7 @@ describe("Phase 06-V Action Registry, Auth Revalidation, Report & Mutation Secur
     adminActor = await loadSeededActor("admin@intentflow.demo");
     managerActor = await loadSeededActor("manager@intentflow.demo");
     viewerActor = await loadSeededActor("viewer@intentflow.demo");
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await closeDatabase();

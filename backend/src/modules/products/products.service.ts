@@ -118,7 +118,7 @@ export class ProductsService {
     assertServicePermissions(this.permissionEngine, ctx, ["products:read"]);
     const canReadSuppliers = hasServicePermission(this.permissionEngine, ctx, "suppliers:read");
 
-    if (query.supplierId && !canReadSuppliers) {
+    if ((query.supplierId || (query.supplierIds && query.supplierIds.length > 0)) && !canReadSuppliers) {
       throw new AppError(
         403,
         BUSINESS_ERROR_CODES.PERMISSION_DENIED,
@@ -145,8 +145,16 @@ export class ProductsService {
     if (query.categorySlug) {
       where.category = { slug: query.categorySlug };
     }
-    if (query.supplierId) {
-      where.defaultSupplierId = query.supplierId;
+    const effectiveSupplierIds = Array.from(
+      new Set([
+        ...(query.supplierId ? [query.supplierId] : []),
+        ...(query.supplierIds ?? []),
+      ]),
+    );
+    if (effectiveSupplierIds.length === 1) {
+      where.defaultSupplierId = effectiveSupplierIds[0];
+    } else if (effectiveSupplierIds.length > 1) {
+      where.defaultSupplierId = { in: effectiveSupplierIds };
     }
     if (query.isPremium !== undefined) {
       where.isPremium = query.isPremium;

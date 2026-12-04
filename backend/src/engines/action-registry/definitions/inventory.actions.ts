@@ -23,9 +23,11 @@ export function createInventoryActions(services: BusinessServicesBundle): AnyAct
     outputSchema: inventorySearchOutputSchema,
     requiredPermissions: ["inventory:read"],
     dynamicPermissionResolver: (input: z.infer<typeof inventorySearchInputSchema>) =>
-      input.supplierId ? ["suppliers:read"] : [],
+      input.supplierId || (input.supplierIds && input.supplierIds.length > 0)
+        ? ["suppliers:read"]
+        : [],
     dynamicPermissionHint:
-      "Filtering inventory by supplierId additionally requires suppliers:read.",
+      "Filtering inventory by supplierId or supplierIds additionally requires suppliers:read.",
     riskLevel: "LOW",
     sideEffect: "READ_ONLY",
     approvalPolicy: "NOT_REQUIRED",
@@ -37,6 +39,7 @@ export function createInventoryActions(services: BusinessServicesBundle): AnyAct
           "q",
           "categorySlug",
           "supplierId",
+          "supplierIds",
           "stockStatus",
           "zeroOnly",
           "belowStock",
@@ -55,6 +58,12 @@ export function createInventoryActions(services: BusinessServicesBundle): AnyAct
         type: "SUPPLIER_ID",
         required: false,
         description: "Supplier UUID filter",
+      },
+      {
+        key: "supplierIds",
+        type: "SUPPLIER_ID_LIST",
+        required: false,
+        description: "Multi-supplier UUID list filter",
       },
       { key: "belowStock", type: "NUMBER", required: false, description: "Threshold ceiling" },
       { key: "zeroOnly", type: "BOOLEAN", required: false, description: "Zero stock filter" },

@@ -64,6 +64,8 @@ describe("Phase 08 Real PostgreSQL Deterministic Planner, Concurrency & Business
     await assertConnectedTestDatabaseIdentity(prisma);
 
     await prisma.auditLog.deleteMany();
+    await prisma.workflowStepAttempt.deleteMany();
+    await prisma.workflowExecution.deleteMany();
     await prisma.workflowApproval.deleteMany();
     await prisma.workflowStep.deleteMany();
     await prisma.report.deleteMany();
@@ -107,6 +109,8 @@ describe("Phase 08 Real PostgreSQL Deterministic Planner, Concurrency & Business
   beforeEach(async () => {
     const prisma = getPrismaClient();
     await prisma.auditLog.deleteMany();
+    await prisma.workflowStepAttempt.deleteMany();
+    await prisma.workflowExecution.deleteMany();
     await prisma.workflowStep.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.user.updateMany({ data: { isActive: true } });

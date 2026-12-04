@@ -25,8 +25,10 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
     outputSchema: productsSearchOutputSchema,
     requiredPermissions: ["products:read"],
     dynamicPermissionResolver: (input: z.infer<typeof productsSearchInputSchema>) =>
-      input.supplierId ? ["suppliers:read"] : [],
-    dynamicPermissionHint: "Filtering by supplierId additionally requires suppliers:read.",
+      input.supplierId || (input.supplierIds && input.supplierIds.length > 0)
+        ? ["suppliers:read"]
+        : [],
+    dynamicPermissionHint: "Filtering by supplierId or supplierIds additionally requires suppliers:read.",
     riskLevel: "LOW",
     sideEffect: "READ_ONLY",
     approvalPolicy: "NOT_REQUIRED",
@@ -39,6 +41,7 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
           "categorySlug",
           "categoryId",
           "supplierId",
+          "supplierIds",
           "isPremium",
           "isActive",
           "minPrice",
@@ -57,6 +60,12 @@ export function createProductActions(services: BusinessServicesBundle): AnyActio
         type: "SUPPLIER_ID",
         required: false,
         description: "Supplier UUID filter",
+      },
+      {
+        key: "supplierIds",
+        type: "SUPPLIER_ID_LIST",
+        required: false,
+        description: "Multi-supplier UUID list filter",
       },
       { key: "isPremium", type: "BOOLEAN", required: false, description: "Premium tier filter" },
       { key: "isActive", type: "BOOLEAN", required: false, description: "Active SKU filter" },

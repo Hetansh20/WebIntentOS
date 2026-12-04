@@ -98,6 +98,24 @@ enum StepStatus {
   CANCELLED
 }
 
+enum ExecutionStatus {
+  CLAIMED
+  RUNNING
+  PAUSED_FOR_APPROVAL
+  AWAITING_VERIFICATION
+  CANCELLED
+  FAILED
+  OUTCOME_UNKNOWN
+}
+
+enum ExecutionOutcome {
+  NOT_EXECUTED
+  SUCCEEDED
+  FAILED_CONFIRMED_NO_EFFECT
+  COMMITTED_OUTPUT_INVALID
+  OUTCOME_UNKNOWN
+}
+
 enum ApprovalStatus {
   PENDING
   APPROVED
@@ -451,6 +469,8 @@ model Report {
   checksumSha256      String?      @map("checksum_sha256")
   requiredPermissions String[]     @default([]) @map("required_permissions")
   filtersJson         Json         @map("filters_json")
+  idempotencyKey      String?      @map("idempotency_key")
+  requestHash         String?      @map("request_hash")
   expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(6)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -458,6 +478,7 @@ model Report {
   ownerUser User      @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   workflow  Workflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull)
 
+  @@unique([ownerUserId, idempotencyKey])
   @@index([ownerUserId, createdAt(sort: Desc)])
   @@index([workflowId])
   @@map("reports")
@@ -491,8 +512,9 @@ model Workflow {
   createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  ownerUser      User               @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  ownerUser      User                @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   steps          WorkflowStep[]
+  executions     WorkflowExecution[]
   approvals      WorkflowApproval[]
   auditLogs      AuditLog[]
   purchaseOrders PurchaseOrder[]
@@ -530,7 +552,8 @@ model WorkflowStep {
   createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  workflow     Workflow              @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  stepAttempts WorkflowStepAttempt[]
 
   @@unique([workflowId, stepIndex])
   @@unique([workflowId, logicalStepId])
@@ -538,6 +561,65 @@ model WorkflowStep {
   @@index([workflowId, status])
   @@index([status])
   @@map("workflow_steps")
+}
+
+model WorkflowExecution {
+  id                String          @id @default(uuid()) @db.Uuid
+  workflowId        String          @map("workflow_id") @db.Uuid
+  ownerUserId       String          @map("owner_user_id") @db.Uuid
+  triggeredByUserId String          @map("triggered_by_user_id") @db.Uuid
+  idempotencyKey    String?         @map("idempotency_key")
+  planHash          String          @map("plan_hash")
+  planVersion       Int             @map("plan_version")
+  status            ExecutionStatus @default(CLAIMED)
+  currentStepIndex  Int?            @map("current_step_index")
+  pausedAtStepId    String?         @map("paused_at_step_id")
+  cancelRequestedAt DateTime?       @map("cancel_requested_at") @db.Timestamptz(6)
+  cancelReason      String?         @map("cancel_reason") @db.Text
+  leaseOwner        String          @map("lease_owner")
+  leaseExpiresAt    DateTime        @map("lease_expires_at") @db.Timestamptz(6)
+  deadlineAt        DateTime        @map("deadline_at") @db.Timestamptz(6)
+  failureCategory   String?         @map("failure_category")
+  failureCode       String?         @map("failure_code")
+  failureMessage    String?         @map("failure_message") @db.Text
+  startedAt         DateTime        @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt       DateTime?       @map("completed_at") @db.Timestamptz(6)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workflow     Workflow              @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  stepAttempts WorkflowStepAttempt[]
+
+  @@unique([workflowId, idempotencyKey])
+  @@index([workflowId, createdAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
+  @@map("workflow_executions")
+}
+
+model WorkflowStepAttempt {
+  id                String           @id @default(uuid()) @db.Uuid
+  executionId       String           @map("execution_id") @db.Uuid
+  workflowStepId    String           @map("workflow_step_id") @db.Uuid
+  attemptNumber     Int              @map("attempt_number")
+  actionId          String           @map("action_id")
+  status            StepStatus       @default(RUNNING)
+  outcome           ExecutionOutcome @default(NOT_EXECUTED)
+  resolvedInputJson Json             @map("resolved_input_json")
+  outputJson        Json?            @map("output_json")
+  errorCode         String?          @map("error_code")
+  errorCategory     String?          @map("error_category")
+  errorMessage      String?          @map("error_message") @db.Text
+  idempotencyKey    String           @map("idempotency_key")
+  durationMs        Int?             @map("duration_ms")
+  startedAt         DateTime         @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt       DateTime?        @map("completed_at") @db.Timestamptz(6)
+
+  execution    WorkflowExecution @relation(fields: [executionId], references: [id], onDelete: Restrict)
+  workflowStep WorkflowStep      @relation(fields: [workflowStepId], references: [id], onDelete: Restrict)
+
+  @@unique([executionId, workflowStepId, attemptNumber])
+  @@index([workflowStepId, attemptNumber])
+  @@map("workflow_step_attempts")
 }
 
 model WorkflowApproval {

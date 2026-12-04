@@ -80,6 +80,10 @@ export const listInventoryQuerySchema = createPaginatedQuerySchema({
     categoryId: uuidSchema.optional(),
     categorySlug: z.string().trim().max(80).optional(),
     supplierId: uuidSchema.optional(),
+    supplierIds: z
+      .union([z.array(uuidSchema), z.string().transform((s) => s.split(",").filter(Boolean))])
+      .pipe(z.array(uuidSchema).min(1).max(20))
+      .optional(),
     stockStatus: z.enum(STOCK_STATUS_VALUES).optional(),
     zeroOnly: z
       .enum(["true", "false"])

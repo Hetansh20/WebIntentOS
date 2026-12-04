@@ -21,6 +21,9 @@ import {
   interpretIntentResponseSchema,
   planWorkflowRequestSchema,
   planWorkflowResponseDataSchema,
+  workflowCancelRequestSchema,
+  workflowExecuteRequestSchema,
+  workflowExecutionResultSchema,
   lowStockQuerySchema,
   paymentFailureAnalysisRequestSchema,
   priceConfirmRequestSchema,
@@ -918,6 +921,86 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
             "404": { description: "Workflow not found" },
             "409": { description: "Invalid workflow state or concurrent planning conflict" },
             "422": { description: "No feasible plan, search limit reached, or invalid intent" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/execute": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+              description: "UUID of the owned planned workflow in VALIDATING or AWAITING_APPROVAL state",
+            },
+          ],
+          summary:
+            "Execute a validated workflow plan deterministically, pausing in AWAITING_APPROVAL before any approval-gated EXECUTE step and transitioning to VERIFYING when steps succeed (Requires workflows:create + ownership + CSRF)",
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: toSchema(workflowExecuteRequestSchema),
+              },
+            },
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(workflowExecutionResultSchema) },
+                  },
+                },
+              },
+              description:
+                "Workflow execution reached VERIFYING, PAUSED_FOR_APPROVAL (AWAITING_APPROVAL), FAILED, BLOCKED, or CANCELLED.",
+            },
+            "400": commonErrorResponses["400"],
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": { description: "Workflow not found" },
+            "409": { description: "Concurrent claim conflict, version mismatch, or invalid state" },
+            "422": { description: "Plan invalid, missing, or binding failure" },
+            "504": { description: "Execution deadline exceeded" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/cancel": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+              description: "UUID of the owned executing workflow",
+            },
+          ],
+          summary:
+            "Request cooperative cancellation of an active workflow execution (Requires workflows:create + ownership + CSRF)",
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: toSchema(workflowCancelRequestSchema),
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Cancellation requested" },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": { description: "Workflow not found" },
+            "409": { description: "No active execution to cancel" },
           },
         },
       },

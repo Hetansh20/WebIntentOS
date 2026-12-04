@@ -8,7 +8,6 @@ import type {
   ActionRiskLevel,
   ActionSideEffect,
   ActionVerificationStrategy,
-  DatasetCompleteness,
   OptimalityClassification,
   PermissionCode,
   PlanTerminationReason,

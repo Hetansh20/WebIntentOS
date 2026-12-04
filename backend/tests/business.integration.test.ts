@@ -30,6 +30,8 @@ const testDbUrl = assertSafeTestDatabaseUrl({
 async function cleanAllTables(): Promise<void> {
   const prisma = getPrismaClient();
   await prisma.auditLog.deleteMany();
+  await prisma.workflowStepAttempt.deleteMany();
+  await prisma.workflowExecution.deleteMany();
   await prisma.workflowApproval.deleteMany();
   await prisma.workflowStep.deleteMany();
   await prisma.report.deleteMany();

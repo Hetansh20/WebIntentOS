@@ -20,6 +20,8 @@ async function cleanTestTables(): Promise<void> {
   const prisma = getPrismaClient();
   // Clean in reverse dependency order without touching schema or migrations
   await prisma.auditLog.deleteMany();
+  await prisma.workflowStepAttempt.deleteMany();
+  await prisma.workflowExecution.deleteMany();
   await prisma.workflowApproval.deleteMany();
   await prisma.workflowStep.deleteMany();
   await prisma.report.deleteMany();

@@ -86,6 +86,8 @@ describe("Phase 07 Real PostgreSQL Intent API, Persistence & Non-Mutation Suite 
     await assertConnectedTestDatabaseIdentity(prisma);
 
     await prisma.auditLog.deleteMany();
+    await prisma.workflowStepAttempt.deleteMany();
+    await prisma.workflowExecution.deleteMany();
     await prisma.workflowApproval.deleteMany();
     await prisma.workflowStep.deleteMany();
     await prisma.report.deleteMany();
@@ -129,6 +131,8 @@ describe("Phase 07 Real PostgreSQL Intent API, Persistence & Non-Mutation Suite 
   beforeEach(async () => {
     const prisma = getPrismaClient();
     await prisma.auditLog.deleteMany();
+    await prisma.workflowStepAttempt.deleteMany();
+    await prisma.workflowExecution.deleteMany();
     await prisma.workflowStep.deleteMany();
     await prisma.workflow.deleteMany();
     await prisma.user.updateMany({ data: { isActive: true } });

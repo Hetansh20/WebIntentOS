@@ -33,6 +33,8 @@ import { IntentsController } from "./modules/intents/intents.controller.js";
 import { createIntentsRouter } from "./modules/intents/intents.routes.js";
 import { IntentsService } from "./modules/intents/intents.service.js";
 import { createPlannerEngine } from "./engines/planner/planner.factory.js";
+import { ExecutionController } from "./modules/workflows/execution.controller.js";
+import { ExecutionService } from "./modules/workflows/execution.service.js";
 import { PlanningController } from "./modules/workflows/planning.controller.js";
 import { createWorkflowsRouter } from "./modules/workflows/planning.routes.js";
 import { PlanningService } from "./modules/workflows/planning.service.js";
@@ -220,9 +222,19 @@ export function createApp(options: CreateAppOptions = {}): Express {
         executionContextResolver,
       });
       const planningService = new PlanningService(options.prisma, plannerEngine, logger);
+      const executionService = new ExecutionService({
+        prisma: options.prisma,
+        registry: actionRegistry,
+        permissionEngine: authRuntime.permissionEngine,
+        logger,
+      });
       app.use(
         "/api/v1/workflows",
-        createWorkflowsRouter(new PlanningController(planningService), authRuntime),
+        createWorkflowsRouter(
+          new PlanningController(planningService),
+          authRuntime,
+          new ExecutionController(executionService),
+        ),
       );
     }
 

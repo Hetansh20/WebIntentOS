@@ -6,6 +6,7 @@ import {
   type ScopedFact,
   type WorkflowPlan,
 } from "@intentflow/shared";
+import { arePortTypesCompatible } from "../action-registry/action-bindings.js";
 import type { ActionRegistry } from "../action-registry/action-registry.js";
 import type { PermissionEngine } from "../permissions/permission.engine.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
@@ -190,21 +191,34 @@ export function validateWorkflowPlan(params: {
       }
     }
 
-    // Verify symbolic bindings and edge agreement
-    const edgeSourcesForStep = new Set(
-      plan.edges.filter((e) => e.toStepId === step.stepId).map((e) => e.fromStepId),
-    );
+    // Verify symbolic bindings, dependsOnStepIndices, and edge agreement (IF-050)
+    const incomingEdges = plan.edges.filter((e) => e.toStepId === step.stepId);
+    const edgeSourcesForStep = new Set(incomingEdges.map((e) => e.fromStepId));
     const declaredSources = new Set(step.dependsOnStepIds);
     if (!isDeepStrictEqual([...edgeSourcesForStep].sort(), [...declaredSources].sort())) {
       errors.push(`Step '${step.stepId}' dependsOnStepIds disagrees with plan edges.`);
     }
+    const expectedIndices = [...declaredSources]
+      .map((id) => stepMap.get(id)?.stepIndex)
+      .filter((idx): idx is number => idx !== undefined)
+      .sort((a, b) => a - b);
+    if (!isDeepStrictEqual([...step.dependsOnStepIndices].sort((a, b) => a - b), expectedIndices)) {
+      errors.push(`Step '${step.stepId}' dependsOnStepIndices disagrees with dependsOnStepIds.`);
+    }
 
+    const expectedReqByTarget = new Map(
+      groundedMatch.symbolicBindings.map((req) => [req.targetInput, req]),
+    );
     const seenTargets = new Set<string>();
+    const actualBindingByTarget = new Map<string, (typeof step.symbolicBindings)[number]>();
+
     for (const binding of step.symbolicBindings) {
       if (seenTargets.has(binding.targetInput)) {
         errors.push(`Duplicate target binding '${binding.targetInput}' on '${step.stepId}'.`);
       }
       seenTargets.add(binding.targetInput);
+      actualBindingByTarget.set(binding.targetInput, binding);
+
       if (Object.prototype.hasOwnProperty.call(step.concreteInput, binding.targetInput)) {
         errors.push(
           `Conflicting concrete and symbolic binding '${binding.targetInput}' on '${step.stepId}'.`,
@@ -213,13 +227,112 @@ export function validateWorkflowPlan(params: {
       if (binding.scopeId !== step.scopeId) {
         errors.push(`Binding scope '${binding.scopeId}' mismatches step scope '${step.scopeId}'.`);
       }
+
+      const expectedReq = expectedReqByTarget.get(binding.targetInput);
+      if (!expectedReq) {
+        errors.push(
+          `Unexpected symbolic binding '${binding.targetInput}' on '${step.stepId}' not present in grounded action.`,
+        );
+      } else {
+        if (binding.portType !== expectedReq.requiredPortType) {
+          errors.push(
+            `Symbolic binding '${binding.targetInput}' portType '${binding.portType}' mismatches expected '${expectedReq.requiredPortType}'.`,
+          );
+        }
+        if (binding.scopeId !== expectedReq.scopeId) {
+          errors.push(
+            `Symbolic binding '${binding.targetInput}' scopeId '${binding.scopeId}' mismatches expected '${expectedReq.scopeId}'.`,
+          );
+        }
+      }
+
       const sourceStep = stepMap.get(binding.sourceStepId);
       if (!sourceStep || sourceStep.stepIndex >= step.stepIndex) {
         errors.push(
           `Binding source '${binding.sourceStepId}' is missing or does not precede '${step.stepId}'.`,
         );
-      } else if (!edgeSourcesForStep.has(sourceStep.stepId)) {
-        errors.push(`Missing dependency edge from '${sourceStep.stepId}' to '${step.stepId}'.`);
+      } else {
+        if (sourceStep.actionId !== binding.sourceActionId) {
+          errors.push(
+            `Binding sourceActionId '${binding.sourceActionId}' mismatches step '${sourceStep.stepId}' action '${sourceStep.actionId}'.`,
+          );
+        }
+        if (!edgeSourcesForStep.has(sourceStep.stepId)) {
+          errors.push(`Missing dependency edge from '${sourceStep.stepId}' to '${step.stepId}'.`);
+        }
+        if (
+          expectedReq &&
+          !sourceStep.expectedEffects.some(
+            (ef) => ef.predicate === expectedReq.requiredFactPredicate && ef.scopeId === expectedReq.scopeId,
+          )
+        ) {
+          errors.push(
+            `Binding source step '${sourceStep.stepId}' does not produce required fact '${expectedReq.requiredFactPredicate}' in scope '${expectedReq.scopeId}'.`,
+          );
+        }
+        if (registry.has(sourceStep.actionId)) {
+          const sourceMeta = registry.getPublicMetadata(sourceStep.actionId);
+          const sourcePort = sourceMeta.outputPorts.find((p) => p.key === binding.sourceOutput);
+          const targetPort = meta.inputPorts.find((p) => p.key === binding.targetInput);
+          if (!sourcePort) {
+            errors.push(
+              `Binding sourceOutput '${binding.sourceOutput}' is not exposed by '${sourceStep.actionId}'.`,
+            );
+          } else if (!targetPort) {
+            errors.push(
+              `Binding targetInput '${binding.targetInput}' is not an input port of '${step.actionId}'.`,
+            );
+          } else {
+            const portCompatible =
+              arePortTypesCompatible(sourcePort.type, targetPort.type) ||
+              (targetPort.type === "CONFIRMATION_ID" &&
+                sourcePort.type === "MUTATION_PREVIEW_RESULT");
+            if (!portCompatible || targetPort.type !== binding.portType) {
+              errors.push(
+                `Incompatible port binding '${sourceStep.actionId}.${sourcePort.key}' (${sourcePort.type}) -> '${step.actionId}.${targetPort.key}' (${targetPort.type} vs ${binding.portType}).`,
+              );
+            }
+          }
+        }
+      }
+
+      const matchingDataEdge = incomingEdges.some(
+        (e) =>
+          e.edgeType === "DATA_DEPENDENCY" &&
+          e.fromStepId === binding.sourceStepId &&
+          e.portType === binding.portType &&
+          e.sourceOutput === binding.sourceOutput &&
+          e.targetInput === binding.targetInput,
+      );
+      if (!matchingDataEdge) {
+        errors.push(
+          `Missing matching DATA_DEPENDENCY edge for binding '${binding.sourceStepId}.${binding.sourceOutput}' -> '${step.stepId}.${binding.targetInput}'.`,
+        );
+      }
+    }
+
+    for (const req of groundedMatch.symbolicBindings) {
+      if (!actualBindingByTarget.has(req.targetInput)) {
+        errors.push(
+          `Missing required symbolic binding '${req.targetInput}' on step '${step.stepId}' (${step.actionId}).`,
+        );
+      }
+    }
+
+    for (const edge of incomingEdges) {
+      if (edge.edgeType === "DATA_DEPENDENCY") {
+        const matched = step.symbolicBindings.some(
+          (b) =>
+            b.sourceStepId === edge.fromStepId &&
+            b.targetInput === edge.targetInput &&
+            b.sourceOutput === edge.sourceOutput &&
+            b.portType === edge.portType,
+        );
+        if (!matched) {
+          errors.push(
+            `Orphan or mismatched DATA_DEPENDENCY edge from '${edge.fromStepId}' to '${step.stepId}'.`,
+          );
+        }
       }
     }
 
