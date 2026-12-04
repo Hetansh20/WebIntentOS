@@ -279,3 +279,5 @@ export * from "./planning/index.js";
 export * from "./execution/index.js";
 export * from "./approvals/index.js";
 export * from "./clarifications/index.js";
+export * from "./recovery/index.js";
+export * from "./verification/index.js";

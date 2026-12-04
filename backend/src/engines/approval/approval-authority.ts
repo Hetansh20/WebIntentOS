@@ -1,5 +1,5 @@
 import { ACTION_ERROR_CODES, APPROVAL_ERROR_CODES, type ActionId } from "@intentflow/shared";
-import { createInternalTxToken } from "../../business/tx-bridge.js";
+import { createInternalTxToken, revokeInternalTxToken } from "../../business/tx-bridge.js";
 import type { Prisma, PrismaClient } from "../../generated/prisma/client.js";
 import { ActionRegistryError } from "../action-registry/action-registry.errors.js";
 import type { ActionExecutionContext, ApprovalAuthority } from "../action-registry/action.types.js";
@@ -106,7 +106,9 @@ export class DatabaseApprovalAuthority implements ApprovalAuthority {
           claimToken: ctx.claimToken,
           planHash: ctx.planHash,
           planVersion: ctx.planVersion,
+          cancelRequestedAt: null,
           status: { in: ["CLAIMED", "RUNNING"] },
+          workflow: { status: { not: "CANCELLED" } },
         },
         select: { id: true },
       });
@@ -210,7 +212,12 @@ export class DatabaseApprovalAuthority implements ApprovalAuthority {
         txToken,
       });
 
-      const result = await params.invokeHandler(txCtx);
+      let result: TOutput;
+      try {
+        result = await params.invokeHandler(txCtx);
+      } finally {
+        revokeInternalTxToken(txToken);
+      }
 
       await tx.workflowApproval.update({
         where: { id: approval.id },

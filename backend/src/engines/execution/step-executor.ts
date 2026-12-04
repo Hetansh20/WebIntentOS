@@ -9,6 +9,10 @@ import { ActionRegistryError } from "../action-registry/action-registry.errors.j
 import type { ActionRegistry } from "../action-registry/action-registry.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
 import type { ExecutionDeadlineController } from "./execution-deadline.js";
+import type {
+  AllowedFailureInjectionScenario,
+  ControlledFailureInjector,
+} from "../recovery/failure-injector.js";
 import { ExecutionError } from "./execution.errors.js";
 
 export interface StepAttemptCompletionRecord {
@@ -120,6 +124,8 @@ export async function executePlanStepWithRetries(params: {
   onAttemptCompleted: (attemptId: string, record: StepAttemptCompletionRecord) => Promise<void>;
   onMarkReconciliationRequired: (attemptId: string, message: string) => Promise<void>;
   deriveCompleteness?: (actionId: string, output: Record<string, unknown>) => string;
+  failureInjector?: ControlledFailureInjector;
+  simulateFailure?: AllowedFailureInjectionScenario;
 }): Promise<StepExecutionResult> {
   const { step, registry, deadline } = params;
   const meta = registry.getPublicMetadata(step.actionId);
@@ -151,25 +157,34 @@ export async function executePlanStepWithRetries(params: {
     await params.onAttemptInvocationStarted(attemptId);
 
     const attemptStart = Date.now();
-    const res = await registry.executeWithOutcome<Record<string, unknown>>(
-      step.actionId,
-      params.resolvedInput,
-      {
-        actor: params.actor,
-        correlationId: params.correlationId,
-        workflowId: params.workflowId,
-        executionId: params.executionId,
-        claimToken: params.claimToken,
-        planHash: params.planHash,
-        planVersion: params.planVersion,
-        stepId: step.stepId,
-        workflowStepId: params.workflowStepId,
-        attemptId,
-        idempotencyKey: stepIdempotencyKey,
-        approvalEvidenceId: params.approvalEvidenceId,
-        signal: deadline.signal,
-      },
-    );
+    const injected = params.failureInjector?.shouldInjectBeforeExecution({
+      scenario: params.simulateFailure,
+      actionId: step.actionId,
+      attemptNumber: attempt,
+      actorRole: params.actor.role,
+      operationKey: `${params.executionId}:${step.stepId}`,
+    });
+    const res = injected?.inject
+      ? { outcome: "FAILED_CONFIRMED_NO_EFFECT" as const, error: injected.error }
+      : await registry.executeWithOutcome<Record<string, unknown>>(
+          step.actionId,
+          params.resolvedInput,
+          {
+            actor: params.actor,
+            correlationId: params.correlationId,
+            workflowId: params.workflowId,
+            executionId: params.executionId,
+            claimToken: params.claimToken,
+            planHash: params.planHash,
+            planVersion: params.planVersion,
+            stepId: step.stepId,
+            workflowStepId: params.workflowStepId,
+            attemptId,
+            idempotencyKey: stepIdempotencyKey,
+            approvalEvidenceId: params.approvalEvidenceId,
+            signal: deadline.signal,
+          },
+        );
     const durationMs = Math.max(0, Date.now() - attemptStart);
     totalDurationMs += durationMs;
     lastOutcome = res.outcome;

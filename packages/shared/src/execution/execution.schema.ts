@@ -100,6 +100,7 @@ export const workflowExecuteRequestSchema = z
     idempotencyKey: idempotencyKeySchema.optional(),
     expectedPlanVersion: z.number().int().min(1).optional(),
     deadlineMs: z.number().int().min(100).max(120_000).optional(),
+    simulateFailure: z.enum(["REPORT_TRANSIENT_PRE_WRITE", "READ_TRANSIENT_ONCE"]).optional(),
   })
   .strict();
 

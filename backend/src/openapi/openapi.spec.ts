@@ -26,6 +26,10 @@ import {
   approvalDecisionResponseSchema,
   submitClarificationRequestSchema,
   submitClarificationResponseSchema,
+  recoverWorkflowRequestSchema,
+  workflowRecoveryResponseDtoSchema,
+  verifyWorkflowRequestSchema,
+  workflowVerificationRunDtoSchema,
   workflowCancelRequestSchema,
   workflowExecuteRequestSchema,
   workflowExecutionResultSchema,
@@ -1183,6 +1187,148 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
             "403": commonErrorResponses["403"],
             "404": commonErrorResponses["404"],
             "409": { description: "Clarification revision conflict or already resolved" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/recovery": {
+        get: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary:
+            "Inspect persisted failure recovery attempts, reconciliation status, and retry eligibility",
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(workflowRecoveryResponseDtoSchema) },
+                  },
+                },
+              },
+              description: "Recovery attempts and decision state",
+            },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/recover": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary:
+            "Evaluate failure classification, reconcile unknown outcomes, and execute bounded safe checkpoint continuation",
+          requestBody: {
+            required: false,
+            content: { "application/json": { schema: toSchema(recoverWorkflowRequestSchema) } },
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(workflowRecoveryResponseDtoSchema) },
+                  },
+                },
+              },
+              description:
+                "Recovery decision, reconciliation result, and optional continued execution",
+            },
+            "400": commonErrorResponses["400"],
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+            "409": { description: "Recovery claim conflict or invalid state" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/verification": {
+        get: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary: "Inspect latest independent state verification run and per-step checks",
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(workflowVerificationRunDtoSchema) },
+                  },
+                },
+              },
+              description: "Latest verification run",
+            },
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/verify": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          summary:
+            "Run independent PostgreSQL/artifact state verification and transition workflow to COMPLETED only when all mandatory goals verify",
+          requestBody: {
+            required: false,
+            content: { "application/json": { schema: toSchema(verifyWorkflowRequestSchema) } },
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(workflowVerificationRunDtoSchema) },
+                  },
+                },
+              },
+              description: "Verification run result and final workflow status",
+            },
+            "400": commonErrorResponses["400"],
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": commonErrorResponses["404"],
+            "409": { description: "Verification claim conflict or cancelled workflow" },
           },
         },
       },

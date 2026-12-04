@@ -85,7 +85,36 @@ enum VerificationStatus {
   PENDING
   PASSED
   MISMATCH
+  INCONCLUSIVE
+  UNAVAILABLE
+  BLOCKED
   NOT_REQUIRED
+}
+
+enum RecoveryDecision {
+  RETRY_SAFE
+  RECONCILE_FIRST
+  RESUME_FROM_CHECKPOINT
+  REQUIRE_NEW_APPROVAL
+  REQUIRE_CLARIFICATION
+  REPLAN_REQUIRED
+  STOP_UNAUTHORIZED
+  STOP_PERMANENT_FAILURE
+  STOP_RETRY_EXHAUSTED
+  STOP_OUTCOME_UNKNOWN
+  CANCELLED
+  NO_RECOVERY_NEEDED
+}
+
+enum RecoveryStatus {
+  PENDING
+  SCHEDULED
+  IN_PROGRESS
+  SUCCEEDED
+  EXHAUSTED
+  BLOCKED
+  CANCELLED
+  FAILED
 }
 
 enum StepStatus {
@@ -528,8 +557,10 @@ model Workflow {
   steps          WorkflowStep[]
   executions     WorkflowExecution[]
   approvals      WorkflowApproval[]
-  clarifications WorkflowClarification[]
-  auditLogs      AuditLog[]
+  clarifications   WorkflowClarification[]
+  recoveryAttempts WorkflowRecoveryAttempt[]
+  verifications    WorkflowVerification[]
+  auditLogs        AuditLog[]
   purchaseOrders PurchaseOrder[]
   reports        Report[]
 
@@ -735,4 +766,91 @@ model AuditLog {
   @@index([actorUserId, createdAt])
   @@index([eventType])
   @@map("audit_logs")
+}
+
+model WorkflowRecoveryAttempt {
+  id                         String           @id @default(uuid()) @db.Uuid
+  workflowId                 String           @map("workflow_id") @db.Uuid
+  executionId                String           @map("execution_id") @db.Uuid
+  planHash                   String           @map("plan_hash")
+  planVersion                Int              @map("plan_version")
+  logicalStepId              String           @map("logical_step_id")
+  workflowStepId             String?          @map("workflow_step_id") @db.Uuid
+  failedAttemptId            String?          @map("failed_attempt_id") @db.Uuid
+  actionId                   String           @map("action_id")
+  attemptNumber              Int              @map("attempt_number")
+  maxAttempts                Int              @map("max_attempts")
+  failureCategory            String           @map("failure_category")
+  outcomeClassification      String           @map("outcome_classification")
+  decision                   RecoveryDecision
+  status                     RecoveryStatus   @default(PENDING)
+  reason                     String           @db.Text
+  reconciliationStatus       String?          @map("reconciliation_status")
+  reconciliationEvidenceJson Json?            @map("reconciliation_evidence_json")
+  claimToken                 String?          @map("claim_token")
+  nextRetryAt                DateTime?        @map("next_retry_at") @db.Timestamptz(6)
+  backoffMs                  Int?             @map("backoff_ms")
+  resolvedAt                 DateTime?        @map("resolved_at") @db.Timestamptz(6)
+  createdAt                  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+
+  @@index([workflowId, createdAt(sort: Desc)])
+  @@index([executionId, logicalStepId])
+  @@index([status, nextRetryAt])
+  @@map("workflow_recovery_attempts")
+}
+
+model WorkflowVerification {
+  id                         String                     @id @default(uuid()) @db.Uuid
+  workflowId                 String                     @map("workflow_id") @db.Uuid
+  executionId                String                     @map("execution_id") @db.Uuid
+  planHash                   String                     @map("plan_hash")
+  planVersion                Int                        @map("plan_version")
+  status                     VerificationStatus         @default(PENDING)
+  allMandatoryGoalsSatisfied Boolean                    @default(false) @map("all_mandatory_goals_satisfied")
+  summary                    String                     @db.Text
+  requiredGoalsJson          Json                       @map("required_goals_json")
+  verifiedGoalsJson          Json                       @map("verified_goals_json")
+  mismatchedGoalsJson        Json                       @map("mismatched_goals_json")
+  inconclusiveChecksJson     Json                       @map("inconclusive_checks_json")
+  claimToken                 String?                    @map("claim_token")
+  startedAt                  DateTime                   @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt                DateTime?                  @map("completed_at") @db.Timestamptz(6)
+  createdAt                  DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workflow Workflow                   @relation(fields: [workflowId], references: [id], onDelete: Restrict)
+  checks   WorkflowStepVerification[]
+
+  @@index([workflowId, createdAt(sort: Desc)])
+  @@index([executionId, planHash, planVersion])
+  @@map("workflow_verifications")
+}
+
+model WorkflowStepVerification {
+  id                String             @id @default(uuid()) @db.Uuid
+  verificationRunId String             @map("verification_run_id") @db.Uuid
+  workflowId        String             @map("workflow_id") @db.Uuid
+  executionId       String             @map("execution_id") @db.Uuid
+  planHash          String             @map("plan_hash")
+  planVersion       Int                @map("plan_version")
+  logicalStepId     String             @map("logical_step_id")
+  actionId          String             @map("action_id")
+  strategy          String             @map("strategy")
+  requiredGoal      String             @map("required_goal")
+  status            VerificationStatus
+  expectedStateJson Json               @map("expected_state_json")
+  observedStateJson Json               @map("observed_state_json")
+  operationRefJson  Json?              @map("operation_ref_json")
+  explanation       String             @db.Text
+  observedAt        DateTime           @default(now()) @map("observed_at") @db.Timestamptz(6)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  verificationRun WorkflowVerification @relation(fields: [verificationRunId], references: [id], onDelete: Cascade)
+
+  @@index([verificationRunId])
+  @@index([workflowId, executionId])
+  @@map("workflow_step_verifications")
 }

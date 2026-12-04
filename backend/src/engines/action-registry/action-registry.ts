@@ -60,9 +60,6 @@ function hasCommitEvidence(def: AnyActionDefinition, rawOutput: unknown): boolea
     return false;
   }
   const obj = rawOutput as Record<string, unknown>;
-  if (obj.__commitConfirmed === true) {
-    return true;
-  }
   if (def.sideEffect === "ARTIFACT_CREATION") {
     const report = obj.report as Record<string, unknown> | undefined;
     const desc = obj.artifactDescriptor as Record<string, unknown> | undefined;

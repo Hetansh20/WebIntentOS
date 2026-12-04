@@ -139,6 +139,14 @@ export class ApprovalRepository {
         );
       }
 
+      if (workflow.status !== "AWAITING_APPROVAL") {
+        throw new ApprovalError(
+          409,
+          APPROVAL_ERROR_CODES.APPROVAL_NOT_PENDING,
+          `Workflow status '${workflow.status}' is not awaiting approval.`,
+        );
+      }
+
       const approval = await tx.workflowApproval.findFirst({
         where: {
           workflowId: params.workflowId,
@@ -298,6 +306,14 @@ export class ApprovalRepository {
           403,
           APPROVAL_ERROR_CODES.APPROVAL_ACCESS_DENIED,
           "You do not have permission to reject this workflow.",
+        );
+      }
+
+      if (workflow.status !== "AWAITING_APPROVAL") {
+        throw new ApprovalError(
+          409,
+          APPROVAL_ERROR_CODES.APPROVAL_NOT_PENDING,
+          `Workflow status '${workflow.status}' is not awaiting approval.`,
         );
       }
 

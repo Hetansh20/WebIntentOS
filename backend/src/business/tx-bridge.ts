@@ -14,3 +14,9 @@ export function resolveInternalTx(token: unknown): Prisma.TransactionClient | un
   }
   return INTERNAL_TX_MAP.get(token);
 }
+
+export function revokeInternalTxToken(token: unknown): void {
+  if (typeof token === "object" && token !== null) {
+    INTERNAL_TX_MAP.delete(token);
+  }
+}

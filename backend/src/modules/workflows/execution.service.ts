@@ -7,6 +7,10 @@ import type { ActionRegistry } from "../../engines/action-registry/action-regist
 import { WorkflowExecutionEngine } from "../../engines/execution/execution.engine.js";
 import type { PermissionEngine } from "../../engines/permissions/permission.engine.js";
 import type { AuthenticatedUser } from "../../engines/permissions/permission.types.js";
+import type {
+  AllowedFailureInjectionScenario,
+  ControlledFailureInjector,
+} from "../../engines/recovery/failure-injector.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { AppLogger } from "../../utils/logger.js";
 import { ExecutionRepository } from "./execution.repository.js";
@@ -17,12 +21,14 @@ export class ExecutionService {
   private readonly repository: ExecutionRepository;
   private readonly engine: WorkflowExecutionEngine;
   private readonly logger: AppLogger;
+  private readonly failureInjector?: ControlledFailureInjector;
 
   constructor(params: {
     prisma: PrismaClient;
     registry: ActionRegistry;
     permissionEngine: PermissionEngine;
     logger: AppLogger;
+    failureInjector?: ControlledFailureInjector;
   }) {
     this.repository = new ExecutionRepository(params.prisma);
     this.engine = new WorkflowExecutionEngine({
@@ -30,6 +36,7 @@ export class ExecutionService {
       permissionEngine: params.permissionEngine,
     });
     this.logger = params.logger;
+    this.failureInjector = params.failureInjector;
   }
 
   async executeWorkflow(params: {
@@ -78,6 +85,9 @@ export class ExecutionService {
       startedAt: claim.startedAt,
       persistence: this.repository.createPersistenceAdapter(),
       signal: params.signal,
+      failureInjector: this.failureInjector,
+      simulateFailure: params.request.simulateFailure as
+        AllowedFailureInjectionScenario | undefined,
     });
   }
 

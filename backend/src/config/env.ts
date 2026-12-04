@@ -196,3 +196,18 @@ export function parseAllowedOrigins(appOrigin: string): string[] {
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0 && origin !== "*");
 }
+
+export interface FailureInjectionEnvConfig {
+  enabled: boolean;
+}
+
+export function parseFailureInjectionEnv(
+  rawEnv: NodeJS.ProcessEnv = process.env,
+): FailureInjectionEnvConfig {
+  const nodeEnv = rawEnv.NODE_ENV ?? "development";
+  const enabled = rawEnv.DEMO_FAILURE_INJECTION_ENABLED === "true";
+  if (nodeEnv === "production" && enabled) {
+    throw new Error("DEMO_FAILURE_INJECTION_ENABLED cannot be true in production.");
+  }
+  return { enabled: nodeEnv !== "production" && enabled };
+}

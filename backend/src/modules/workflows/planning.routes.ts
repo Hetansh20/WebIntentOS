@@ -4,6 +4,8 @@ import type { ApprovalController } from "./approval.controller.js";
 import type { ClarificationController } from "./clarification.controller.js";
 import type { ExecutionController } from "./execution.controller.js";
 import type { PlanningController } from "./planning.controller.js";
+import type { RecoveryController } from "./recovery.controller.js";
+import type { VerificationController } from "./verification.controller.js";
 
 export function createWorkflowsRouter(
   controller: PlanningController,
@@ -11,6 +13,8 @@ export function createWorkflowsRouter(
   executionController?: ExecutionController,
   approvalController?: ApprovalController,
   clarificationController?: ClarificationController,
+  recoveryController?: RecoveryController,
+  verificationController?: VerificationController,
 ): Router {
   const router = Router();
 
@@ -82,6 +86,38 @@ export function createWorkflowsRouter(
       authContext.requireCsrf,
       authContext.requirePermission("workflows:create"),
       clarificationController.submitClarification,
+    );
+  }
+
+  if (recoveryController) {
+    router.get(
+      "/:workflowId/recovery",
+      authContext.requireAuth,
+      authContext.requirePermission("workflows:read_own"),
+      recoveryController.getRecovery,
+    );
+    router.post(
+      "/:workflowId/recover",
+      authContext.requireAuth,
+      authContext.requireCsrf,
+      authContext.requirePermission("workflows:create"),
+      recoveryController.recoverWorkflow,
+    );
+  }
+
+  if (verificationController) {
+    router.get(
+      "/:workflowId/verification",
+      authContext.requireAuth,
+      authContext.requirePermission("workflows:read_own"),
+      verificationController.getVerification,
+    );
+    router.post(
+      "/:workflowId/verify",
+      authContext.requireAuth,
+      authContext.requireCsrf,
+      authContext.requirePermission("workflows:create"),
+      verificationController.verifyWorkflow,
     );
   }
 

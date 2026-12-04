@@ -9,9 +9,11 @@ import type { ApiErrorResponse } from "@intentflow/shared";
 import {
   parseAiEnv,
   parseAllowedOrigins,
+  parseFailureInjectionEnv,
   type AiEnvConfig,
   type AuthEnvConfig,
 } from "./config/env.js";
+import { ControlledFailureInjector } from "./engines/recovery/failure-injector.js";
 import { checkDatabaseReadiness } from "./database/client.js";
 import { createDatabaseExecutionContextResolver } from "./engines/action-registry/action-context.js";
 import { createActionRegistry } from "./engines/action-registry/action-registry.factory.js";
@@ -42,6 +44,10 @@ import { ExecutionService } from "./modules/workflows/execution.service.js";
 import { PlanningController } from "./modules/workflows/planning.controller.js";
 import { createWorkflowsRouter } from "./modules/workflows/planning.routes.js";
 import { PlanningService } from "./modules/workflows/planning.service.js";
+import { RecoveryController } from "./modules/workflows/recovery.controller.js";
+import { RecoveryService } from "./modules/workflows/recovery.service.js";
+import { VerificationController } from "./modules/workflows/verification.controller.js";
+import { VerificationService } from "./modules/workflows/verification.service.js";
 import { SystemController } from "./modules/system/system.controller.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { SystemService, type DatabaseReadinessProbe } from "./modules/system/system.service.js";
@@ -71,6 +77,7 @@ export interface CreateAppOptions {
   enableApiDocs?: boolean;
   auth?: AuthAppOptions;
   intent?: IntentAppOptions;
+  failureInjectionEnabled?: boolean;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -226,11 +233,21 @@ export function createApp(options: CreateAppOptions = {}): Express {
         executionContextResolver,
       });
       const planningService = new PlanningService(options.prisma, plannerEngine, logger);
+      const failureInjectionConfig =
+        options.failureInjectionEnabled !== undefined
+          ? parseFailureInjectionEnv({
+              NODE_ENV: nodeEnv,
+              DEMO_FAILURE_INJECTION_ENABLED: options.failureInjectionEnabled ? "true" : "false",
+            })
+          : parseFailureInjectionEnv(process.env);
+      const failureInjector = new ControlledFailureInjector(failureInjectionConfig);
+
       const executionService = new ExecutionService({
         prisma: options.prisma,
         registry: actionRegistry,
         permissionEngine: authRuntime.permissionEngine,
         logger,
+        failureInjector,
       });
       const approvalService = new ApprovalService({
         prisma: options.prisma,
@@ -243,6 +260,16 @@ export function createApp(options: CreateAppOptions = {}): Express {
         permissionEngine: authRuntime.permissionEngine,
         planningService,
       });
+      const recoveryService = new RecoveryService({
+        prisma: options.prisma,
+        registry: actionRegistry,
+        permissionEngine: authRuntime.permissionEngine,
+        executionService,
+      });
+      const verificationService = new VerificationService({
+        prisma: options.prisma,
+        permissionEngine: authRuntime.permissionEngine,
+      });
       app.use(
         "/api/v1/workflows",
         createWorkflowsRouter(
@@ -251,6 +278,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
           new ExecutionController(executionService),
           new ApprovalController(approvalService),
           new ClarificationController(clarificationService),
+          new RecoveryController(recoveryService),
+          new VerificationController(verificationService),
         ),
       );
     }

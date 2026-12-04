@@ -17,6 +17,10 @@ import { topologicalSortSteps } from "../planner/dependency-graph.js";
 import { computeCanonicalPlanHash } from "../planner/plan-hash.js";
 import { validateWorkflowPlan } from "../planner/plan-validator.js";
 import { computeActionRegistryVersion } from "../planner/planner.engine.js";
+import type {
+  AllowedFailureInjectionScenario,
+  ControlledFailureInjector,
+} from "../recovery/failure-injector.js";
 import { createExecutionDeadlineController } from "./execution-deadline.js";
 import { ExecutionError } from "./execution.errors.js";
 import { resolveStepRuntimeInput } from "./runtime-binding-resolver.js";
@@ -314,6 +318,8 @@ export class WorkflowExecutionEngine {
     startedAt: Date;
     persistence: ExecutionPersistenceAdapter;
     signal?: AbortSignal;
+    failureInjector?: ControlledFailureInjector;
+    simulateFailure?: AllowedFailureInjectionScenario;
   }): Promise<WorkflowExecutionResult> {
     const deadline = createExecutionDeadlineController({
       deadlineMs: params.deadlineMs,
@@ -593,6 +599,8 @@ export class WorkflowExecutionEngine {
               message,
             ),
           deriveCompleteness: deriveActualOutputCompleteness,
+          failureInjector: params.failureInjector,
+          simulateFailure: params.simulateFailure,
         });
 
         await params.persistence.markStepCompleted({
