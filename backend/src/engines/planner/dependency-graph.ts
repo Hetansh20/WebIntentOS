@@ -94,27 +94,45 @@ export function buildDependencyGraphAndSteps(
           classification: "INTERNAL",
         });
       }
-      let matchedProducer:
-        { stepId: string; stepIndex: number; candidate: GroundedActionCandidate } | undefined;
+      const matchingProducers: Array<{
+        stepId: string;
+        stepIndex: number;
+        candidate: GroundedActionCandidate;
+      }> = [];
       for (const producer of factProducers.values()) {
-        if (
-          producer.candidate.effects.some((e) => e.predicate === req.requiredFactPredicate) &&
-          producer.candidate.outputPorts.some((p) => p.type === req.requiredPortType)
-        ) {
-          matchedProducer = producer;
-          break;
+        const hasScopedFact = producer.candidate.effects.some(
+          (e) => e.predicate === req.requiredFactPredicate && e.scopeId === req.scopeId,
+        );
+        const hasCompatiblePort = producer.candidate.outputPorts.some(
+          (p) =>
+            p.type === req.requiredPortType ||
+            (req.requiredPortType === "CONFIRMATION_ID" && p.type === "MUTATION_PREVIEW_RESULT"),
+        );
+        if (hasScopedFact && hasCompatiblePort) {
+          matchingProducers.push(producer);
         }
       }
-      if (!matchedProducer) {
+      if (matchingProducers.length === 0) {
         throw new PlannerError({
           statusCode: 422,
           code: PLAN_ERROR_CODES.PLAN_NO_FEASIBLE_PLAN,
-          message: `Could not bind input '${req.targetInput}' (${req.requiredPortType}) for '${candidate.actionId}'.`,
+          message: `Could not bind input '${req.targetInput}' (${req.requiredPortType}) for '${candidate.actionId}' within scope '${req.scopeId}'.`,
           classification: "VALIDATION",
         });
       }
+      if (matchingProducers.length > 1) {
+        throw new PlannerError({
+          statusCode: 422,
+          code: PLAN_ERROR_CODES.PLAN_VALIDATION_FAILED,
+          message: `Ambiguous producer bindings (${matchingProducers.length}) for '${req.targetInput}' on '${candidate.actionId}'.`,
+          classification: "VALIDATION",
+        });
+      }
+      const matchedProducer = matchingProducers[0]!;
       const sourcePort = matchedProducer.candidate.outputPorts.find(
-        (p) => p.type === req.requiredPortType,
+        (p) =>
+          p.type === req.requiredPortType ||
+          (req.requiredPortType === "CONFIRMATION_ID" && p.type === "MUTATION_PREVIEW_RESULT"),
       )!;
       resolvedBindings.push({
         targetInput: req.targetInput,

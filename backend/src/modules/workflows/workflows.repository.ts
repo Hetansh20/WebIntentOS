@@ -16,6 +16,8 @@ export interface WorkflowForPlanningRecord {
   planJson: Prisma.JsonValue | null;
   totalPlannedCost: number | null;
   version: number;
+  nonPendingStepCount: number;
+  approvalCount: number;
 }
 
 export class WorkflowsRepository {
@@ -26,7 +28,7 @@ export class WorkflowsRepository {
   }
 
   async findWorkflowForPlanning(workflowId: string): Promise<WorkflowForPlanningRecord | null> {
-    return this.prisma.workflow.findUnique({
+    const wf = await this.prisma.workflow.findUnique({
       where: { id: workflowId },
       select: {
         id: true,
@@ -37,8 +39,34 @@ export class WorkflowsRepository {
         planJson: true,
         totalPlannedCost: true,
         version: true,
+        _count: {
+          select: {
+            approvals: true,
+          },
+        },
       },
     });
+    if (!wf) return null;
+
+    const nonPendingStepCount = await this.prisma.workflowStep.count({
+      where: {
+        workflowId,
+        status: { not: "PENDING" },
+      },
+    });
+
+    return {
+      id: wf.id,
+      ownerUserId: wf.ownerUserId,
+      status: wf.status,
+      intentType: wf.intentType,
+      interpretedGoalJson: wf.interpretedGoalJson,
+      planJson: wf.planJson,
+      totalPlannedCost: wf.totalPlannedCost,
+      version: wf.version,
+      nonPendingStepCount,
+      approvalCount: wf._count.approvals,
+    };
   }
 
   async recordAccessDenied(params: {
@@ -77,17 +105,39 @@ export class WorkflowsRepository {
     failureMessage?: string;
   }): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      // Guard against any non-PENDING execution steps or approval records
+      const [nonPendingSteps, existingApprovals] = await Promise.all([
+        tx.workflowStep.count({
+          where: { workflowId: params.workflowId, status: { not: "PENDING" } },
+        }),
+        tx.workflowApproval.count({
+          where: { workflowId: params.workflowId },
+        }),
+      ]);
+      if (nonPendingSteps > 0 || existingApprovals > 0) {
+        throw new PlannerError({
+          statusCode: 409,
+          code: PLAN_ERROR_CODES.PLAN_CONFLICT,
+          message: "Cannot modify plan after execution steps or approval records exist.",
+          classification: "CONFLICT",
+        });
+      }
+
+      const isPlanned = params.outcome === "PLANNED" && params.plan !== null;
       const updated = await tx.workflow.updateMany({
         where: {
           id: params.workflowId,
           ownerUserId: params.ownerUserId,
           version: params.expectedVersion,
-          status: { in: ["PLANNING", "AWAITING_APPROVAL"] },
+          status: { in: ["PLANNING", "VALIDATING", "AWAITING_APPROVAL"] },
         },
         data: {
           status: params.workflowStatus,
-          planJson: params.plan ? (params.plan as unknown as Prisma.InputJsonValue) : undefined,
-          totalPlannedCost: params.plan ? Math.round(params.plan.totalCost) : null,
+          // IF-049: Never leave stale executable planJson when replan fails or is blocked
+          planJson: isPlanned
+            ? (params.plan as unknown as Prisma.InputJsonValue)
+            : (null as unknown as Prisma.InputJsonValue),
+          totalPlannedCost: isPlanned ? Math.round(params.plan!.totalCost) : null,
           failureCategory: params.failureCode ? "PLANNING" : null,
           failureCode: params.failureCode ?? null,
           failureMessage: params.failureMessage ?? null,
@@ -104,10 +154,12 @@ export class WorkflowsRepository {
         });
       }
 
-      if (params.outcome === "PLANNED" && params.plan) {
-        await tx.workflowStep.deleteMany({
-          where: { workflowId: params.workflowId },
-        });
+      // Only delete PENDING steps; never delete historical non-PENDING steps
+      await tx.workflowStep.deleteMany({
+        where: { workflowId: params.workflowId, status: "PENDING" },
+      });
+
+      if (isPlanned && params.plan) {
         await tx.workflowStep.createMany({
           data: params.plan.steps.map((step) => ({
             workflowId: params.workflowId,
@@ -147,7 +199,7 @@ export class WorkflowsRepository {
               : params.outcome === "PERMISSION_DENIED"
                 ? "DENIED"
                 : "FAILED",
-          detailsJson: (params.plan
+          detailsJson: (isPlanned && params.plan
             ? {
                 planHash: params.plan.planHash,
                 totalCost: params.plan.totalCost,

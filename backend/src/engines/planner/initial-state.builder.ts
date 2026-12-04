@@ -5,13 +5,20 @@ import { buildFactKey } from "./state-key.js";
 
 /**
  * Constructs initial abstract planning state strictly from verified interpretation-time facts.
- * Never pre-populates future execution outputs or approval grants.
+ * A non-empty resolved productIds array only establishes COMPLETE_SELECTION when no broader
+ * category/attribute filter scope is present (preventing partial-page IDs from satisfying bulk scopes).
  */
 export function buildInitialPlanningState(intent: NormalizedIntent): PlanningState {
   const facts = new Map<string, ScopedFact>();
   const scopes = buildIntentDomainScopes(intent);
 
-  if (intent.resolvedEntities.productIds.length > 0) {
+  const hasBulkProductFilter =
+    typeof intent.normalizedFilters.categorySlug === "string" ||
+    typeof intent.normalizedFilters.isPremium === "boolean" ||
+    typeof intent.normalizedFilters.isActive === "boolean" ||
+    typeof intent.normalizedFilters.search === "string";
+
+  if (intent.resolvedEntities.productIds.length > 0 && !hasBulkProductFilter) {
     const fact: ScopedFact = {
       predicate: "PRODUCTS_RESOLVED",
       domain: "PRODUCTS",

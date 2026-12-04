@@ -135,17 +135,17 @@ export function decomposeIntentToGoals(intent: NormalizedIntent): PlanningGoal[]
         break;
       case "PRODUCT_PRICE_UPDATE":
         addFact(factMap, {
-          predicate: "PRODUCTS_RESOLVED",
+          predicate: "PRICE_PREVIEW_AVAILABLE",
           domain: "PRODUCTS",
           scopeId: scopes.productScopeId,
-          completeness: "COMPLETE_SELECTION",
+          completeness: "VALIDATED_FILTER_SCOPE",
           qualifiers: {},
         });
         addFact(factMap, {
           predicate: "PRODUCT_PRICES_UPDATED",
           domain: "PRODUCTS",
           scopeId: scopes.productScopeId,
-          completeness: "COMPLETE_SELECTION",
+          completeness: "VALIDATED_FILTER_SCOPE",
           qualifiers: {},
         });
         break;
@@ -180,6 +180,13 @@ export function decomposeIntentToGoals(intent: NormalizedIntent): PlanningGoal[]
         addFact(factMap, {
           predicate: "REPLENISHMENT_CALCULATED",
           domain: "INVENTORY",
+          scopeId: scopes.inventoryScopeId,
+          completeness: "COMPLETE_SELECTION",
+          qualifiers: {},
+        });
+        addFact(factMap, {
+          predicate: "PURCHASE_ORDER_PREVIEW_AVAILABLE",
+          domain: "PURCHASE_ORDERS",
           scopeId: scopes.inventoryScopeId,
           completeness: "COMPLETE_SELECTION",
           qualifiers: {},

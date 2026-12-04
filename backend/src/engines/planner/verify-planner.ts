@@ -21,11 +21,13 @@ import { computeCanonicalPlanHash } from "./plan-hash.js";
 import { runDijkstraSearch } from "./dijkstra-search.js";
 import { DEFAULT_PLANNER_LIMITS } from "./planner.types.js";
 
-const ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[]> = {
+/**
+ * Canonical RBAC permissions matching prisma/seed/rbac.seed.ts (IF-046).
+ */
+const CANONICAL_ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[]> = {
   ADMIN: [...PERMISSION_CODES],
   MANAGER: [
     "products:read",
-    "products:update_price",
     "inventory:read",
     "suppliers:read",
     "orders:read",
@@ -41,7 +43,6 @@ const ROLE_PERMISSIONS: Record<RoleCode, readonly PermissionCode[]> = {
     "inventory:read",
     "suppliers:read",
     "orders:read",
-    "payments:read",
     "sales:read",
     "workflows:create",
   ],
@@ -53,13 +54,58 @@ function makeActor(role: RoleCode): AuthenticatedUser {
     email: `${role.toLowerCase()}@intentflow.demo`,
     name: role,
     role,
-    permissions: [...ROLE_PERMISSIONS[role]],
+    permissions: [...CANONICAL_ROLE_PERMISSIONS[role]],
     sessionId: randomUUID(),
     sessionVersion: 1,
   };
 }
 
-async function main() {
+export interface MandatoryPlannerCheck {
+  caseId: string;
+  expectedActions: string[];
+  expectedApproval: boolean;
+}
+
+export const MANDATORY_PLANNER_CASES: readonly MandatoryPlannerCheck[] = [
+  {
+    caseId: "eval-01",
+    expectedActions: ["payments.analyze_failures", "payments.search", "reports.generate"],
+    expectedApproval: false,
+  },
+  {
+    caseId: "eval-02",
+    expectedActions: [
+      "inventory.calculate_reorder",
+      "purchase_orders.create_draft",
+      "purchase_orders.create_draft",
+    ],
+    expectedApproval: true,
+  },
+  {
+    caseId: "eval-03",
+    expectedActions: ["products.update_price", "products.update_price"],
+    expectedApproval: true,
+  },
+  {
+    caseId: "eval-04",
+    expectedActions: ["sales.compare", "sales.get_summary"],
+    expectedApproval: false,
+  },
+  {
+    caseId: "eval-07",
+    expectedActions: ["reports.generate"],
+    expectedApproval: false,
+  },
+  {
+    caseId: "eval-08",
+    expectedActions: ["payments.search"],
+    expectedApproval: false,
+  },
+];
+
+export async function runPlannerVerification(
+  casesToVerify: readonly MandatoryPlannerCheck[] = MANDATORY_PLANNER_CASES,
+) {
   const permissionEngine = new PermissionEngine();
   const offlinePrisma = {
     category: {
@@ -90,31 +136,36 @@ async function main() {
     executionContextResolver: staticResolver,
   });
 
-  // 1. Verify synthetic Dijkstra correctness (greedy trap: 1-step cost 10 vs 2-step cost 4)
+  // 1. Offline synthetic step-constrained Dijkstra check (IF-043)
   const edges: Record<string, Array<{ to: string; cost: number; id: string }>> = {
-    START: [
-      { to: "GOAL", cost: 10, id: "direct-expensive" },
-      { to: "MID", cost: 2, id: "step-a" },
+    S: [
+      { to: "A", cost: 1, id: "s-a" },
+      { to: "X", cost: 3, id: "s-x" },
     ],
-    MID: [{ to: "GOAL", cost: 2, id: "step-b" }],
-    GOAL: [],
+    A: [{ to: "X", cost: 1, id: "a-x" }],
+    X: [{ to: "G", cost: 1, id: "x-g" }],
+    G: [],
   };
   const dijkstraCheck = runDijkstraSearch({
-    initialState: "START",
+    initialState: "S",
     getStateKey: (s) => s,
-    isGoal: (s) => s === "GOAL",
+    isGoal: (s) => s === "G",
     getTransitions: (s) => edges[s] ?? [],
     applyTransition: (_s, e) => e.to,
     getCost: (e) => e.cost,
     getTieBreakKey: (e) => e.id,
-    limits: DEFAULT_PLANNER_LIMITS,
+    limits: { ...DEFAULT_PLANNER_LIMITS, maxStepsPerPlan: 2 },
   });
-  if (dijkstraCheck.status !== "FOUND" || dijkstraCheck.totalCost !== 4) {
-    throw new Error(`Dijkstra synthetic check failed: cost=${dijkstraCheck.totalCost}`);
+  if (
+    dijkstraCheck.status !== "FOUND" ||
+    dijkstraCheck.totalCost !== 4 ||
+    dijkstraCheck.path.map((e) => e.id).join(">") !== "s-x>x-g"
+  ) {
+    throw new Error(`Constrained Dijkstra counterexample failed: cost=${dijkstraCheck.totalCost}`);
   }
 
-  // 2. Verify canonical ready-for-planning cases from evaluation fixtures
-  const cases = loadEvaluationCases().filter((c) => c.expectedStatus === "READY_FOR_PLANNING");
+  // 2. Explicit mandatory canonical cases (fail closed if any case is missing or skipped)
+  const allCases = loadEvaluationCases();
   const entityResolver = new IntentEntityResolver(services, permissionEngine);
   const referenceInstant = captureReferenceInstant(
     new FixedReferenceClock("2026-12-02T12:00:00.000Z"),
@@ -122,77 +173,97 @@ async function main() {
 
   let plannedCount = 0;
   let lastHash = "";
-  for (const row of cases.slice(0, 6)) {
+
+  for (const spec of casesToVerify) {
+    const row = allCases.find((c) => c.id === spec.caseId);
+    if (!row) {
+      throw new Error(`Mandatory planner verification case '${spec.caseId}' is missing.`);
+    }
     const actor = makeActor(row.role);
+    const workflowId = randomUUID();
     const validation = await validateAndNormalizeIntent({
       providerOutput: row.providerSample,
       referenceInstant,
       actor,
       businessCtx: { actor, correlationId: randomUUID() },
-      workflowId: randomUUID(),
+      workflowId,
       registry,
       permissionEngine,
       entityResolver,
       promptVersion: INTENT_PROMPT_VERSION,
-      providerId: "verify-static",
+      providerId: "verify-offline",
       modelId: "none",
     });
 
-    if (validation.interpretationStatus === "READY_FOR_PLANNING" && validation.intent) {
-      const workflowId = randomUUID();
-      const result = await planner.planWorkflow({
-        workflowId,
-        ownerUserId: actor.userId,
-        trustedIntent: validation.intent as NormalizedIntent,
-        ctx: { actor, correlationId: randomUUID(), workflowId },
-      });
-      if (result.outcome !== "PLANNED" || !result.plan || !result.plan.validation.valid) {
-        throw new Error(`Planner failed for case ${row.id}: ${result.outcome}`);
-      }
-      const recomputedHash = computeCanonicalPlanHash({
-        schemaVersion: result.plan.schemaVersion,
-        workflowId: result.plan.workflowId,
-        objectiveType: result.plan.objectiveType,
-        referenceTimestampIso: result.plan.referenceTimestampIso,
-        registryVersion: result.plan.registryVersion,
-        costModelVersion: result.plan.costModelVersion,
-        goals: result.plan.goals,
-        steps: result.plan.steps,
-        edges: result.plan.edges,
-        totalCost: result.plan.totalCost,
-        optimization: result.plan.optimization,
-        alternatives: result.plan.alternatives,
-        explanation: result.plan.explanation,
-        approvalRequirements: result.plan.approvalRequirements,
-        executionConstraints: result.plan.executionConstraints,
-      });
-      if (recomputedHash !== result.plan.planHash) {
-        throw new Error(`Plan hash mismatch for case ${row.id}`);
-      }
-      lastHash = recomputedHash;
-      plannedCount += 1;
+    if (validation.interpretationStatus !== "READY_FOR_PLANNING" || !validation.intent) {
+      throw new Error(
+        `Mandatory case '${spec.caseId}' failed intent readiness: ${validation.interpretationStatus}`,
+      );
     }
+
+    const result = await planner.planWorkflow({
+      workflowId,
+      ownerUserId: actor.userId,
+      trustedIntent: validation.intent as NormalizedIntent,
+      ctx: { actor, correlationId: randomUUID(), workflowId },
+    });
+    if (result.outcome !== "PLANNED" || !result.plan || !result.plan.validation.valid) {
+      throw new Error(`Planner failed for mandatory case '${spec.caseId}': ${result.outcome}`);
+    }
+
+    const actualActions = result.plan.steps.map((s) => s.actionId);
+    if ([...actualActions].sort().join(",") !== [...spec.expectedActions].sort().join(",")) {
+      throw new Error(
+        `Case '${spec.caseId}' action mismatch: expected [${spec.expectedActions.join(",")}], got [${actualActions.join(",")}]`,
+      );
+    }
+    const hasApproval = result.plan.approvalRequirements.length > 0;
+    if (hasApproval !== spec.expectedApproval) {
+      throw new Error(
+        `Case '${spec.caseId}' approval mismatch: expected ${spec.expectedApproval}, got ${hasApproval}`,
+      );
+    }
+
+    const recomputedHash = computeCanonicalPlanHash(result.plan);
+    if (recomputedHash !== result.plan.planHash) {
+      throw new Error(`Plan hash mismatch for case '${spec.caseId}'`);
+    }
+    lastHash = recomputedHash;
+    plannedCount += 1;
   }
 
-  console.log(
-    JSON.stringify(
-      {
-        verified: true,
-        algorithm: "DIJKSTRA",
-        registeredActionsCount: registry.list().length,
-        syntheticOracleCost: dijkstraCheck.totalCost,
-        plannedCanonicalCases: plannedCount,
-        samplePlanHashPrefix: lastHash.slice(0, 16),
-      },
-      null,
-      2,
-    ),
-  );
+  if (plannedCount !== casesToVerify.length) {
+    throw new Error(`Expected ${casesToVerify.length} verified cases, got ${plannedCount}`);
+  }
+
+  return {
+    verified: true,
+    mode: "OFFLINE_SYNTHETIC_AND_CANONICAL_CONTRACTS",
+    algorithm: "DIJKSTRA",
+    registeredActionsCount: registry.list().length,
+    constrainedCounterexampleCost: dijkstraCheck.totalCost,
+    plannedCanonicalCases: plannedCount,
+    samplePlanHashPrefix: lastHash.slice(0, 16),
+  };
 }
 
-main().catch((err) => {
-  console.error(
-    JSON.stringify({ verified: false, error: err instanceof Error ? err.message : String(err) }),
-  );
-  process.exitCode = 1;
-});
+const isDirectRun =
+  typeof process !== "undefined" &&
+  process.argv[1] &&
+  process.argv[1].replace(/\\/g, "/").endsWith("verify-planner.ts");
+
+if (isDirectRun) {
+  runPlannerVerification()
+    .then((summary) => {
+      console.log(JSON.stringify(summary, null, 2));
+    })
+    .catch((err) => {
+      console.error(
+        JSON.stringify({
+          verified: false,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      process.exitCode = 1;
+    });
+}

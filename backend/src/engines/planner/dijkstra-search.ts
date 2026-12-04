@@ -1,6 +1,6 @@
 import { PLAN_ERROR_CODES } from "@intentflow/shared";
 import { PlannerError } from "./planner.errors.js";
-import type { DijkstraSearchParams, DijkstraSearchResult } from "./planner.types.js";
+import type { DijkstraSearchParams, DijkstraSearchResult, PlannerLimits } from "./planner.types.js";
 import { MinPriorityQueue } from "./priority-queue.js";
 
 interface QueueEntry<TState, TAction> {
@@ -23,9 +23,47 @@ function compareEntries<TState, TAction>(
   return a.stateKey.localeCompare(b.stateKey);
 }
 
+/**
+ * Returns true if label `existing` dominates `candidate` for step-constrained shortest-path:
+ * existing has <= cost AND <= stepCount (with deterministic tie-break when both are equal).
+ */
+function dominates<TState, TAction>(
+  existing: QueueEntry<TState, TAction>,
+  candidate: QueueEntry<TState, TAction>,
+): boolean {
+  if (existing.cost < candidate.cost && existing.stepCount <= candidate.stepCount) return true;
+  if (existing.cost <= candidate.cost && existing.stepCount < candidate.stepCount) return true;
+  if (existing.cost === candidate.cost && existing.stepCount === candidate.stepCount) {
+    return compareEntries(existing, candidate) <= 0;
+  }
+  return false;
+}
+
+function assertValidLimits(limits: PlannerLimits): void {
+  const fields: Array<[string, number, number]> = [
+    ["maxExpandedStates", limits.maxExpandedStates, 1],
+    ["maxGeneratedTransitions", limits.maxGeneratedTransitions, 1],
+    ["maxStepsPerPlan", limits.maxStepsPerPlan, 1],
+    ["maxCandidatesPerState", limits.maxCandidatesPerState, 1],
+    ["maxAlternatives", limits.maxAlternatives, 0],
+    ["timeoutMs", limits.timeoutMs, 1],
+  ];
+  for (const [name, value, min] of fields) {
+    if (!Number.isFinite(value) || value < min) {
+      throw new PlannerError({
+        statusCode: 500,
+        code: PLAN_ERROR_CODES.PLAN_VALIDATION_FAILED,
+        message: `Invalid planner limit '${name}': ${String(value)}.`,
+        classification: "INTERNAL",
+      });
+    }
+  }
+}
+
 export function runDijkstraSearch<TState, TAction>(
   params: DijkstraSearchParams<TState, TAction>,
 ): DijkstraSearchResult<TAction> {
+  assertValidLimits(params.limits);
   const nowMs = params.nowMs ?? (() => performance.now());
   const startMs = nowMs();
 
@@ -40,14 +78,15 @@ export function runDijkstraSearch<TState, TAction>(
   };
 
   const queue = new MinPriorityQueue<QueueEntry<TState, TAction>>(compareEntries);
-  const bestKnown = new Map<string, QueueEntry<TState, TAction>>();
-  bestKnown.set(initialKey, initialEntry);
+  const nondominated = new Map<string, Array<QueueEntry<TState, TAction>>>();
+  nondominated.set(initialKey, [initialEntry]);
   queue.push(initialEntry);
 
   let expandedStates = 0;
   let generatedTransitions = 0;
   let prunedTransitions = 0;
-  let truncatedBySearchBound = false;
+  let truncatedByStepLimit = false;
+  let truncatedByCandidateCap = false;
 
   while (!queue.isEmpty()) {
     if (nowMs() - startMs >= params.limits.timeoutMs) {
@@ -65,17 +104,16 @@ export function runDijkstraSearch<TState, TAction>(
     }
 
     const current = queue.pop()!;
-    const bestForKey = bestKnown.get(current.stateKey);
-    if (bestForKey && compareEntries(current, bestForKey) > 0) {
+    const activeLabels = nondominated.get(current.stateKey);
+    if (!activeLabels || !activeLabels.includes(current)) {
       continue;
     }
 
     if (params.isGoal(current.state)) {
+      const truncated = truncatedByStepLimit || truncatedByCandidateCap;
       return {
         status: "FOUND",
-        optimality: truncatedBySearchBound
-          ? "FEASIBLE_BOUNDED_SEARCH_LIMIT"
-          : "PROVEN_WITHIN_SUPPORTED_GRAPH",
+        optimality: truncated ? "FEASIBLE_BOUNDED_SEARCH_LIMIT" : "PROVEN_WITHIN_SUPPORTED_GRAPH",
         terminationReason: "GOAL_REACHED",
         path: current.path,
         totalCost: current.cost,
@@ -101,7 +139,7 @@ export function runDijkstraSearch<TState, TAction>(
     }
 
     if (current.stepCount >= params.limits.maxStepsPerPlan) {
-      truncatedBySearchBound = true;
+      truncatedByStepLimit = true;
       prunedTransitions += 1;
       continue;
     }
@@ -113,7 +151,7 @@ export function runDijkstraSearch<TState, TAction>(
     );
     const transitions =
       rawTransitions.length > params.limits.maxCandidatesPerState
-        ? ((truncatedBySearchBound = true),
+        ? ((truncatedByCandidateCap = true),
           rawTransitions.slice(0, params.limits.maxCandidatesPerState))
         : rawTransitions;
 
@@ -142,11 +180,20 @@ export function runDijkstraSearch<TState, TAction>(
         });
       }
 
+      const nextCumulativeCost = current.cost + edgeCost;
+      if (!Number.isFinite(nextCumulativeCost)) {
+        throw new PlannerError({
+          statusCode: 500,
+          code: PLAN_ERROR_CODES.PLAN_REGISTRY_INVALID,
+          message: "Cumulative path cost overflowed finite bounds.",
+          classification: "INTERNAL",
+        });
+      }
+
       generatedTransitions += 1;
       const nextState = params.applyTransition(current.state, action);
       const nextStateKey = params.getStateKey(nextState);
 
-      // Prevent zero-progress cycles / self-loops
       if (nextStateKey === current.stateKey) {
         prunedTransitions += 1;
         continue;
@@ -156,7 +203,7 @@ export function runDijkstraSearch<TState, TAction>(
       const nextEntry: QueueEntry<TState, TAction> = {
         state: nextState,
         stateKey: nextStateKey,
-        cost: current.cost + edgeCost,
+        cost: nextCumulativeCost,
         stepCount: current.stepCount + 1,
         tieBreakChain: current.tieBreakChain
           ? `${current.tieBreakChain}>${nextTieKey}`
@@ -164,20 +211,37 @@ export function runDijkstraSearch<TState, TAction>(
         path: [...current.path, action],
       };
 
-      const existingBest = bestKnown.get(nextStateKey);
-      if (!existingBest || compareEntries(nextEntry, existingBest) < 0) {
-        bestKnown.set(nextStateKey, nextEntry);
-        queue.push(nextEntry);
-      } else {
+      const existing = nondominated.get(nextStateKey) ?? [];
+      if (existing.some((label) => dominates(label, nextEntry))) {
         prunedTransitions += 1;
+        continue;
       }
+
+      const retained = existing.filter((label) => !dominates(nextEntry, label));
+      retained.push(nextEntry);
+      nondominated.set(nextStateKey, retained);
+      queue.push(nextEntry);
     }
+  }
+
+  if (truncatedByStepLimit || truncatedByCandidateCap) {
+    return {
+      status: "LIMIT_REACHED",
+      optimality: "BOUNDED_SEARCH_TRUNCATED",
+      terminationReason: truncatedByStepLimit ? "MAX_STEPS_PER_PLAN" : "MAX_GENERATED_TRANSITIONS",
+      path: [],
+      totalCost: 0,
+      expandedStates,
+      generatedTransitions,
+      prunedTransitions,
+      elapsedMs: Math.max(0, Math.round(nowMs() - startMs)),
+    };
   }
 
   return {
     status: "NO_FEASIBLE_SOLUTION",
-    optimality: truncatedBySearchBound ? "BOUNDED_SEARCH_TRUNCATED" : "NO_FEASIBLE_SOLUTION",
-    terminationReason: truncatedBySearchBound ? "MAX_STEPS_PER_PLAN" : "GRAPH_EXHAUSTED",
+    optimality: "NO_FEASIBLE_SOLUTION",
+    terminationReason: "GRAPH_EXHAUSTED",
     path: [],
     totalCost: 0,
     expandedStates,

@@ -29,11 +29,11 @@ function makeActor(
   };
 }
 
-function priceUpdateIntent(): NormalizedIntent {
+function priceUpdateIntent(workflowId: string = randomUUID()): NormalizedIntent {
   return {
     schemaVersion: "1.0",
     interpretationId: randomUUID(),
-    workflowId: randomUUID(),
+    workflowId,
     referenceTimestampIso: "2026-12-02T12:00:00.000Z",
     businessTimezone: "Asia/Kolkata",
     objectiveType: "PRODUCT_PRICE_UPDATE",
@@ -109,7 +109,7 @@ describe("Phase 08 Planner Security, Ownership, Revocation & Non-Execution Suite
     const denied = await planner.planWorkflow({
       workflowId: wf1,
       ownerUserId: viewer.userId,
-      trustedIntent: priceUpdateIntent(),
+      trustedIntent: priceUpdateIntent(wf1),
       ctx: { actor: viewer, correlationId: randomUUID(), workflowId: wf1 },
     });
     expect(denied.outcome).toBe("PERMISSION_DENIED");
@@ -172,7 +172,7 @@ describe("Phase 08 Planner Security, Ownership, Revocation & Non-Execution Suite
     const validResult = await planner.planWorkflow({
       workflowId: wfId,
       ownerUserId: actor.userId,
-      trustedIntent: priceUpdateIntent(),
+      trustedIntent: priceUpdateIntent(wfId),
       ctx: { actor, correlationId: randomUUID(), workflowId: wfId },
     });
     expect(validResult.outcome).toBe("PLANNED");

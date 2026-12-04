@@ -14,23 +14,29 @@ const KNOWN_PRECONDITION_CLASSES = new Set([
   "RESOURCE_STATE",
 ]);
 
-function matchesFact(
+function matchesFactStrictly(
   fact: ScopedFact,
   precondition: ActionPrecondition,
   candidateScopeId: string,
+  candidateDomain: string,
 ): boolean {
   if (fact.predicate !== precondition.factType) {
     return false;
   }
-  // Scope-compatible if exact scope match or cross-domain report/supplier dependency
-  if (fact.scopeId === candidateScopeId) {
-    return true;
+  if (fact.scopeId !== candidateScopeId) {
+    return false;
   }
-  return (
-    precondition.factType === "REPORT_GENERATED" ||
-    precondition.factType === "SUPPLIERS_RESOLVED" ||
-    precondition.factType === "REPLENISHMENT_CALCULATED"
-  );
+  // Paginated results cannot satisfy mutation/comparison/report completeness dependencies
+  if (
+    fact.completeness === "BOUNDED_PAGE" &&
+    (candidateDomain === "PURCHASE_ORDERS" ||
+      candidateDomain === "REPORTS" ||
+      precondition.factType === "PRODUCTS_RESOLVED" ||
+      precondition.factType === "REPLENISHMENT_CALCULATED")
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function evaluatePreconditions(
@@ -38,6 +44,7 @@ export function evaluatePreconditions(
   state: PlanningState,
 ): PreconditionEvaluationResult {
   let requiresFutureApproval = candidate.approvalPolicy === "REQUIRED";
+  const isExecuteMode = candidate.concreteInput.mode === "EXECUTE";
 
   for (const precondition of candidate.preconditions) {
     if (!KNOWN_PRECONDITION_CLASSES.has(precondition.preconditionClass)) {
@@ -53,13 +60,20 @@ export function evaluatePreconditions(
       continue;
     }
 
-    if (!precondition.required) {
+    // In EXECUTE mode, preview fact must already exist in state
+    const isRequired =
+      precondition.required ||
+      (isExecuteMode &&
+        (precondition.factType === "PRICE_PREVIEW_AVAILABLE" ||
+          precondition.factType === "PURCHASE_ORDER_PREVIEW_AVAILABLE"));
+
+    if (!isRequired) {
       continue;
     }
 
     let found = false;
     for (const fact of state.facts.values()) {
-      if (matchesFact(fact, precondition, candidate.scopeId)) {
+      if (matchesFactStrictly(fact, precondition, candidate.scopeId, candidate.domain)) {
         found = true;
         break;
       }

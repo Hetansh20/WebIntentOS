@@ -19,6 +19,7 @@ import type { GroundedActionCandidate, PlanningState } from "./planner.types.js"
 
 export function buildValidatedWorkflowPlan(params: {
   workflowId: string;
+  ownerUserId: string;
   intent: NormalizedIntent;
   goals: readonly PlanningGoal[];
   initialState: PlanningState;
@@ -39,7 +40,7 @@ export function buildValidatedWorkflowPlan(params: {
       stepId: s.stepId,
       actionId: s.actionId,
       approvalPolicy: s.approvalPolicy,
-      reason: `Action '${s.actionId}' performs '${s.sideEffect}' and requires explicit human approval before Phase 10 execution.`,
+      reason: `Action '${s.actionId}' (${String(s.concreteInput.mode ?? "EXECUTE")}) performs '${s.sideEffect}' and requires explicit human approval before Phase 10 execution.`,
       approvalStatus: "FUTURE_APPROVAL_REQUIRED",
     }));
 
@@ -62,6 +63,8 @@ export function buildValidatedWorkflowPlan(params: {
   const planWithoutHashAndValidation: Omit<WorkflowPlan, "planHash" | "validation"> = {
     schemaVersion: PLANNING_SCHEMA_VERSION,
     workflowId: params.workflowId,
+    ownerUserId: params.ownerUserId,
+    intentFingerprint: params.intent.canonicalScopeFingerprint,
     objectiveType: params.intent.objectiveType,
     referenceTimestampIso: params.intent.referenceTimestampIso,
     registryVersion: params.registryVersion,

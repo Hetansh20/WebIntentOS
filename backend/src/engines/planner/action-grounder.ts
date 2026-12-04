@@ -1,12 +1,14 @@
-import type {
-  ActionId,
-  NormalizedIntent,
-  PlanningGoal,
-  PublicActionMetadata,
-  ScopedFact,
+import {
+  PLAN_ERROR_CODES,
+  type ActionId,
+  type NormalizedIntent,
+  type PlanningGoal,
+  type PublicActionMetadata,
+  type ScopedFact,
 } from "@intentflow/shared";
 import type { ActionRegistry } from "../action-registry/action-registry.js";
 import { buildIntentDomainScopes } from "./goal-decomposer.js";
+import { PlannerError } from "./planner.errors.js";
 import type { GroundedActionCandidate, SymbolicBindingRequirement } from "./planner.types.js";
 
 function mapNumberFilter(intent: NormalizedIntent): {
@@ -36,6 +38,7 @@ function mapNumberFilter(intent: NormalizedIntent): {
 }
 
 function buildCandidateFromMeta(params: {
+  registry: ActionRegistry;
   meta: PublicActionMetadata;
   candidateKey: string;
   domain: string;
@@ -43,8 +46,26 @@ function buildCandidateFromMeta(params: {
   concreteInput: Record<string, unknown>;
   effects: ScopedFact[];
   symbolicBindings?: SymbolicBindingRequirement[];
+  extraPreconditions?: GroundedActionCandidate["preconditions"][number][];
+  requiresFutureApprovalOverride?: boolean;
 }): GroundedActionCandidate {
-  const { meta } = params;
+  const { meta, registry } = params;
+  const symbolicBindings = params.symbolicBindings ?? [];
+
+  // Validate complete concrete inputs against the actual ActionRegistry Zod schema
+  if (symbolicBindings.length === 0) {
+    try {
+      registry.validateInput(meta.id, params.concreteInput);
+    } catch (error) {
+      throw new PlannerError({
+        statusCode: 422,
+        code: PLAN_ERROR_CODES.PLAN_INTENT_INVALID,
+        message: `Grounded input for '${meta.id}' failed registry schema validation: ${error instanceof Error ? error.message : String(error)}`,
+        classification: "VALIDATION",
+      });
+    }
+  }
+
   return {
     candidateKey: params.candidateKey,
     actionId: meta.id,
@@ -53,14 +74,15 @@ function buildCandidateFromMeta(params: {
     domain: params.domain,
     scopeId: params.scopeId,
     concreteInput: params.concreteInput,
-    symbolicBindings: params.symbolicBindings ?? [],
+    symbolicBindings,
     requiredPermissions: meta.requiredPermissions,
-    preconditions: meta.preconditions,
+    preconditions: [...meta.preconditions, ...(params.extraPreconditions ?? [])],
     effects: params.effects,
     sideEffect: meta.sideEffect,
     riskLevel: meta.riskLevel,
     approvalPolicy: meta.approvalPolicy,
-    requiresFutureApproval: meta.approvalPolicy === "REQUIRED",
+    requiresFutureApproval:
+      params.requiresFutureApprovalOverride ?? meta.approvalPolicy === "REQUIRED",
     verificationStrategy: meta.verification.strategy,
     cost: meta.cost,
     outputPorts: meta.outputPorts.map((p) => ({ key: p.key, type: p.type })),
@@ -86,14 +108,11 @@ export function groundCandidateActions(params: {
   // PRODUCTS
   if (neededDomains.has("PRODUCTS")) {
     const prodSearch = byId.get("products.search");
-    if (prodSearch) {
-      const completeness =
-        neededPredicates.has("PRODUCT_PRICES_UPDATED") ||
-        intent.objectiveType === "PRODUCT_COMPARISON"
-          ? "COMPLETE_SELECTION"
-          : "BOUNDED_PAGE";
+    if (prodSearch && neededPredicates.has("PRODUCTS_RESOLVED")) {
+      // Paginated search ALWAYS produces BOUNDED_PAGE, never COMPLETE_SELECTION
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: prodSearch,
           candidateKey: `products.search:${scopes.productScopeId}`,
           domain: "PRODUCTS",
@@ -106,6 +125,9 @@ export function groundCandidateActions(params: {
             ...(intent.resolvedEntities.categoryId
               ? { categoryId: intent.resolvedEntities.categoryId }
               : {}),
+            ...(intent.resolvedEntities.supplierIds[0]
+              ? { supplierId: intent.resolvedEntities.supplierIds[0] }
+              : {}),
             ...(typeof filters.isPremium === "boolean" ? { isPremium: filters.isPremium } : {}),
             ...(typeof filters.isActive === "boolean" ? { isActive: filters.isActive } : {}),
           },
@@ -114,7 +136,7 @@ export function groundCandidateActions(params: {
               predicate: "PRODUCTS_RESOLVED",
               domain: "PRODUCTS",
               scopeId: scopes.productScopeId,
-              completeness,
+              completeness: "BOUNDED_PAGE",
               qualifiers: {},
             },
           ],
@@ -126,12 +148,13 @@ export function groundCandidateActions(params: {
     if (prodCompare && intent.objectiveType === "PRODUCT_COMPARISON") {
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: prodCompare,
           candidateKey: `products.compare:${scopes.productScopeId}`,
           domain: "PRODUCTS",
           scopeId: scopes.productScopeId,
           concreteInput: {
-            productIds: intent.resolvedEntities.productIds,
+            ids: intent.resolvedEntities.productIds,
           },
           effects: [
             {
@@ -149,13 +172,16 @@ export function groundCandidateActions(params: {
     const prodUpdate = byId.get("products.update_price");
     if (
       prodUpdate &&
-      neededPredicates.has("PRODUCT_PRICES_UPDATED") &&
+      (neededPredicates.has("PRICE_PREVIEW_AVAILABLE") ||
+        neededPredicates.has("PRODUCT_PRICES_UPDATED")) &&
       intent.normalizedPriceAdjustment
     ) {
+      // IF-037: PREPARE stage produces ONLY PRICE_PREVIEW_AVAILABLE
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: prodUpdate,
-          candidateKey: `products.update_price:${scopes.productScopeId}`,
+          candidateKey: `products.update_price:PREPARE:${scopes.productScopeId}`,
           domain: "PRODUCTS",
           scopeId: scopes.productScopeId,
           concreteInput: {
@@ -188,19 +214,56 @@ export function groundCandidateActions(params: {
               predicate: "PRICE_PREVIEW_AVAILABLE",
               domain: "PRODUCTS",
               scopeId: scopes.productScopeId,
-              completeness: "COMPLETE_SELECTION",
-              qualifiers: {},
-            },
-            {
-              predicate: "PRODUCT_PRICES_UPDATED",
-              domain: "PRODUCTS",
-              scopeId: scopes.productScopeId,
-              completeness: "COMPLETE_SELECTION",
+              completeness: "VALIDATED_FILTER_SCOPE",
               qualifiers: {},
             },
           ],
+          requiresFutureApprovalOverride: false,
         }),
       );
+
+      // IF-037: EXECUTE continuation stage requires PRICE_PREVIEW_AVAILABLE + future human approval
+      if (neededPredicates.has("PRODUCT_PRICES_UPDATED")) {
+        candidates.push(
+          buildCandidateFromMeta({
+            registry,
+            meta: prodUpdate,
+            candidateKey: `products.update_price:EXECUTE:${scopes.productScopeId}`,
+            domain: "PRODUCTS",
+            scopeId: scopes.productScopeId,
+            concreteInput: {
+              mode: "EXECUTE",
+            },
+            symbolicBindings: [
+              {
+                targetInput: "confirmationId",
+                requiredPortType: "CONFIRMATION_ID",
+                requiredFactPredicate: "PRICE_PREVIEW_AVAILABLE",
+                scopeId: scopes.productScopeId,
+              },
+            ],
+            extraPreconditions: [
+              {
+                factType: "PRICE_PREVIEW_AVAILABLE",
+                preconditionClass: "DATA_DEPENDENCY",
+                scopeKeys: ["selection", "operation"],
+                required: true,
+                description: "Price update execution requires an exact PREPARE preview first.",
+              },
+            ],
+            effects: [
+              {
+                predicate: "PRODUCT_PRICES_UPDATED",
+                domain: "PRODUCTS",
+                scopeId: scopes.productScopeId,
+                completeness: "VALIDATED_FILTER_SCOPE",
+                qualifiers: {},
+              },
+            ],
+            requiresFutureApprovalOverride: true,
+          }),
+        );
+      }
     }
   }
 
@@ -208,8 +271,11 @@ export function groundCandidateActions(params: {
   if (neededDomains.has("INVENTORY") || neededDomains.has("PURCHASE_ORDERS")) {
     const invSearch = byId.get("inventory.search");
     if (invSearch && neededPredicates.has("INVENTORY_MATCHES_AVAILABLE")) {
+      const stockFilter = filters.stockFilter as
+        { operator?: string; threshold?: number } | undefined;
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: invSearch,
           candidateKey: `inventory.search:${scopes.inventoryScopeId}`,
           domain: "INVENTORY",
@@ -218,8 +284,17 @@ export function groundCandidateActions(params: {
             ...(typeof filters.stockStatus === "string"
               ? { stockStatus: filters.stockStatus }
               : {}),
-            ...(intent.normalizedStockTarget?.threshold !== undefined
-              ? { maxStock: intent.normalizedStockTarget.threshold }
+            ...(typeof stockFilter?.threshold === "number"
+              ? { maxStock: stockFilter.threshold }
+              : intent.normalizedStockTarget?.threshold !== undefined
+                ? { maxStock: intent.normalizedStockTarget.threshold }
+                : {}),
+            ...(stockFilter?.threshold === 0 ? { zeroOnly: true } : {}),
+            ...(typeof filters.categorySlug === "string"
+              ? { categorySlug: filters.categorySlug }
+              : {}),
+            ...(intent.resolvedEntities.supplierIds[0]
+              ? { supplierId: intent.resolvedEntities.supplierIds[0] }
               : {}),
           },
           effects: [
@@ -236,19 +311,27 @@ export function groundCandidateActions(params: {
     }
 
     const reorder = byId.get("inventory.calculate_reorder");
-    if (reorder && neededPredicates.has("REPLENISHMENT_CALCULATED")) {
+    if (
+      reorder &&
+      neededPredicates.has("REPLENISHMENT_CALCULATED") &&
+      intent.normalizedStockTarget
+    ) {
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: reorder,
           candidateKey: `inventory.calculate_reorder:${scopes.inventoryScopeId}`,
           domain: "INVENTORY",
           scopeId: scopes.inventoryScopeId,
           concreteInput: {
-            threshold: intent.normalizedStockTarget?.threshold ?? 10,
-            targetStock: intent.normalizedStockTarget?.targetStock ?? 50,
-            activeOnly: true,
+            threshold: intent.normalizedStockTarget.threshold,
+            targetStock: intent.normalizedStockTarget.targetStock,
+            activeOnly: intent.normalizedStockTarget.activeOnly,
             ...(intent.resolvedEntities.productIds.length > 0
               ? { productIds: intent.resolvedEntities.productIds }
+              : {}),
+            ...(intent.resolvedEntities.supplierIds.length > 0
+              ? { supplierIds: intent.resolvedEntities.supplierIds }
               : {}),
             ...(typeof filters.categorySlug === "string"
               ? { categorySlug: filters.categorySlug }
@@ -268,23 +351,34 @@ export function groundCandidateActions(params: {
     }
 
     const poCreate = byId.get("purchase_orders.create_draft");
-    if (poCreate && neededPredicates.has("PURCHASE_ORDER_DRAFTS_CREATED")) {
+    if (
+      poCreate &&
+      (neededPredicates.has("PURCHASE_ORDER_PREVIEW_AVAILABLE") ||
+        neededPredicates.has("PURCHASE_ORDER_DRAFTS_CREATED")) &&
+      intent.normalizedStockTarget
+    ) {
+      // IF-037: PREPARE stage produces ONLY PURCHASE_ORDER_PREVIEW_AVAILABLE
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: poCreate,
-          candidateKey: `purchase_orders.create_draft:${scopes.inventoryScopeId}`,
+          candidateKey: `purchase_orders.create_draft:PREPARE:${scopes.inventoryScopeId}`,
           domain: "PURCHASE_ORDERS",
           scopeId: scopes.inventoryScopeId,
           concreteInput: {
             mode: "PREPARE",
             request: {
-              threshold: intent.normalizedStockTarget?.threshold ?? 10,
-              targetStock: intent.normalizedStockTarget?.targetStock ?? 50,
+              threshold: intent.normalizedStockTarget.threshold,
+              targetStock: intent.normalizedStockTarget.targetStock,
+              activeOnly: intent.normalizedStockTarget.activeOnly,
               ...(intent.resolvedEntities.productIds.length > 0
                 ? { productIds: intent.resolvedEntities.productIds }
                 : {}),
               ...(intent.resolvedEntities.supplierIds.length > 0
                 ? { supplierIds: intent.resolvedEntities.supplierIds }
+                : {}),
+              ...(typeof filters.categorySlug === "string"
+                ? { categorySlug: filters.categorySlug }
                 : {}),
             },
           },
@@ -296,16 +390,53 @@ export function groundCandidateActions(params: {
               completeness: "COMPLETE_SELECTION",
               qualifiers: {},
             },
-            {
-              predicate: "PURCHASE_ORDER_DRAFTS_CREATED",
-              domain: "PURCHASE_ORDERS",
-              scopeId: scopes.inventoryScopeId,
-              completeness: "COMPLETE_SELECTION",
-              qualifiers: {},
-            },
           ],
+          requiresFutureApprovalOverride: false,
         }),
       );
+
+      // IF-037: EXECUTE continuation stage requires PURCHASE_ORDER_PREVIEW_AVAILABLE + future approval
+      if (neededPredicates.has("PURCHASE_ORDER_DRAFTS_CREATED")) {
+        candidates.push(
+          buildCandidateFromMeta({
+            registry,
+            meta: poCreate,
+            candidateKey: `purchase_orders.create_draft:EXECUTE:${scopes.inventoryScopeId}`,
+            domain: "PURCHASE_ORDERS",
+            scopeId: scopes.inventoryScopeId,
+            concreteInput: {
+              mode: "EXECUTE",
+            },
+            symbolicBindings: [
+              {
+                targetInput: "confirmationId",
+                requiredPortType: "CONFIRMATION_ID",
+                requiredFactPredicate: "PURCHASE_ORDER_PREVIEW_AVAILABLE",
+                scopeId: scopes.inventoryScopeId,
+              },
+            ],
+            extraPreconditions: [
+              {
+                factType: "PURCHASE_ORDER_PREVIEW_AVAILABLE",
+                preconditionClass: "DATA_DEPENDENCY",
+                scopeKeys: ["threshold", "targetStock"],
+                required: true,
+                description: "PO draft execution requires an exact PREPARE preview first.",
+              },
+            ],
+            effects: [
+              {
+                predicate: "PURCHASE_ORDER_DRAFTS_CREATED",
+                domain: "PURCHASE_ORDERS",
+                scopeId: scopes.inventoryScopeId,
+                completeness: "COMPLETE_SELECTION",
+                qualifiers: {},
+              },
+            ],
+            requiresFutureApprovalOverride: true,
+          }),
+        );
+      }
     }
   }
 
@@ -315,6 +446,7 @@ export function groundCandidateActions(params: {
     if (supResolve) {
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: supResolve,
           candidateKey: `suppliers.resolve:${scopes.supplierScopeId}`,
           domain: "SUPPLIERS",
@@ -347,6 +479,7 @@ export function groundCandidateActions(params: {
     if (ordersSearch) {
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: ordersSearch,
           candidateKey: `orders.search:${scopes.orderScopeId}`,
           domain: "ORDERS",
@@ -377,12 +510,17 @@ export function groundCandidateActions(params: {
     if (paySearch && neededPredicates.has("PAYMENT_MATCHES_AVAILABLE")) {
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: paySearch,
           candidateKey: `payments.search:${scopes.paymentScopeId}`,
           domain: "PAYMENTS",
           scopeId: scopes.paymentScopeId,
           concreteInput: {
             ...(typeof filters.status === "string" ? { status: filters.status } : {}),
+            ...(typeof filters.method === "string" ? { method: filters.method } : {}),
+            ...(typeof filters.failureCode === "string"
+              ? { failureCode: filters.failureCode }
+              : {}),
             ...(dateFrom ? { from: dateFrom } : {}),
             ...(dateTo ? { to: dateTo } : {}),
             ...moneyBounds,
@@ -403,10 +541,10 @@ export function groundCandidateActions(params: {
     const payAnalyze = byId.get("payments.analyze_failures");
     if (payAnalyze && neededPredicates.has("PAYMENT_FAILURES_ANALYZED")) {
       const mf = intent.normalizedMoneyFilter;
-      const amountOperator = mf?.operator === "GTE" ? "GTE" : "GT";
-      const thresholdNum = mf?.amountInr ? Number(mf.amountInr) : 0;
+      const thresholdNum = mf?.amountInr ? Number(mf.amountInr) : undefined;
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: payAnalyze,
           candidateKey: `payments.analyze_failures:${scopes.paymentScopeId}`,
           domain: "PAYMENTS",
@@ -414,8 +552,14 @@ export function groundCandidateActions(params: {
           concreteInput: {
             ...(dateFrom ? { from: dateFrom } : {}),
             ...(dateTo ? { to: dateTo } : {}),
-            amountOperator,
-            thresholdAmountInr: Number.isFinite(thresholdNum) ? thresholdNum : 0,
+            ...(typeof filters.method === "string" ? { method: filters.method } : {}),
+            ...(typeof filters.failureCode === "string"
+              ? { failureCode: filters.failureCode }
+              : {}),
+            ...(mf ? { amountOperator: mf.operator } : {}),
+            ...(thresholdNum !== undefined && Number.isFinite(thresholdNum)
+              ? { thresholdAmountInr: thresholdNum }
+              : {}),
           },
           effects: [
             {
@@ -438,6 +582,7 @@ export function groundCandidateActions(params: {
       if (intent.objectiveType === "SALES_SUMMARY") {
         candidates.push(
           buildCandidateFromMeta({
+            registry,
             meta: salesSummary,
             candidateKey: `sales.get_summary:${scopes.salesScopeId}`,
             domain: "SALES",
@@ -447,6 +592,9 @@ export function groundCandidateActions(params: {
               ...(dateTo ? { to: dateTo } : {}),
               ...(typeof filters.topLimit === "number"
                 ? { includeTopProductsLimit: filters.topLimit }
+                : {}),
+              ...(typeof filters.categorySlug === "string"
+                ? { categorySlug: filters.categorySlug }
                 : {}),
             },
             effects: [
@@ -465,6 +613,7 @@ export function groundCandidateActions(params: {
       if (intent.objectiveType === "SALES_COMPARISON" && intent.resolvedComparisonPeriodB) {
         candidates.push(
           buildCandidateFromMeta({
+            registry,
             meta: salesSummary,
             candidateKey: `sales.get_summary:periodB:${scopes.salesPeriodBScopeId}`,
             domain: "SALES",
@@ -497,6 +646,7 @@ export function groundCandidateActions(params: {
     ) {
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: salesCompare,
           candidateKey: `sales.compare:${scopes.salesScopeId}`,
           domain: "SALES",
@@ -545,11 +695,12 @@ export function groundCandidateActions(params: {
       let reportFilters: Record<string, unknown> = {};
       if (reportType === "FAILED_PAYMENTS") {
         const mf = intent.normalizedMoneyFilter;
-        const amountOperator = mf?.operator === "GTE" ? "GTE" : "GT";
         const thresholdNum = mf?.amountInr ? Number(mf.amountInr) : 0;
         reportFilters = {
-          amountOperator,
+          amountOperator: mf?.operator ?? "GT",
           thresholdAmountInr: Number.isFinite(thresholdNum) ? thresholdNum : 0,
+          ...(typeof filters.method === "string" ? { method: filters.method } : {}),
+          ...(typeof filters.failureCode === "string" ? { failureCode: filters.failureCode } : {}),
           ...(dateFrom ? { from: dateFrom } : {}),
           ...(dateTo ? { to: dateTo } : {}),
         };
@@ -560,7 +711,7 @@ export function groundCandidateActions(params: {
           ...(typeof filters.categorySlug === "string"
             ? { categorySlug: filters.categorySlug }
             : {}),
-          activeOnly: true,
+          activeOnly: intent.normalizedStockTarget?.activeOnly ?? true,
         };
       } else {
         reportFilters = {
@@ -574,13 +725,14 @@ export function groundCandidateActions(params: {
 
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: repGen,
           candidateKey: `reports.generate:${scopes.reportScopeId}`,
           domain: "REPORTS",
           scopeId: scopes.reportScopeId,
           concreteInput: {
             reportType,
-            format: "CSV",
+            format: typeof filters.format === "string" ? filters.format : "CSV",
             filters: reportFilters,
           },
           effects: [
@@ -601,6 +753,7 @@ export function groundCandidateActions(params: {
       const existingReportId = intent.resolvedEntities.reportId;
       candidates.push(
         buildCandidateFromMeta({
+          registry,
           meta: repExport,
           candidateKey: `reports.export:${scopes.reportScopeId}`,
           domain: "REPORTS",

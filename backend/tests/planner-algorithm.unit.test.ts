@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { runDijkstraSearch } from "../src/engines/planner/dijkstra-search.js";
 import { PlannerError } from "../src/engines/planner/planner.errors.js";
-import { DEFAULT_PLANNER_LIMITS } from "../src/engines/planner/planner.types.js";
+import {
+  DEFAULT_PLANNER_LIMITS,
+  type PlanningState,
+} from "../src/engines/planner/planner.types.js";
 import { MinPriorityQueue } from "../src/engines/planner/priority-queue.js";
+import { computeCanonicalStateKey } from "../src/engines/planner/state-key.js";
 
 interface SyntheticEdge {
   id: string;
@@ -197,7 +201,7 @@ describe("Phase 08 Dijkstra Algorithm, Priority Queue & Independent Oracle Suite
       getTieBreakKey: (e) => e.id,
       limits: { ...DEFAULT_PLANNER_LIMITS, maxStepsPerPlan: 2 },
     });
-    expect(stepLimited.status).toBe("NO_FEASIBLE_SOLUTION");
+    expect(stepLimited.status).toBe("LIMIT_REACHED");
     expect(stepLimited.optimality).toBe("BOUNDED_SEARCH_TRUNCATED");
     expect(stepLimited.terminationReason).toBe("MAX_STEPS_PER_PLAN");
 
@@ -271,5 +275,93 @@ describe("Phase 08 Dijkstra Algorithm, Priority Queue & Independent Oracle Suite
     const popped: number[] = [];
     while (!pq.isEmpty()) popped.push(pq.pop()!);
     expect(popped).toEqual([1, 2, 3, 5, 7, 9]);
+  });
+
+  it("IF-043: solves step-constrained Dijkstra counterexample (S->X->G cost 4, maxSteps=2)", () => {
+    const graph: Record<string, SyntheticEdge[]> = {
+      S: [
+        { id: "s-a", to: "A", cost: 1 },
+        { id: "s-x", to: "X", cost: 3 },
+      ],
+      A: [{ id: "a-x", to: "X", cost: 1 }],
+      X: [{ id: "x-g", to: "G", cost: 1 }],
+      G: [],
+    };
+    const res = runDijkstraSearch<string, SyntheticEdge>({
+      initialState: "S",
+      getStateKey: (s) => s,
+      isGoal: (s) => s === "G",
+      getTransitions: (s) => graph[s] ?? [],
+      applyTransition: (_s, e) => e.to,
+      getCost: (e) => e.cost,
+      getTieBreakKey: (e) => e.id,
+      limits: { ...DEFAULT_PLANNER_LIMITS, maxStepsPerPlan: 2 },
+    });
+    expect(res.status).toBe("FOUND");
+    expect(res.totalCost).toBe(4);
+    expect(res.path.map((e) => e.id)).toEqual(["s-x", "x-g"]);
+  });
+
+  it("IF-044: classifies candidate-capped feasible solution as FEASIBLE_BOUNDED_SEARCH_LIMIT and rejects invalid limits", () => {
+    const graph: Record<string, SyntheticEdge[]> = {
+      S: [
+        { id: "a", to: "G", cost: 2 },
+        { id: "b", to: "G", cost: 5 },
+      ],
+      G: [],
+    };
+    const capped = runDijkstraSearch<string, SyntheticEdge>({
+      initialState: "S",
+      getStateKey: (s) => s,
+      isGoal: (s) => s === "G",
+      getTransitions: (s) => graph[s] ?? [],
+      applyTransition: (_s, e) => e.to,
+      getCost: (e) => e.cost,
+      getTieBreakKey: (e) => e.id,
+      limits: { ...DEFAULT_PLANNER_LIMITS, maxCandidatesPerState: 1 },
+    });
+    expect(capped.status).toBe("FOUND");
+    expect(capped.optimality).toBe("FEASIBLE_BOUNDED_SEARCH_LIMIT");
+
+    expect(() =>
+      runDijkstraSearch<string, SyntheticEdge>({
+        initialState: "S",
+        getStateKey: (s) => s,
+        isGoal: (s) => s === "G",
+        getTransitions: () => [],
+        applyTransition: (s) => s,
+        getCost: (e) => e.cost,
+        getTieBreakKey: (e) => e.id,
+        limits: { ...DEFAULT_PLANNER_LIMITS, maxStepsPerPlan: 0 },
+      }),
+    ).toThrowError(PlannerError);
+  });
+
+  it("IF-048: distinguishes states with identical facts but different appliedCandidateKeys", () => {
+    const facts = new Map([
+      [
+        "F1",
+        {
+          predicate: "PRODUCTS_RESOLVED" as const,
+          domain: "PRODUCTS",
+          scopeId: "scope-1",
+          completeness: "BOUNDED_PAGE" as const,
+          qualifiers: {},
+        },
+      ],
+    ]);
+    const s1: PlanningState = {
+      facts,
+      stepCount: 1,
+      appliedCandidateKeys: ["action-a"],
+      approvalObligations: [],
+    };
+    const s2: PlanningState = {
+      facts,
+      stepCount: 1,
+      appliedCandidateKeys: ["action-b"],
+      approvalObligations: [],
+    };
+    expect(computeCanonicalStateKey(s1)).not.toBe(computeCanonicalStateKey(s2));
   });
 });

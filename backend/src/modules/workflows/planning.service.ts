@@ -54,14 +54,25 @@ export class PlanningService {
       });
     }
 
-    if (
-      workflow.status !== "PLANNING" &&
-      !(workflow.status === "AWAITING_APPROVAL" && params.request.forceReplan)
-    ) {
+    const eligibleForReplan =
+      workflow.status === "PLANNING" ||
+      ((workflow.status === "VALIDATING" || workflow.status === "AWAITING_APPROVAL") &&
+        Boolean(params.request.forceReplan));
+
+    if (!eligibleForReplan) {
       throw new PlannerError({
         statusCode: 409,
         code: PLAN_ERROR_CODES.PLAN_INVALID_WORKFLOW_STATE,
         message: `Workflow in status '${workflow.status}' is not eligible for planning.`,
+        classification: "CONFLICT",
+      });
+    }
+
+    if (workflow.nonPendingStepCount > 0 || workflow.approvalCount > 0) {
+      throw new PlannerError({
+        statusCode: 409,
+        code: PLAN_ERROR_CODES.PLAN_CONFLICT,
+        message: "Workflow cannot be replanned after execution steps or approval records exist.",
         classification: "CONFLICT",
       });
     }

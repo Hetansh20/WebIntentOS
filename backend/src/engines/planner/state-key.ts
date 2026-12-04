@@ -13,9 +13,11 @@ export function buildFactKey(fact: ScopedFact): string {
 export function computeCanonicalStateKey(state: PlanningState): string {
   const factKeys = [...state.facts.keys()].sort((a, b) => a.localeCompare(b));
   const approvals = [...new Set(state.approvalObligations)].sort((a, b) => a.localeCompare(b));
+  const applied = [...new Set(state.appliedCandidateKeys)].sort((a, b) => a.localeCompare(b));
   const canonical = JSON.stringify({
     facts: factKeys,
     approvals,
+    applied,
   });
   return crypto.createHash("sha256").update(canonical).digest("hex");
 }

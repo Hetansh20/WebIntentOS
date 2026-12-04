@@ -82,12 +82,19 @@ export class PlannerEngine {
           this.registry.list().map((m) => ({
             id: m.id,
             version: m.version,
-            cost: m.cost.totalCost,
+            cost: m.cost,
+            requiredPermissions: m.requiredPermissions,
+            preconditions: m.preconditions,
+            effects: m.effects,
+            inputPorts: m.inputPorts,
+            outputPorts: m.outputPorts,
+            approvalPolicy: m.approvalPolicy,
+            sideEffect: m.sideEffect,
           })),
         ),
       )
       .digest("hex")
-      .slice(0, 12);
+      .slice(0, 16);
     return `registry-${digest}`;
   }
 
@@ -147,6 +154,15 @@ export class PlannerEngine {
       });
     }
     const intent: NormalizedIntent = parsedIntent.data;
+    if (intent.workflowId !== params.workflowId) {
+      throw new PlannerError({
+        statusCode: 422,
+        code: PLAN_ERROR_CODES.PLAN_INTENT_INVALID,
+        message: `Persisted intent workflowId '${intent.workflowId}' mismatches target workflow '${params.workflowId}'.`,
+        classification: "VALIDATION",
+      });
+    }
+    const planningDeadlineMs = this.nowMs() + this.limits.timeoutMs;
 
     const goals = decomposeIntentToGoals(intent);
     const initialState = buildInitialPlanningState(intent);
@@ -238,6 +254,33 @@ export class PlannerEngine {
       baseSearchParams,
       optimalPath: searchResult.path,
       optimalCost: searchResult.totalCost,
+      remainingExpandedBudget: Math.max(
+        0,
+        this.limits.maxExpandedStates - searchResult.expandedStates,
+      ),
+      remainingTransitionBudget: Math.max(
+        0,
+        this.limits.maxGeneratedTransitions - searchResult.generatedTransitions,
+      ),
+      deadlineMs: planningDeadlineMs,
+      validateCandidatePath: (altPath, altCost) => {
+        const altCandidatePlan = buildValidatedWorkflowPlan({
+          workflowId: params.workflowId,
+          ownerUserId: params.ownerUserId,
+          intent,
+          goals,
+          initialState,
+          selectedPath: altPath,
+          totalCost: altCost,
+          statistics,
+          alternatives: [],
+          registryVersion: this.computeRegistryVersion(),
+          actor: initialCtx.actor,
+          registry: this.registry,
+          permissionEngine: this.permissionEngine,
+        });
+        return altCandidatePlan.validation.valid;
+      },
     });
 
     // Revalidate authorization before committing plan
@@ -245,6 +288,7 @@ export class PlannerEngine {
 
     const plan = buildValidatedWorkflowPlan({
       workflowId: params.workflowId,
+      ownerUserId: params.ownerUserId,
       intent,
       goals,
       initialState,

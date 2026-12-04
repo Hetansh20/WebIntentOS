@@ -6,13 +6,17 @@ import { createActionRegistry } from "../src/engines/action-registry/action-regi
 import type { ExecutionContextResolver } from "../src/engines/action-registry/action.types.js";
 import { PermissionEngine } from "../src/engines/permissions/permission.engine.js";
 import type { AuthenticatedUser } from "../src/engines/permissions/permission.types.js";
+import { groundCandidateActions } from "../src/engines/planner/action-grounder.js";
+import { buildDependencyGraphAndSteps } from "../src/engines/planner/dependency-graph.js";
 import { decomposeIntentToGoals } from "../src/engines/planner/goal-decomposer.js";
 import { buildInitialPlanningState } from "../src/engines/planner/initial-state.builder.js";
 import { computeCanonicalPlanHash } from "../src/engines/planner/plan-hash.js";
 import { validateWorkflowPlan } from "../src/engines/planner/plan-validator.js";
 import { PlannerError } from "../src/engines/planner/planner.errors.js";
 import { createPlannerEngine } from "../src/engines/planner/planner.factory.js";
+import { evaluatePreconditions } from "../src/engines/planner/precondition-evaluator.js";
 import { computeCanonicalStateKey } from "../src/engines/planner/state-key.js";
+import { runPlannerVerification } from "../src/engines/planner/verify-planner.js";
 import { buildBusinessServices } from "../src/modules/business.wiring.js";
 
 function buildAdminActor(): AuthenticatedUser {
@@ -125,7 +129,7 @@ describe("Phase 08 Planning Contracts, Scoped State Identity, Plan Validator & H
     });
 
     const workflowId = randomUUID();
-    const intent = basePaymentIntent();
+    const intent = basePaymentIntent({ workflowId });
     const r1 = await planner.planWorkflow({
       workflowId,
       ownerUserId: actor.userId,
@@ -169,7 +173,9 @@ describe("Phase 08 Planning Contracts, Scoped State Identity, Plan Validator & H
 
     const workflowId = randomUUID();
     const intent = basePaymentIntent({
+      workflowId,
       objectiveType: "PRODUCT_PRICE_UPDATE",
+      entity: "PRODUCTS",
       subObjectives: [],
       normalizedPriceAdjustment: { operation: "PERCENTAGE_INCREASE", percentage: 10 },
       normalizedFilters: { categorySlug: "skincare", isPremium: true, isActive: true },
@@ -234,5 +240,143 @@ describe("Phase 08 Planning Contracts, Scoped State Identity, Plan Validator & H
       permissionEngine,
     });
     expect(missingApprovalValidation.valid).toBe(false);
+
+    // 4. IF-036: Fabricated expectedEffects or removed required goal rejected
+    const fabricatedEffects = validateWorkflowPlan({
+      plan: {
+        ...plan,
+        steps: plan.steps.map((s, i) =>
+          i === 0
+            ? {
+                ...s,
+                expectedEffects: [
+                  ...s.expectedEffects,
+                  {
+                    predicate: "REPORT_GENERATED",
+                    domain: "REPORTS",
+                    scopeId: "fake",
+                    completeness: "AGGREGATE_COMPLETE",
+                    qualifiers: {},
+                  },
+                ],
+              }
+            : s,
+        ),
+      },
+      intent,
+      actor,
+      registry,
+      permissionEngine,
+    });
+    expect(fabricatedEffects.valid).toBe(false);
+
+    const removedGoal = validateWorkflowPlan({
+      plan: {
+        ...plan,
+        goals: [
+          {
+            ...plan.goals[0]!,
+            requiredFacts: [plan.goals[0]!.requiredFacts[0]!],
+          },
+        ],
+      },
+      intent,
+      actor,
+      registry,
+      permissionEngine,
+    });
+    expect(removedGoal.valid).toBe(false);
+  });
+
+  it("IF-037 & IF-039: separates PREPARE from EXECUTE and rejects BOUNDED_PAGE for bulk mutations", () => {
+    const { registry } = buildTestRegistry();
+    const intent = basePaymentIntent({
+      objectiveType: "PRODUCT_PRICE_UPDATE",
+      entity: "PRODUCTS",
+      subObjectives: [],
+      normalizedPriceAdjustment: { operation: "PERCENTAGE_INCREASE", percentage: 10 },
+      normalizedFilters: { categorySlug: "skincare", isPremium: true, isActive: true },
+      requestedOutputs: ["PRICE_PREVIEW"],
+      candidateActionIds: ["products.update_price"],
+      requiresHumanApproval: true,
+      autonomousExecutionBlockedByPhase: true,
+    });
+    const goals = decomposeIntentToGoals(intent);
+    const candidates = groundCandidateActions({ intent, goals, registry });
+    const prepareCandidate = candidates.find((c) => c.concreteInput.mode === "PREPARE")!;
+    const executeCandidate = candidates.find((c) => c.concreteInput.mode === "EXECUTE")!;
+
+    expect(prepareCandidate.effects.map((e) => e.predicate)).toEqual(["PRICE_PREVIEW_AVAILABLE"]);
+    expect(executeCandidate.effects.map((e) => e.predicate)).toEqual(["PRODUCT_PRICES_UPDATED"]);
+    expect(executeCandidate.requiresFutureApproval).toBe(true);
+    expect(
+      evaluatePreconditions(executeCandidate, buildInitialPlanningState(intent)).satisfied,
+    ).toBe(false);
+  });
+
+  it("IF-038 & IF-041: enforces strict scope matching in preconditions and symbolic bindings", () => {
+    const { registry } = buildTestRegistry();
+    const intent = basePaymentIntent({
+      objectiveType: "REPORT_EXPORT",
+      entity: "REPORTS",
+      subObjectives: [],
+      resolvedEntities: { productIds: [], supplierIds: [] },
+      requestedOutputs: ["REPORT_DOWNLOAD_LINK"],
+    });
+    const goals = decomposeIntentToGoals(intent);
+    const candidates = groundCandidateActions({ intent, goals, registry });
+    const exportCand = candidates.find((c) => c.actionId === "reports.export")!;
+    const genMeta = registry.getPublicMetadata("reports.generate");
+
+    const unrelatedReportGen = {
+      ...exportCand,
+      candidateKey: "reports.generate:wrong-scope",
+      actionId: "reports.generate" as const,
+      domain: "REPORTS",
+      scopeId: "wrong-scope",
+      concreteInput: { reportType: "SALES_SUMMARY", format: "CSV", filters: {} },
+      symbolicBindings: [],
+      effects: [
+        {
+          predicate: "REPORT_GENERATED" as const,
+          domain: "REPORTS",
+          scopeId: "wrong-scope",
+          completeness: "AGGREGATE_COMPLETE" as const,
+          qualifiers: {},
+        },
+      ],
+      outputPorts: genMeta.outputPorts.map((p) => ({ key: p.key, type: p.type })),
+    };
+
+    expect(() =>
+      buildDependencyGraphAndSteps(
+        [unrelatedReportGen, exportCand],
+        buildInitialPlanningState(intent),
+      ),
+    ).toThrowError(PlannerError);
+  });
+
+  it("IF-040: preserves GT/GTE/LT/LTE/EQ/BETWEEN, method, supplierIds, and period B ranking", () => {
+    const { registry } = buildTestRegistry();
+    for (const op of ["GT", "GTE", "LT", "LTE", "EQ"] as const) {
+      const intent = basePaymentIntent({
+        objectiveType: "PAYMENT_SEARCH",
+        subObjectives: [],
+        normalizedMoneyFilter: { operator: op, amountInr: "2500.00", currency: "INR" },
+        normalizedFilters: { status: "FAILED", method: "UPI" },
+        requestedOutputs: ["MATCHING_RECORDS"],
+      });
+      const goals = decomposeIntentToGoals(intent);
+      const cands = groundCandidateActions({ intent, goals, registry });
+      expect(cands[0]!.concreteInput).toMatchObject({ amountOperator: op, method: "UPI" });
+    }
+  });
+
+  it("IF-046: verify-planner fails when a mandatory case is missing", async () => {
+    await expect(
+      runPlannerVerification([
+        { caseId: "missing-mandatory-case", expectedActions: [], expectedApproval: false },
+      ]),
+    ).rejects.toThrow(/missing/i);
   });
 });

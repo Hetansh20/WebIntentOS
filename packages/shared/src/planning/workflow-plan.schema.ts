@@ -72,8 +72,8 @@ export const alternativePlanSummarySchema = z
     totalCost: z.number().nonnegative(),
     stepCount: z.number().int().min(1),
     actionIds: z.array(actionIdSchema),
-    costDelta: z.number().nonnegative(),
-    costReductionRatio: z.number().min(0).max(1),
+    costDelta: z.number(),
+    costReductionRatio: z.number().min(-1).max(1),
     differenceSummary: z.string().min(1),
   })
   .strict();
@@ -151,6 +151,8 @@ export const workflowPlanSchema = z
   .object({
     schemaVersion: z.literal(PLANNING_SCHEMA_VERSION),
     workflowId: z.string().uuid(),
+    ownerUserId: z.string().uuid(),
+    intentFingerprint: z.string().min(16),
     objectiveType: intentObjectiveTypeSchema,
     referenceTimestampIso: z.iso.datetime(),
     registryVersion: z.string().min(1),

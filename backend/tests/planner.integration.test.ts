@@ -314,4 +314,58 @@ describe("Phase 08 Real PostgreSQL Deterministic Planner, Concurrency & Business
       .send({});
     expect([401, 403]).toContain(blockedRes.status);
   });
+
+  it("IF-049: handles concurrent planning, successful replan, and clears stale plan on failed replan", async () => {
+    const prisma = getPrismaClient();
+    const app = buildTestApp();
+    const { agent: adminAgent, csrfToken: adminCsrf } = await loginAgent(
+      app,
+      "admin@intentflow.demo",
+      passwords.admin,
+    );
+
+    const interp = await adminAgent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", adminCsrf)
+      .send({ objective: "Find failed payments above ₹5,000 from the last 7 days." })
+      .expect(200);
+    const wfId = (interp.body as { data: { workflowId: string } }).data.workflowId;
+
+    // Concurrent planning requests -> 1 succeeds (200), 1 fails with 409 PLAN_CONFLICT
+    const [r1, r2] = await Promise.all([
+      adminAgent.post(`/api/v1/workflows/${wfId}/plan`).set("X-CSRF-Token", adminCsrf).send({}),
+      adminAgent.post(`/api/v1/workflows/${wfId}/plan`).set("X-CSRF-Token", adminCsrf).send({}),
+    ]);
+    const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+
+    // Successful forceReplan replaces PENDING steps and increments version
+    const replanRes = await adminAgent
+      .post(`/api/v1/workflows/${wfId}/plan`)
+      .set("X-CSRF-Token", adminCsrf)
+      .send({ forceReplan: true })
+      .expect(200);
+    expect((replanRes.body as { data: { planningOutcome: string } }).data.planningOutcome).toBe(
+      "PLANNED",
+    );
+
+    // Failed replan (e.g. role downgraded to VIEWER before forceReplan) clears stale planJson and steps
+    const viewerRole = await prisma.role.findUniqueOrThrow({ where: { name: "VIEWER" } });
+    await prisma.user.update({
+      where: { email: "admin@intentflow.demo" },
+      data: { roleId: viewerRole.id },
+    });
+    await adminAgent
+      .post(`/api/v1/workflows/${wfId}/plan`)
+      .set("X-CSRF-Token", adminCsrf)
+      .send({ forceReplan: true })
+      .expect(403);
+
+    const clearedWf = await prisma.workflow.findUniqueOrThrow({ where: { id: wfId } });
+    const remainingSteps = await prisma.workflowStep.count({ where: { workflowId: wfId } });
+    expect(clearedWf.status).toBe("BLOCKED");
+    expect(clearedWf.planJson).toBeNull();
+    expect(clearedWf.totalPlannedCost).toBeNull();
+    expect(remainingSteps).toBe(0);
+  });
 });
