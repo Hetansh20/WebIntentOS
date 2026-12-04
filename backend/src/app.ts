@@ -32,6 +32,10 @@ import { buildBusinessServices, createBusinessApiRouter } from "./modules/busine
 import { IntentsController } from "./modules/intents/intents.controller.js";
 import { createIntentsRouter } from "./modules/intents/intents.routes.js";
 import { IntentsService } from "./modules/intents/intents.service.js";
+import { createPlannerEngine } from "./engines/planner/planner.factory.js";
+import { PlanningController } from "./modules/workflows/planning.controller.js";
+import { createWorkflowsRouter } from "./modules/workflows/planning.routes.js";
+import { PlanningService } from "./modules/workflows/planning.service.js";
 import { SystemController } from "./modules/system/system.controller.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { SystemService, type DatabaseReadinessProbe } from "./modules/system/system.service.js";
@@ -208,6 +212,17 @@ export function createApp(options: CreateAppOptions = {}): Express {
       app.use(
         "/api/v1/intents",
         createIntentsRouter(new IntentsController(intentsService), authRuntime, aiConfig),
+      );
+
+      const plannerEngine = createPlannerEngine({
+        registry: actionRegistry,
+        permissionEngine: authRuntime.permissionEngine,
+        executionContextResolver,
+      });
+      const planningService = new PlanningService(options.prisma, plannerEngine, logger);
+      app.use(
+        "/api/v1/workflows",
+        createWorkflowsRouter(new PlanningController(planningService), authRuntime),
       );
     }
 

@@ -159,3 +159,109 @@ export function evaluateInterpretation(
   }
   return failures;
 }
+
+export interface PersistedWorkflowSnapshot {
+  id: string;
+  ownerUserId: string;
+  status: string;
+  intentType: string | null;
+  interpretedGoalJson: unknown;
+  clarificationPrompt: string | null;
+  clarificationMetaJson: unknown;
+  planJson: unknown;
+  totalPlannedCost: number | null;
+  resultDescriptorsJson: unknown;
+  completedAt: Date | null;
+}
+
+export function verifyPersistedInterpretation(params: {
+  testCase: EvaluationCase;
+  expectedOwnerUserId: string;
+  outcome: IntentValidationOutcome;
+  workflow: PersistedWorkflowSnapshot | null;
+  workflowStepCount: number;
+  auditLogs: ReadonlyArray<{ eventType: string; outcome: string; actorUserId: string | null }>;
+}): string[] {
+  const failures: string[] = [];
+  const { testCase, expectedOwnerUserId, outcome, workflow, workflowStepCount, auditLogs } = params;
+  if (!workflow) {
+    failures.push("Workflow row was not persisted in intentflow_test");
+    return failures;
+  }
+  if (workflow.ownerUserId !== expectedOwnerUserId) {
+    failures.push(
+      `persisted.ownerUserId expected ${expectedOwnerUserId}; observed ${workflow.ownerUserId}`,
+    );
+  }
+  const expectedWorkflowStatus =
+    testCase.expectedStatus === "READY_FOR_PLANNING"
+      ? "PLANNING"
+      : testCase.expectedStatus === "NEEDS_CLARIFICATION"
+        ? "AWAITING_CLARIFICATION"
+        : "BLOCKED";
+  if (workflow.status !== expectedWorkflowStatus) {
+    failures.push(
+      `persisted.status expected ${expectedWorkflowStatus}; observed ${workflow.status}`,
+    );
+  }
+  const expectedIntentType = outcome.intent?.objectiveType ?? outcome.interpretationStatus;
+  if (workflow.intentType !== expectedIntentType) {
+    failures.push(
+      `persisted.intentType expected ${expectedIntentType}; observed ${String(workflow.intentType)}`,
+    );
+  }
+  if (workflowStepCount !== 0) {
+    failures.push(`Expected 0 workflow steps after interpretation; observed ${workflowStepCount}`);
+  }
+  if (
+    workflow.planJson !== null ||
+    workflow.totalPlannedCost !== null ||
+    workflow.resultDescriptorsJson !== null ||
+    workflow.completedAt !== null
+  ) {
+    failures.push("Persisted workflow contains fabricated planning or execution artifacts");
+  }
+  if (testCase.expectedStatus === "READY_FOR_PLANNING" && outcome.intent) {
+    const persisted = workflow.interpretedGoalJson as Record<string, unknown> | null;
+    if (!persisted || typeof persisted !== "object") {
+      failures.push("Missing persisted interpretedGoalJson object");
+    } else {
+      for (const field of [
+        "objectiveType",
+        "referenceTimestampIso",
+        "requestedOutputs",
+        "resolvedDateRange",
+        "resolvedComparisonPeriodA",
+        "resolvedComparisonPeriodB",
+        "normalizedMoneyFilter",
+        "normalizedPriceAdjustment",
+        "normalizedStockTarget",
+        "normalizedFilters",
+      ] as const) {
+        if (!isDeepStrictEqual(persisted[field], outcome.intent[field])) {
+          failures.push(`persisted.interpretedGoalJson.${field} differs from validated response`);
+        }
+      }
+    }
+  } else if (testCase.expectedStatus === "NEEDS_CLARIFICATION") {
+    if (!workflow.clarificationPrompt || workflow.clarificationPrompt.trim().length === 0) {
+      failures.push("Missing persisted clarificationPrompt");
+    }
+    if (!isDeepStrictEqual(workflow.clarificationMetaJson, outcome.clarifications)) {
+      failures.push("persisted.clarificationMetaJson differs from validated clarifications");
+    }
+  } else {
+    const persisted = workflow.interpretedGoalJson as Record<string, unknown> | null;
+    if (!persisted || persisted.interpretationStatus !== testCase.expectedStatus) {
+      failures.push(
+        `persisted.interpretedGoalJson.interpretationStatus expected ${testCase.expectedStatus}`,
+      );
+    }
+  }
+  if (auditLogs.length === 0) {
+    failures.push("No AuditLog entries persisted for interpreted workflow");
+  } else if (!auditLogs.some((entry) => entry.actorUserId === expectedOwnerUserId)) {
+    failures.push("AuditLog entries missing expected actorUserId");
+  }
+  return failures;
+}

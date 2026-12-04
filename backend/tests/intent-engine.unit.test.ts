@@ -9,6 +9,11 @@ import {
 } from "../src/engines/intent/intent.normalizer.js";
 import { GeminiIntentProvider } from "../src/engines/intent/providers/gemini.provider.js";
 import { createIntentProviderFromEnv } from "../src/engines/intent/providers/provider.factory.js";
+import { mapObjectiveToCandidateActions } from "../src/engines/intent/intent-policy.js";
+import {
+  loadEvaluationCases,
+  verifyPersistedInterpretation,
+} from "../src/engines/intent/evaluation.js";
 import {
   captureReferenceInstant,
   FixedReferenceClock,
@@ -257,5 +262,101 @@ describe("Gemini request boundaries", () => {
     ).rejects.toMatchObject({ statusCode: 504 });
     expect(sdk).toHaveBeenCalledTimes(2);
     expect(dispatched).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Phase 08 Preflight IF-034 Persistence Assertions & IF-033 Policy Separation", () => {
+  it("IF-034: rejects mismatched persisted workflow owner, status, goal JSON, or fabricated steps", () => {
+    const eval01 = loadEvaluationCases().find((c) => c.id === "eval-01")!;
+    const validIntent = {
+      schemaVersion: "1.0" as const,
+      objectiveType: "PAYMENT_INVESTIGATION" as const,
+      subObjectives: ["PAYMENT_SEARCH" as const, "REPORT_GENERATION" as const],
+      referenceTimestampIso: "2026-12-02T12:00:00.000Z",
+      businessTimezone: "Asia/Kolkata" as const,
+      resolvedDateRange: {
+        fromUtcIso: "2026-11-25T12:00:00.000Z",
+        toExclusiveUtcIso: "2026-12-02T12:00:00.000Z",
+        toExclusive: false,
+      },
+      resolvedComparisonPeriodA: null,
+      resolvedComparisonPeriodB: null,
+      normalizedMoneyFilter: {
+        operator: "GT" as const,
+        amountInr: "5000.00",
+        currency: "INR" as const,
+      },
+      normalizedPriceAdjustment: null,
+      normalizedStockTarget: null,
+      normalizedFilters: { status: "FAILED" },
+      resolvedEntities: { productIds: [], categoryIds: [], supplierIds: [], reportIds: [] },
+      canonicalScopes: {},
+      requestedOutputs: [
+        "FAILURE_ANALYSIS" as const,
+        "MATCHING_RECORDS" as const,
+        "CSV_REPORT" as const,
+      ],
+      candidateActionIds: [
+        "payments.analyze_failures" as const,
+        "payments.search" as const,
+        "reports.generate" as const,
+      ],
+      requiresHumanApproval: false,
+      autonomousExecutionBlockedByPhase: false,
+      missingParameters: [],
+      ambiguities: [],
+      promptVersion: "intent-interpreter.v2",
+      providerId: "gemini",
+      modelId: "gemini-2.5-flash",
+    };
+
+    const failures = verifyPersistedInterpretation({
+      testCase: eval01,
+      expectedOwnerUserId: "user-1",
+      outcome: {
+        interpretationStatus: "READY_FOR_PLANNING",
+        intent: validIntent,
+        clarifications: [],
+      },
+      workflow: {
+        id: "wf-1",
+        ownerUserId: "user-other",
+        status: "COMPLETED",
+        intentType: "PRODUCT_SEARCH",
+        interpretedGoalJson: { ...validIntent, objectiveType: "PRODUCT_SEARCH" },
+        clarificationPrompt: null,
+        clarificationMetaJson: null,
+        planJson: { fake: true },
+        totalPlannedCost: 5,
+        resultDescriptorsJson: { fake: true },
+        completedAt: new Date(),
+      },
+      workflowStepCount: 2,
+      auditLogs: [
+        { eventType: "INTENT_INTERPRETED", outcome: "SUCCESS", actorUserId: "user-other" },
+      ],
+    });
+
+    expect(failures.some((f) => f.includes("persisted.ownerUserId"))).toBe(true);
+    expect(failures.some((f) => f.includes("persisted.status"))).toBe(true);
+    expect(failures.some((f) => f.includes("persisted.intentType"))).toBe(true);
+    expect(failures.some((f) => f.includes("Expected 0 workflow steps"))).toBe(true);
+    expect(failures.some((f) => f.includes("fabricated planning or execution artifacts"))).toBe(
+      true,
+    );
+    expect(failures.some((f) => f.includes("persisted.interpretedGoalJson.objectiveType"))).toBe(
+      true,
+    );
+    expect(failures.some((f) => f.includes("actorUserId"))).toBe(true);
+  });
+
+  it("IF-033: INVENTORY_REPLENISHMENT without PURCHASE_ORDER_DRAFT never maps purchase_orders.create_draft", () => {
+    const actions = mapObjectiveToCandidateActions(
+      "INVENTORY_REPLENISHMENT",
+      [],
+      ["REPLENISHMENT_PLAN", "SUPPLIER_GROUPING", "PURCHASE_ORDER_DRAFT_PREVIEW"],
+    );
+    expect(actions).toEqual(["inventory.calculate_reorder"]);
+    expect(actions).not.toContain("purchase_orders.create_draft");
   });
 });

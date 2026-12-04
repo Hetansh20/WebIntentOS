@@ -14,6 +14,7 @@ import {
   evaluateInterpretation,
   loadEvaluationCases,
   selectEvaluationCases,
+  verifyPersistedInterpretation,
 } from "./evaluation.js";
 import { observeLiveProvider, runLiveCases } from "./live-evaluation.js";
 import { createIntentProviderFromEnv } from "./providers/provider.factory.js";
@@ -92,13 +93,20 @@ async function main() {
       VIEWER: "E2eSmoke!Viewer_33",
     };
 
+    const roleUserIds: Record<"ADMIN" | "MANAGER" | "VIEWER", string> = {
+      ADMIN: "",
+      MANAGER: "",
+      VIEWER: "",
+    };
     for (const role of ["ADMIN", "MANAGER", "VIEWER"] as const) {
       const email = `${role.toLowerCase()}@intentflow.demo`;
       const hash = await passwordService.hash(e2ePasswords[role]);
-      await prisma.user.update({
+      const updated = await prisma.user.update({
         where: { email },
         data: { passwordHash: hash, isActive: true },
+        select: { id: true },
       });
+      roleUserIds[role] = updated.id;
     }
 
     const { provider, metrics } = observeLiveProvider(createIntentProviderFromEnv(config));
@@ -157,12 +165,31 @@ async function main() {
           return { status: "ERROR", failures: ["Missing workflowId in /api/v1/intents response"] };
         }
 
-        const workflow = await prisma.workflow.findUnique({
-          where: { id: body.data.workflowId },
-        });
-        const auditLogs = await prisma.auditLog.findMany({
-          where: { workflowId: body.data.workflowId },
-        });
+        const [workflow, workflowStepCount, auditLogs] = await Promise.all([
+          prisma.workflow.findUnique({
+            where: { id: body.data.workflowId },
+            select: {
+              id: true,
+              ownerUserId: true,
+              status: true,
+              intentType: true,
+              interpretedGoalJson: true,
+              clarificationPrompt: true,
+              clarificationMetaJson: true,
+              planJson: true,
+              totalPlannedCost: true,
+              resultDescriptorsJson: true,
+              completedAt: true,
+            },
+          }),
+          prisma.workflowStep.count({
+            where: { workflowId: body.data.workflowId },
+          }),
+          prisma.auditLog.findMany({
+            where: { workflowId: body.data.workflowId },
+            select: { eventType: true, outcome: true, actorUserId: true },
+          }),
+        ]);
 
         const outcome: IntentValidationOutcome = {
           interpretationStatus: body.data.interpretationStatus,
@@ -172,13 +199,17 @@ async function main() {
           suggestedAlternative: body.data.suggestedAlternative ?? null,
         };
 
-        const failures = evaluateInterpretation(row, metrics.last?.parsed.objectiveType, outcome);
-        if (!workflow) {
-          failures.push("Workflow row was not persisted in intentflow_test");
-        }
-        if (auditLogs.length === 0) {
-          failures.push("No AuditLog entries persisted for interpreted workflow");
-        }
+        const failures = [
+          ...evaluateInterpretation(row, metrics.last?.parsed.objectiveType, outcome),
+          ...verifyPersistedInterpretation({
+            testCase: row,
+            expectedOwnerUserId: roleUserIds[row.role],
+            outcome,
+            workflow,
+            workflowStepCount,
+            auditLogs,
+          }),
+        ];
         return { status: outcome.interpretationStatus, failures };
       },
     });

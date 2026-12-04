@@ -4,8 +4,8 @@
 
 An intent-native business operating platform built for **SpectoV National Hackathon 2026 (SNH'26)** — Web Development Track, Problem Statement **SNH-WD-05 (`WebIntentOS: Intent-Based Web Navigation`)**.
 
-> **Current Status — Phases 00–07 Implemented & Deterministically Verified (Conditional GO for Phase 08)**
-> Phases 00–06-V plus Phase 07 (`@google/genai@^3.7.0` provider abstraction, `intent-interpreter.v1` structured output, `IF-025` single reference clock, deterministic INR/date/percentage normalization, authorized entity resolution, `POST /api/v1/intents`, `Workflow` persistence, and `IF-024` RFC-4180 CSV verification) are implemented and verified (`74/74` non-DB tests, `23/23` real PostgreSQL tests, `0` npm audit vulnerabilities). Live Gemini smoke (`npm run ai:smoke`) is `NOT RUN` until `GEMINI_API_KEY` and `AI_ENABLED=true` are configured locally. See [PHASE_07_REPORT.md](docs/phases/PHASE_07_REPORT.md).
+> **Current Status — Phases 00–08 Complete (`GO` for Phase 09)**
+> Phases 00–08 (`@google/genai@^3.7.0` `intent-interpreter.v2`, `IF-025` single reference clock, deterministic Dijkstra state-space workflow planner, `PlanValidator`, SHA-256 `planHash`, `POST /api/v1/workflows/:workflowId/plan`, transactional `PENDING` step persistence, and `IF-034`/`IF-035` remediations) are implemented and verified (`133/133` non-DB tests, `36/36` real PostgreSQL tests, `8/8` `ai:smoke`, `8/8` `ai:smoke:e2e`, `0` npm audit vulnerabilities). See [PHASE_08_REPORT.md](docs/phases/PHASE_08_REPORT.md).
 
 ---
 

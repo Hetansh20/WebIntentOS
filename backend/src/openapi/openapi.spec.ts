@@ -19,6 +19,8 @@ import {
   loginRequestSchema,
   interpretIntentRequestSchema,
   interpretIntentResponseSchema,
+  planWorkflowRequestSchema,
+  planWorkflowResponseDataSchema,
   lowStockQuerySchema,
   paymentFailureAnalysisRequestSchema,
   priceConfirmRequestSchema,
@@ -870,6 +872,52 @@ export function buildOpenApiSpec(serverOrigin = "http://localhost:4000"): Record
             "502": { description: "Invalid structured provider response" },
             "503": { description: "AI provider disabled (AI_DISABLED) or unavailable" },
             "504": { description: "AI provider request timed out" },
+          },
+        },
+      },
+      "/api/v1/workflows/{workflowId}/plan": {
+        post: {
+          tags: ["Workflows"],
+          security: [{ cookieAuth: [] }],
+          parameters: [
+            csrfHeaderParam,
+            {
+              name: "workflowId",
+              in: "path",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+              description: "UUID of the owned interpreted workflow in PLANNING state",
+            },
+          ],
+          summary:
+            "Deterministically plan and cost-optimize a validated workflow via Dijkstra state-space search (Planning-only; never executes business mutations; requires workflows:create + ownership + CSRF)",
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: toSchema(planWorkflowRequestSchema),
+              },
+            },
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: toSchema(planWorkflowResponseDataSchema) },
+                  },
+                },
+              },
+              description:
+                "Validated workflow plan persisted with SHA-256 planHash and PENDING steps. autonomousExecutionBlockedByPhase is always true.",
+            },
+            "400": commonErrorResponses["400"],
+            "401": commonErrorResponses["401"],
+            "403": commonErrorResponses["403"],
+            "404": { description: "Workflow not found" },
+            "409": { description: "Invalid workflow state or concurrent planning conflict" },
+            "422": { description: "No feasible plan, search limit reached, or invalid intent" },
           },
         },
       },
