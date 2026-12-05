@@ -156,6 +156,25 @@ export class VerificationRepository {
         );
       }
 
+      const latestExecution = await tx.workflowExecution.findFirst({
+        where: { workflowId: params.workflowId },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, planHash: true, planVersion: true, claimToken: true },
+      });
+      if (
+        !latestExecution ||
+        latestExecution.id !== params.executionId ||
+        latestExecution.planHash !== params.planHash ||
+        latestExecution.planVersion !== params.planVersion ||
+        latestExecution.claimToken !== params.claimToken
+      ) {
+        throw new VerificationError(
+          409,
+          VERIFICATION_ERROR_CODES.VERIFICATION_CLAIM_CONFLICT,
+          "Stale or obsolete execution/plan/claim cannot finalize workflow verification.",
+        );
+      }
+
       const pendingApprovals = await tx.workflowApproval.count({
         where: { workflowId: params.workflowId, status: { in: ["PENDING", "APPROVED"] } },
       });

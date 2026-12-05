@@ -14,7 +14,13 @@ import {
   hasRemainingRetryBudget,
 } from "../src/engines/recovery/retry-policy.js";
 import { resolveVerificationStrategy } from "../src/engines/verification/verification-registry.js";
-import type { Prisma } from "../src/generated/prisma/client.js";
+import { runIndependentVerification } from "../src/engines/verification/verification.engine.js";
+import {
+  verifyProductPriceMutationReadback,
+  verifyPurchaseOrderDraftReadback,
+} from "../src/engines/verification/verifiers/mutation-verifiers.js";
+import { reconcileUnknownStepOutcome } from "../src/engines/recovery/unknown-outcome-reconciler.js";
+import type { Prisma, PrismaClient } from "../src/generated/prisma/client.js";
 
 function makeActionMeta(overrides: Partial<PublicActionMetadata> = {}): PublicActionMetadata {
   return {
@@ -246,6 +252,263 @@ describe("Phase 10-V & Phase 11 Recovery & Verification Unit Tests", () => {
         expect(resolveVerificationStrategy(actionId)).toBeTruthy();
       }
       expect(() => resolveVerificationStrategy("evil.action")).toThrow();
+    });
+  });
+
+  describe("Phase 11-V IF-065, IF-071, IF-074 unit regressions", () => {
+    const actor = {
+      userId: "user-1",
+      email: "admin@intentflow.demo",
+      role: "ADMIN" as const,
+      permissions: [
+        "payments:read",
+        "reports:read",
+        "reports:generate",
+        "products:update_price",
+        "purchase_orders:create",
+      ],
+      sessionId: "sess-1",
+    };
+
+    it("IF-065: rejects missing requestedOutputs/objective coverage and PREPARE-only mutation objective", async () => {
+      const mockPrisma = {
+        payment: {
+          findMany: async () => [
+            { id: "pay-1", status: "FAILED", amountInr: { toFixed: () => "100.00" } },
+          ],
+        },
+        operationConfirmation: {
+          findFirst: async () => ({ id: "conf-1", status: "PENDING" }),
+        },
+      } as unknown as PrismaClient;
+
+      // Plan only searches payments, but intent requires CSV_REPORT and REPORT_GENERATION
+      const missingReportResult = await runIndependentVerification({
+        prisma: mockPrisma,
+        actor,
+        workflowId: "wf-1",
+        executionId: "exec-1",
+        intent: {
+          schemaVersion: "1.0",
+          objectiveType: "REPORT_GENERATION",
+          requestedOutputs: ["CSV_REPORT", "MATCHING_RECORDS"],
+          entities: {},
+          filters: { reportType: "FAILED_PAYMENTS" },
+          parameters: {},
+          timeWindow: null,
+          requiresConfirmation: false,
+          confidence: 0.95,
+          clarificationNeeded: false,
+          clarificationQuestion: null,
+          missingFields: [],
+          ambiguities: [],
+          rawObjective: "Generate failed payments CSV report",
+        },
+        plan: {
+          schemaVersion: "1.0",
+          workflowId: "wf-1",
+          ownerUserId: "user-1",
+          intentFingerprint: "fp-1",
+          objectiveType: "REPORT_GENERATION",
+          requestedOutputs: ["CSV_REPORT", "MATCHING_RECORDS"],
+          registryVersion: "v1",
+          plannerVersion: "1.0",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          planHash: "hash-1",
+          planVersion: 1,
+          totalCost: 1,
+          steps: [
+            {
+              stepId: "step-1",
+              actionId: "payments.search",
+              actionVersion: 1,
+              title: "Search payments",
+              dependsOn: [],
+              concreteInput: {},
+              inputBindings: [],
+              expectedEffects: [],
+              preconditions: [],
+              requiredPermissions: ["payments:read"],
+              sideEffect: "READ_ONLY",
+              riskLevel: "LOW",
+              approvalPolicy: "NOT_REQUIRED",
+              estimatedCost: 1,
+            },
+          ],
+          dependencyEdges: [],
+          executionOrder: ["step-1"],
+          approvalCheckpoints: [],
+        },
+        steps: [
+          {
+            logicalStepId: "step-1",
+            actionId: "payments.search",
+            resolvedInput: {},
+            output: { payments: [{ id: "pay-1" }], totalCount: 1 },
+          },
+        ],
+      });
+
+      expect(missingReportResult.status).toBe("MISMATCH");
+      expect(missingReportResult.allMandatoryGoalsSatisfied).toBe(false);
+      expect(missingReportResult.mismatchedGoals).toContain("OUTPUT:CSV_REPORT");
+      expect(missingReportResult.mismatchedGoals).toContain("OBJECTIVE:REPORT_GENERATION");
+
+      // PREPARE-only step cannot satisfy PRICE_UPDATE objective
+      const prepareOnlyResult = await runIndependentVerification({
+        prisma: mockPrisma,
+        actor,
+        workflowId: "wf-2",
+        executionId: "exec-2",
+        intent: {
+          schemaVersion: "1.0",
+          objectiveType: "PRICE_UPDATE",
+          requestedOutputs: ["PRICE_PREVIEW"],
+          entities: {},
+          filters: {},
+          parameters: {},
+          timeWindow: null,
+          requiresConfirmation: true,
+          confidence: 0.95,
+          clarificationNeeded: false,
+          clarificationQuestion: null,
+          missingFields: [],
+          ambiguities: [],
+          rawObjective: "Update product prices",
+        },
+        plan: {
+          schemaVersion: "1.0",
+          workflowId: "wf-2",
+          ownerUserId: "user-1",
+          intentFingerprint: "fp-2",
+          objectiveType: "PRICE_UPDATE",
+          requestedOutputs: ["PRICE_PREVIEW"],
+          registryVersion: "v1",
+          plannerVersion: "1.0",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          planHash: "hash-2",
+          planVersion: 1,
+          totalCost: 1,
+          steps: [
+            {
+              stepId: "step-1",
+              actionId: "products.update_price",
+              actionVersion: 1,
+              title: "Prepare price update",
+              dependsOn: [],
+              concreteInput: { mode: "PREPARE" },
+              inputBindings: [],
+              expectedEffects: [],
+              preconditions: [],
+              requiredPermissions: ["products:update_price"],
+              sideEffect: "MUTATING_HIGH_RISK",
+              riskLevel: "HIGH",
+              approvalPolicy: "HUMAN_APPROVAL_REQUIRED",
+              estimatedCost: 1,
+            },
+          ],
+          dependencyEdges: [],
+          executionOrder: ["step-1"],
+          approvalCheckpoints: [],
+        },
+        steps: [
+          {
+            logicalStepId: "step-1",
+            actionId: "products.update_price",
+            resolvedInput: { mode: "PREPARE", confirmationId: "conf-1" },
+            output: { confirmationId: "conf-1" },
+          },
+        ],
+      });
+
+      expect(prepareOnlyResult.status).toBe("MISMATCH");
+      expect(prepareOnlyResult.mismatchedGoals).toContain("OBJECTIVE:PRICE_UPDATE");
+    });
+
+    it("IF-071: unconsumed approval/confirmation preserves OUTCOME_UNKNOWN with safeToRetry=false", async () => {
+      const mockPrisma = {
+        workflowApproval: {
+          findFirst: async () => ({ id: "app-1", status: "APPROVED", resultJson: null }),
+        },
+        operationConfirmation: {
+          findFirst: async () => ({ id: "conf-1", status: "PENDING" }),
+        },
+      } as unknown as PrismaClient;
+
+      const reconciled = await reconcileUnknownStepOutcome({
+        prisma: mockPrisma,
+        actor,
+        workflowId: "wf-1",
+        executionId: "exec-1",
+        logicalStepId: "step-1",
+        actionId: "products.update_price",
+        idempotencyKey: "idem-1",
+        resolvedInput: { mode: "EXECUTE", confirmationId: "conf-1" },
+      });
+
+      expect(reconciled.status).toBe("OUTCOME_UNKNOWN");
+      expect(reconciled.safeToRetry).toBe(false);
+    });
+
+    it("IF-074: missing expected price/version or empty PO groups fails with MISMATCH", async () => {
+      const mockPrismaPrice = {
+        workflowApproval: {
+          findFirst: async () => ({
+            id: "app-1",
+            status: "CONSUMED",
+            consumedByExecutionId: "exec-1",
+          }),
+        },
+        operationConfirmation: {
+          findFirst: async () => ({
+            id: "conf-1",
+            status: "CONSUMED",
+            previewJson: { items: [{ productId: "prod-1" }] },
+          }),
+        },
+        product: {
+          findMany: async () => [
+            { id: "prod-1", sku: "SKU-1", priceInr: { toFixed: () => "100.00" }, version: 2 },
+          ],
+        },
+      } as unknown as PrismaClient;
+
+      const priceOutcome = await verifyProductPriceMutationReadback({
+        prisma: mockPrismaPrice,
+        actor,
+        workflowId: "wf-1",
+        executionId: "exec-1",
+        logicalStepId: "step-1",
+        resolvedInput: { confirmationId: "conf-1" },
+      });
+      expect(priceOutcome.status).toBe("MISMATCH");
+
+      const mockPrismaPo = {
+        workflowApproval: {
+          findFirst: async () => ({
+            id: "app-2",
+            status: "CONSUMED",
+            consumedByExecutionId: "exec-1",
+          }),
+        },
+        operationConfirmation: {
+          findFirst: async () => ({
+            id: "conf-2",
+            status: "CONSUMED",
+            previewJson: { groups: [] },
+          }),
+        },
+      } as unknown as PrismaClient;
+
+      const poOutcome = await verifyPurchaseOrderDraftReadback({
+        prisma: mockPrismaPo,
+        actor,
+        workflowId: "wf-1",
+        executionId: "exec-1",
+        logicalStepId: "step-1",
+        resolvedInput: { confirmationId: "conf-2" },
+      });
+      expect(poOutcome.status).toBe("MISMATCH");
     });
   });
 });

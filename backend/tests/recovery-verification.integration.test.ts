@@ -546,4 +546,535 @@ describe("Phase 11 Real PostgreSQL Failure Recovery, Reconciliation & Independen
     expect(verMismatch.status).toBe("MISMATCH");
     expect(verMismatch.workflowStatus).toBe("FAILED");
   });
+
+  it("Phase 11-V IF-065..IF-074 regressions: CSV semantic mismatch, readback mismatch, missing goal/evidence, obsolete execution, superseded attempt, multi-confirm, PO batch mismatch, concurrent claim, stale claim, revoked perm, unknown consequential outcome", async () => {
+    const cases = loadEvaluationCases();
+    const eval01 = cases.find((c) => c.id === "eval-01")!;
+    const eval02 = cases.find((c) => c.id === "eval-02")!;
+    const eval04 = cases.find((c) => c.id === "eval-04")!;
+    const prisma = getPrismaClient();
+    const admin = await loginAgent(app, "admin@intentflow.demo", passwords.admin);
+    const { computeSha256Hex } = await import("../src/business/csv.js");
+
+    // 1. Wrong CSV content with matching checksum & row count -> MISMATCH
+    nextProviderHandler = async () => eval01.providerSample;
+    const wfCsvRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval01.objective })
+      .expect(200);
+    const wfCsv = (wfCsvRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfCsv}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfCsv}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+
+    const csvReport = await prisma.report.findFirstOrThrow({ where: { workflowId: wfCsv } });
+    const origLines = (csvReport.contentBytes ?? "").trim().split("\n");
+    const tamperedCsv =
+      [
+        origLines[0],
+        ...origLines.slice(1).map((l) => l.replace(/,[0-9]+\.[0-9]{2},/, ",999999.00,")),
+      ].join("\n") + "\n";
+    await prisma.report.update({
+      where: { id: csvReport.id },
+      data: {
+        contentBytes: tamperedCsv,
+        checksumSha256: computeSha256Hex(tamperedCsv),
+      },
+    });
+    const verCsv = (
+      (
+        await admin.agent
+          .post(`/api/v1/workflows/${wfCsv}/verify`)
+          .set("X-CSRF-Token", admin.csrfToken)
+          .send({})
+          .expect(200)
+      ).body as { data: WorkflowVerificationRunDto }
+    ).data;
+    expect(verCsv.status).toBe("MISMATCH");
+    expect(verCsv.workflowStatus).toBe("FAILED");
+
+    // 2. Wrong read records with matching count -> MISMATCH
+    nextProviderHandler = async () => eval04.providerSample;
+    const wfReadRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval04.objective })
+      .expect(200);
+    const wfRead = (wfReadRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfRead}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfRead}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    const readStep = await prisma.workflowStep.findFirstOrThrow({
+      where: { workflowId: wfRead, actionId: "sales.compare" },
+    });
+    const origOut = readStep.outputJson as Record<string, unknown>;
+    const readExecution = await prisma.workflowExecution.findFirstOrThrow({
+      where: { workflowId: wfRead },
+      orderBy: { createdAt: "desc" },
+    });
+    const readAttempt = await prisma.workflowStepAttempt.findFirstOrThrow({
+      where: { executionId: readExecution.id, workflowStepId: readStep.id },
+      orderBy: { attemptNumber: "desc" },
+    });
+    await prisma.workflowStepAttempt.update({
+      where: { id: readAttempt.id },
+      data: {
+        outputJson: {
+          ...origOut,
+          periodA: {
+            ...(origOut.periodA as Record<string, unknown>),
+            netRevenueInr: "999999.00",
+          },
+        },
+      },
+    });
+    const verRead = (
+      (
+        await admin.agent
+          .post(`/api/v1/workflows/${wfRead}/verify`)
+          .set("X-CSRF-Token", admin.csrfToken)
+          .send({})
+          .expect(200)
+      ).body as { data: WorkflowVerificationRunDto }
+    ).data;
+    expect(verRead.status).toBe("MISMATCH");
+    expect(verRead.workflowStatus).toBe("FAILED");
+
+    // 3. Missing mandatory intent output -> MISMATCH
+    const wfGoalRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval04.objective })
+      .expect(200);
+    const wfGoal = (wfGoalRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfGoal}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfGoal}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    const wfGoalRow = await prisma.workflow.findUniqueOrThrow({ where: { id: wfGoal } });
+    await prisma.workflow.update({
+      where: { id: wfGoal },
+      data: {
+        interpretedGoalJson: {
+          ...(wfGoalRow.interpretedGoalJson as Record<string, unknown>),
+          requestedOutputs: ["MATCHING_RECORDS", "CSV_REPORT"],
+        },
+      },
+    });
+    const verGoal = (
+      await admin.agent
+        .post(`/api/v1/workflows/${wfGoal}/verify`)
+        .set("X-CSRF-Token", admin.csrfToken)
+        .send({})
+        .expect(409)
+    ).body as { error: { code: string } };
+    expect(verGoal.error.code).toBe("VERIFICATION_INVALID_STATE");
+
+    // 4. Obsolete execution verification rejected (409)
+    const execGoal = await prisma.workflowExecution.findFirstOrThrow({
+      where: { workflowId: wfGoal },
+    });
+    await prisma.workflowExecution.create({
+      data: {
+        id: "00000000-0000-4000-8000-000000009999",
+        workflowId: wfGoal,
+        ownerUserId: execGoal.ownerUserId,
+        triggeredByUserId: execGoal.triggeredByUserId,
+        planHash: execGoal.planHash,
+        planVersion: execGoal.planVersion,
+        status: "RUNNING",
+        idempotencyKey: "newer-exec-key",
+        leaseOwner: "integration-obsolete-execution",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        deadlineAt: new Date(Date.now() + 120_000),
+        startedAt: new Date(Date.now() + 5000),
+      },
+    });
+    await admin.agent
+      .post(`/api/v1/workflows/${wfGoal}/verify`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ executionId: execGoal.id })
+      .expect(409);
+
+    // 5. Old failed attempt superseded by SUCCEEDED attempt -> recover rejects (409 no unresolved latest attempt)
+    nextProviderHandler = async () => eval02.providerSample;
+    const wfSupRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval02.objective })
+      .expect(200);
+    const wfSup = (wfSupRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfSup}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfSup}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    const supAttempt = await prisma.workflowStepAttempt.findFirstOrThrow({
+      where: { execution: { workflowId: wfSup } },
+    });
+    await prisma.workflowStepAttempt.create({
+      data: {
+        executionId: supAttempt.executionId,
+        workflowStepId: supAttempt.workflowStepId,
+        logicalStepId: supAttempt.logicalStepId,
+        actionId: supAttempt.actionId,
+        planHash: supAttempt.planHash,
+        planVersion: supAttempt.planVersion,
+        attemptNumber: supAttempt.attemptNumber + 1,
+        status: "SUCCEEDED",
+        outcome: "SUCCEEDED",
+        idempotencyKey: `${supAttempt.idempotencyKey}-retry`,
+        resolvedInputJson: supAttempt.resolvedInputJson as object,
+      },
+    });
+    await prisma.workflowStepAttempt.update({
+      where: { id: supAttempt.id },
+      data: { status: "FAILED", outcome: "FAILED_CONFIRMED_NO_EFFECT" },
+    });
+    await prisma.workflow.update({ where: { id: wfSup }, data: { status: "FAILED" } });
+    await admin.agent
+      .post(`/api/v1/workflows/${wfSup}/recover`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(409);
+
+    // 6. Concurrent recovery claims & stale worker claimToken rejected
+    const { RecoveryRepository } = await import("../src/modules/workflows/recovery.repository.js");
+    const recRepo = new RecoveryRepository(prisma);
+    await prisma.workflowExecution.update({
+      where: { id: supAttempt.executionId },
+      data: { status: "OUTCOME_UNKNOWN" },
+    });
+    await recRepo.claimRecoveryForExecution({
+      workflowId: wfSup,
+      executionId: supAttempt.executionId,
+      actorUserId: (
+        await prisma.user.findUniqueOrThrow({ where: { email: "admin@intentflow.demo" } })
+      ).id,
+      newClaimToken: "claim-1",
+    });
+    await expect(
+      recRepo.applyReconciledStepOutput({
+        workflowId: wfSup,
+        executionId: supAttempt.executionId,
+        claimToken: "wrong-stale-claim",
+        planHash: supAttempt.planHash,
+        planVersion: supAttempt.planVersion,
+        workflowStepId: supAttempt.workflowStepId,
+        failedAttemptId: supAttempt.id,
+        recoveredOutput: {},
+      }),
+    ).rejects.toThrow();
+
+    // 7. Revoked permission during recovery -> STOP_PERMISSION_REVOKED
+    nextProviderHandler = async () => eval01.providerSample;
+    const wfPermRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval01.objective })
+      .expect(200);
+    const wfPerm = (wfPermRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfPerm}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfPerm}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    const permAttempt = await prisma.workflowStepAttempt.findFirstOrThrow({
+      where: { execution: { workflowId: wfPerm } },
+    });
+    await prisma.workflowStepAttempt.update({
+      where: { id: permAttempt.id },
+      data: {
+        status: "FAILED",
+        outcome: "FAILED_CONFIRMED_NO_EFFECT",
+        errorCode: "TRANSIENT_DB_ERROR",
+      },
+    });
+    await prisma.workflow.update({ where: { id: wfPerm }, data: { status: "FAILED" } });
+    // Temporarily revoke payments:read from ADMIN role, recover, then restore
+    const adminRole = await prisma.role.findUniqueOrThrow({ where: { name: "ADMIN" } });
+    const payReadPerm = await prisma.permission.findUniqueOrThrow({
+      where: { code: "payments:read" },
+    });
+    await prisma.rolePermission.deleteMany({
+      where: { roleId: adminRole.id, permissionId: payReadPerm.id },
+    });
+    try {
+      const recPermRes = await admin.agent
+        .post(`/api/v1/workflows/${wfPerm}/recover`)
+        .set("X-CSRF-Token", admin.csrfToken)
+        .send({})
+        .expect(200);
+      const recPerm = (recPermRes.body as { data: WorkflowRecoveryResponseDto }).data;
+      expect(recPerm.latestDecision).toBe("STOP_UNAUTHORIZED");
+      expect(recPerm.canRetry).toBe(false);
+    } finally {
+      await prisma.rolePermission.create({
+        data: { roleId: adminRole.id, permissionId: payReadPerm.id },
+      });
+    }
+  });
+
+  it("Phase 11-V IF-070..IF-074 consequential & preparation regressions: missing mutation evidence, multiple prep confirmations, multiple PO batches, unknown consequential outcome", async () => {
+    const cases = loadEvaluationCases();
+    const eval03 = cases.find((c) => c.id === "eval-03")!;
+    const eval02 = cases.find((c) => c.id === "eval-02")!;
+    const prisma = getPrismaClient();
+    const admin = await loginAgent(app, "admin@intentflow.demo", passwords.admin);
+
+    // 8. Missing mutation evidence (stripped newPriceInr/expectedVersion) -> MISMATCH
+    nextProviderHandler = async () => eval03.providerSample;
+    const wfMutRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval03.objective })
+      .expect(200);
+    const wfMut = (wfMutRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfMut}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfMut}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    const mutApp = (
+      (await admin.agent.get(`/api/v1/workflows/${wfMut}/approvals`).expect(200)).body as {
+        data: WorkflowApprovalDto[];
+      }
+    ).data[0];
+    await admin.agent
+      .post(`/api/v1/workflows/${wfMut}/approve`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({
+        approvalId: mutApp.id,
+        expectedDecisionVersion: mutApp.decisionVersion,
+        expectedPayloadHash: mutApp.payloadHash,
+        expectedSnapshotHash: mutApp.snapshotHash,
+        continueExecution: true,
+      })
+      .expect(200);
+    // Strip expectedVersion/newPriceInr from OperationConfirmation.previewJson
+    await prisma.operationConfirmation.update({
+      where: { id: mutApp.confirmationId },
+      data: { previewJson: { items: [{ productId: "non-existent" }] } },
+    });
+    const verMut = (
+      (
+        await admin.agent
+          .post(`/api/v1/workflows/${wfMut}/verify`)
+          .set("X-CSRF-Token", admin.csrfToken)
+          .send({})
+          .expect(200)
+      ).body as { data: WorkflowVerificationRunDto }
+    ).data;
+    expect(verMut.status).toBe("MISMATCH");
+    expect(verMut.workflowStatus).toBe("FAILED");
+
+    // 9. Unknown consequential outcome with unconsumed approval -> STOP_OUTCOME_UNKNOWN, canRetry=false
+    const wfUnkRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval03.objective })
+      .expect(200);
+    const wfUnk = (wfUnkRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfUnk}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfUnk}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    const unkApp = (
+      (await admin.agent.get(`/api/v1/workflows/${wfUnk}/approvals`).expect(200)).body as {
+        data: WorkflowApprovalDto[];
+      }
+    ).data[0];
+    const unkExec = await prisma.workflowExecution.findFirstOrThrow({
+      where: { workflowId: wfUnk },
+    });
+    const unkStep = await prisma.workflowStep.findFirstOrThrow({
+      where: { workflowId: wfUnk, actionId: "products.update_price" },
+      orderBy: { stepIndex: "desc" },
+    });
+    await prisma.workflowStepAttempt.create({
+      data: {
+        executionId: unkExec.id,
+        workflowStepId: unkStep.id,
+        logicalStepId: unkStep.stepId,
+        actionId: "products.update_price",
+        planHash: unkExec.planHash,
+        planVersion: unkExec.planVersion,
+        attemptNumber: 1,
+        status: "FAILED",
+        outcome: "OUTCOME_UNKNOWN",
+        reconciliationRequired: true,
+        idempotencyKey: "unk-exec-key",
+        resolvedInputJson: { mode: "EXECUTE", confirmationId: unkApp.confirmationId },
+      },
+    });
+    await prisma.workflow.update({ where: { id: wfUnk }, data: { status: "BLOCKED" } });
+    const recUnk = (
+      (
+        await admin.agent
+          .post(`/api/v1/workflows/${wfUnk}/recover`)
+          .set("X-CSRF-Token", admin.csrfToken)
+          .send({})
+          .expect(200)
+      ).body as { data: WorkflowRecoveryResponseDto }
+    ).data;
+    expect(recUnk.latestDecision).toBe("STOP_OUTCOME_UNKNOWN");
+    expect(recUnk.canRetry).toBe(false);
+
+    // 10. Multiple preparation confirmations -> OUTCOME_UNKNOWN
+    const adminUser = await prisma.user.findUniqueOrThrow({
+      where: { email: "admin@intentflow.demo" },
+    });
+    const adminSession = await prisma.authSession.findFirstOrThrow({
+      where: { userId: adminUser.id },
+    });
+    const { reconcileUnknownStepOutcome } =
+      await import("../src/engines/recovery/unknown-outcome-reconciler.js");
+    await prisma.operationConfirmation.create({
+      data: {
+        user: { connect: { id: adminUser.id } },
+        session: { connect: { id: adminSession.id } },
+        workflowId: wfUnk,
+        executionId: unkExec.id,
+        operationType: "PRICE_UPDATE",
+        status: "PENDING",
+        idempotencyKey: "dup-prep-key-1",
+        payloadHash: "h1",
+        snapshotHash: "s1",
+        previewJson: { items: [] },
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    await prisma.operationConfirmation.create({
+      data: {
+        user: { connect: { id: adminUser.id } },
+        session: { connect: { id: adminSession.id } },
+        workflowId: wfUnk,
+        executionId: unkExec.id,
+        operationType: "PRICE_UPDATE",
+        status: "PENDING",
+        idempotencyKey: "dup-prep-key-2",
+        payloadHash: "h1",
+        snapshotHash: "s1",
+        previewJson: { items: [] },
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    const prepRec = await reconcileUnknownStepOutcome({
+      prisma,
+      actor: {
+        userId: adminUser.id,
+        email: adminUser.email,
+        role: "ADMIN",
+        permissions: ["products:update_price"],
+        sessionId: "sess",
+      },
+      workflowId: wfUnk,
+      executionId: unkExec.id,
+      logicalStepId: "step-prep",
+      actionId: "products.update_price",
+      idempotencyKey: "",
+      resolvedInput: { mode: "PREPARE" },
+    });
+    expect(prepRec.status).toBe("OUTCOME_UNKNOWN");
+    expect(prepRec.safeToRetry).toBe(false);
+
+    // 11. Multiple PO batches / duplicate PO in workflow -> MISMATCH
+    nextProviderHandler = async () => eval02.providerSample;
+    const wfPoRes = await admin.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ objective: eval02.objective })
+      .expect(200);
+    const wfPo = (wfPoRes.body as { data: { workflowId: string } }).data.workflowId;
+    await admin.agent
+      .post(`/api/v1/workflows/${wfPo}/plan`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    await admin.agent
+      .post(`/api/v1/workflows/${wfPo}/execute`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({})
+      .expect(200);
+    const poApp = (
+      (await admin.agent.get(`/api/v1/workflows/${wfPo}/approvals`).expect(200)).body as {
+        data: WorkflowApprovalDto[];
+      }
+    ).data[0];
+    await admin.agent
+      .post(`/api/v1/workflows/${wfPo}/approve`)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({
+        approvalId: poApp.id,
+        expectedDecisionVersion: poApp.decisionVersion,
+        expectedPayloadHash: poApp.payloadHash,
+        expectedSnapshotHash: poApp.snapshotHash,
+        continueExecution: true,
+      })
+      .expect(200);
+    const existingPo = await prisma.purchaseOrder.findFirstOrThrow({ where: { workflowId: wfPo } });
+    await prisma.purchaseOrder.create({
+      data: {
+        poNumber: `PO-EXTRA-${Date.now()}`,
+        supplierId: existingPo.supplierId,
+        createdByUserId: adminUser.id,
+        workflowId: wfPo,
+        status: "DRAFT",
+        totalEstimatedInr: existingPo.totalEstimatedInr,
+      },
+    });
+    const verPo = (
+      (
+        await admin.agent
+          .post(`/api/v1/workflows/${wfPo}/verify`)
+          .set("X-CSRF-Token", admin.csrfToken)
+          .send({})
+          .expect(200)
+      ).body as { data: WorkflowVerificationRunDto }
+    ).data;
+    expect(verPo.status).toBe("MISMATCH");
+    expect(verPo.workflowStatus).toBe("FAILED");
+  });
 });

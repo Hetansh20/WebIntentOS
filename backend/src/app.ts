@@ -269,6 +269,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       const verificationService = new VerificationService({
         prisma: options.prisma,
         permissionEngine: authRuntime.permissionEngine,
+        registry: actionRegistry,
       });
       app.use(
         "/api/v1/workflows",

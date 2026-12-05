@@ -174,14 +174,44 @@ export class RecoveryRepository {
   async applyReconciledStepOutput(params: {
     workflowId: string;
     executionId: string;
+    claimToken: string;
+    planHash: string;
+    planVersion: number;
     workflowStepId: string;
     failedAttemptId: string;
     recoveredOutput: Record<string, unknown>;
   }): Promise<void> {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
-      await tx.workflowStepAttempt.update({
-        where: { id: params.failedAttemptId },
+      const exec = await tx.workflowExecution.findFirst({
+        where: {
+          id: params.executionId,
+          workflowId: params.workflowId,
+          claimToken: params.claimToken,
+          planHash: params.planHash,
+          planVersion: params.planVersion,
+          status: "PAUSED_FOR_APPROVAL",
+        },
+        select: { id: true },
+      });
+      if (!exec) {
+        throw new RecoveryError(
+          409,
+          RECOVERY_ERROR_CODES.RECOVERY_CLAIM_CONFLICT,
+          "Stale recovery claim rejected before applying reconciled output.",
+        );
+      }
+
+      const attemptUpdated = await tx.workflowStepAttempt.updateMany({
+        where: {
+          id: params.failedAttemptId,
+          executionId: params.executionId,
+          workflowStepId: params.workflowStepId,
+          OR: [
+            { status: "FAILED" },
+            { outcome: { in: ["OUTCOME_UNKNOWN", "COMMITTED_OUTPUT_INVALID"] } },
+          ],
+        },
         data: {
           status: "SUCCEEDED",
           outcome: "SUCCEEDED",
@@ -193,6 +223,13 @@ export class RecoveryRepository {
           completedAt: now,
         },
       });
+      if (attemptUpdated.count !== 1) {
+        throw new RecoveryError(
+          409,
+          RECOVERY_ERROR_CODES.RECOVERY_CLAIM_CONFLICT,
+          "Attempt state changed concurrently during reconciliation.",
+        );
+      }
 
       await tx.workflowStep.update({
         where: { id: params.workflowStepId },
@@ -220,7 +257,7 @@ export class RecoveryRepository {
           status: { in: ["FAILED", "BLOCKED", "RECOVERING", "VERIFYING"] },
         },
         data: {
-          status: "VALIDATING",
+          status: "RECOVERING",
           failureCategory: null,
           failureCode: null,
           failureMessage: null,

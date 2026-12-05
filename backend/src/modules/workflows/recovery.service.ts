@@ -104,6 +104,14 @@ export class RecoveryService {
       );
     }
 
+    if (workflow.status === "COMPLETED" || workflow.status === "CANCELLED") {
+      throw new RecoveryError(
+        409,
+        RECOVERY_ERROR_CODES.RECOVERY_INVALID_STATE,
+        `Workflow in status ${workflow.status} cannot be recovered.`,
+      );
+    }
+
     const execution = workflow.executions[0];
     if (!execution || !workflow.planJson) {
       throw new RecoveryError(
@@ -134,12 +142,30 @@ export class RecoveryService {
     }
 
     const stepById = new Map(workflow.steps.map((s) => [s.id, s]));
-    const targetAttempt = execution.stepAttempts.find(
-      (a) =>
-        a.status === "FAILED" ||
-        a.outcome === "OUTCOME_UNKNOWN" ||
-        a.outcome === "COMMITTED_OUTPUT_INVALID",
+    const matchingAttempts = execution.stepAttempts.filter(
+      (a) => a.planHash === execution.planHash && a.planVersion === execution.planVersion,
     );
+    const latestByStepId = new Map<string, (typeof matchingAttempts)[number]>();
+    for (const attempt of matchingAttempts) {
+      const existing = latestByStepId.get(attempt.workflowStepId);
+      if (!existing || attempt.attemptNumber > existing.attemptNumber) {
+        latestByStepId.set(attempt.workflowStepId, attempt);
+      }
+    }
+
+    let targetAttempt: (typeof matchingAttempts)[number] | undefined;
+    for (const step of workflow.steps) {
+      const latest = latestByStepId.get(step.id);
+      if (
+        latest &&
+        (latest.status === "FAILED" ||
+          latest.outcome === "OUTCOME_UNKNOWN" ||
+          latest.outcome === "COMMITTED_OUTPUT_INVALID")
+      ) {
+        targetAttempt = latest;
+        break;
+      }
+    }
 
     if (!targetAttempt) {
       throw new RecoveryError(
@@ -167,7 +193,7 @@ export class RecoveryService {
       actorAuthorized = false;
     }
 
-    const cancelRequested = workflow.status === "CANCELLED" || execution.cancelRequestedAt !== null;
+    const cancelRequested = execution.cancelRequestedAt !== null;
 
     if (cancelRequested) {
       const attempt = await this.repository.recordRecoveryAttempt({
@@ -248,6 +274,7 @@ export class RecoveryService {
 
       const reconciled = await reconcileUnknownStepOutcome({
         prisma: this.prisma,
+        registry: this.registry,
         actor: params.actor,
         workflowId: workflow.id,
         executionId: execution.id,
@@ -255,6 +282,7 @@ export class RecoveryService {
         actionId: targetAttempt.actionId,
         idempotencyKey: targetAttempt.idempotencyKey,
         resolvedInput,
+        operationRef: targetAttempt.operationRefJson as Record<string, unknown> | null,
       });
 
       if (
@@ -262,20 +290,23 @@ export class RecoveryService {
           reconciled.status === "COMMITTED_OUTPUT_UNAVAILABLE") &&
         reconciled.recoveredOutput
       ) {
-        await this.repository.applyReconciledStepOutput({
-          workflowId: workflow.id,
-          executionId: execution.id,
-          workflowStepId: targetAttempt.workflowStepId,
-          failedAttemptId: targetAttempt.id,
-          recoveredOutput: reconciled.recoveredOutput,
-        });
-
         const newClaim = crypto.randomUUID();
         await this.repository.claimRecoveryForExecution({
           workflowId: workflow.id,
           executionId: execution.id,
           actorUserId: params.actor.userId,
           newClaimToken: newClaim,
+        });
+
+        await this.repository.applyReconciledStepOutput({
+          workflowId: workflow.id,
+          executionId: execution.id,
+          claimToken: newClaim,
+          planHash: execution.planHash,
+          planVersion: execution.planVersion,
+          workflowStepId: targetAttempt.workflowStepId,
+          failedAttemptId: targetAttempt.id,
+          recoveredOutput: reconciled.recoveredOutput,
         });
 
         const continued = await this.executionService.executeWorkflow({
@@ -285,6 +316,7 @@ export class RecoveryService {
           request: {
             idempotencyKey: params.request.idempotencyKey,
           },
+          expectedRecoveryClaimToken: newClaim,
           signal: params.signal,
         });
 
@@ -472,6 +504,7 @@ export class RecoveryService {
       request: {
         idempotencyKey: params.request.idempotencyKey,
       },
+      expectedRecoveryClaimToken: newClaim,
       signal: params.signal,
     });
 

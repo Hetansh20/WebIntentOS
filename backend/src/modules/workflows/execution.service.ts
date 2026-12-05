@@ -44,6 +44,7 @@ export class ExecutionService {
     actor: AuthenticatedUser;
     correlationId: string;
     request: WorkflowExecuteRequest;
+    expectedRecoveryClaimToken?: string;
     signal?: AbortSignal;
   }): Promise<WorkflowExecutionResult> {
     const deadlineMs = params.request.deadlineMs ?? DEFAULT_EXECUTION_DEADLINE_MS;
@@ -54,6 +55,7 @@ export class ExecutionService {
       engine: this.engine,
       idempotencyKey: params.request.idempotencyKey,
       expectedPlanVersion: params.request.expectedPlanVersion,
+      expectedRecoveryClaimToken: params.expectedRecoveryClaimToken,
       deadlineMs,
     });
 

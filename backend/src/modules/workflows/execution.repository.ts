@@ -191,6 +191,7 @@ export class ExecutionRepository {
     engine: WorkflowExecutionEngine;
     idempotencyKey?: string;
     expectedPlanVersion?: number;
+    expectedRecoveryClaimToken?: string;
     deadlineMs: number;
   }): Promise<ClaimExecutionOutcome> {
     const now = new Date();
@@ -510,6 +511,125 @@ export class ExecutionRepository {
         }
       }
 
+      if (workflow.status === "RECOVERING" && params.expectedRecoveryClaimToken) {
+        const recoveryExec = await tx.workflowExecution.findFirst({
+          where: {
+            workflowId: workflow.id,
+            status: "PAUSED_FOR_APPROVAL",
+            claimToken: params.expectedRecoveryClaimToken,
+            cancelRequestedAt: null,
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        if (!recoveryExec) {
+          throw new ExecutionError({
+            statusCode: 409,
+            code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+            message: "Recovery execution claim is stale, missing, or cancelled.",
+            classification: "CONFLICT",
+            outcome: "NOT_EXECUTED",
+          });
+        }
+
+        const wfClaimed = await tx.workflow.updateMany({
+          where: {
+            id: workflow.id,
+            status: "RECOVERING",
+            version: workflow.version,
+          },
+          data: {
+            status: "EXECUTING",
+            version: { increment: 1 },
+          },
+        });
+        if (wfClaimed.count !== 1) {
+          throw new ExecutionError({
+            statusCode: 409,
+            code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+            message: "Workflow was claimed concurrently during recovery continuation.",
+            classification: "CONFLICT",
+            outcome: "NOT_EXECUTED",
+          });
+        }
+
+        const execResumed = await tx.workflowExecution.updateMany({
+          where: {
+            id: recoveryExec.id,
+            status: "PAUSED_FOR_APPROVAL",
+            claimToken: params.expectedRecoveryClaimToken,
+            cancelRequestedAt: null,
+          },
+          data: {
+            status: "RUNNING",
+            claimToken,
+            leaseOwner,
+            leaseExpiresAt,
+            deadlineAt,
+          },
+        });
+        if (execResumed.count !== 1) {
+          throw new ExecutionError({
+            statusCode: 409,
+            code: EXECUTION_ERROR_CODES.EXECUTION_CLAIM_CONFLICT,
+            message: "Recovery execution claim was superseded concurrently.",
+            classification: "CONFLICT",
+            outcome: "NOT_EXECUTED",
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            workflowId: workflow.id,
+            actorUserId: params.actor.userId,
+            correlationId: params.correlationId,
+            eventType: "WORKFLOW_EXECUTION_RECOVERY_RESUMED",
+            actorRole: params.actor.role,
+            targetEntity: "WorkflowExecution",
+            targetId: recoveryExec.id,
+            outcome: "INFO",
+            detailsJson: {
+              planHash: recoveryExec.planHash,
+              planVersion: recoveryExec.planVersion,
+            },
+          },
+        });
+
+        return {
+          kind: "CLAIMED",
+          executionId: recoveryExec.id,
+          claimToken,
+          workflowId: workflow.id,
+          ownerUserId: workflow.ownerUserId,
+          plan,
+          planVersion: recoveryExec.planVersion,
+          startedAt: recoveryExec.startedAt,
+          persistedSteps: workflow.steps.map((s) => {
+            const latest = s.stepAttempts[0];
+            return {
+              id: s.id,
+              logicalStepId: s.logicalStepId,
+              stepIndex: s.stepIndex,
+              actionId: s.actionId,
+              status: s.status,
+              lastOutcome: s.lastOutcome as ExecutionOutcome,
+              outputJson: s.outputJson,
+              attemptCount: s.attemptCount,
+              durationMs: s.durationMs,
+              errorCode: s.errorCode,
+              errorMessage: s.errorMessage,
+              latestAttemptId: latest?.id ?? null,
+              latestAttemptNumber: latest?.attemptNumber ?? null,
+              latestAttemptPlanHash: latest?.planHash ?? null,
+              latestAttemptPlanVersion: latest?.planVersion ?? null,
+              latestAttemptExecutionId: latest?.executionId ?? null,
+              latestAttemptActionVersion: latest?.actionVersion ?? null,
+              latestAttemptScopeId: latest?.scopeId ?? null,
+              latestAttemptCompleteness: latest?.completeness ?? null,
+            };
+          }),
+        };
+      }
+
       if (workflow.status !== "VALIDATING" && workflow.status !== "AWAITING_APPROVAL") {
         throw new ExecutionError({
           statusCode: 409,
@@ -692,11 +812,24 @@ export class ExecutionRepository {
             });
           }
 
+          const lastAttempt = await tx.workflowStepAttempt.findFirst({
+            where: {
+              executionId: params.executionId,
+              workflowStepId: params.workflowStepId,
+            },
+            orderBy: { attemptNumber: "desc" },
+            select: { attemptNumber: true },
+          });
+          const nextAttemptNumber = Math.max(
+            params.attemptNumber,
+            (lastAttempt?.attemptNumber ?? 0) + 1,
+          );
+
           const created = await tx.workflowStepAttempt.create({
             data: {
               executionId: params.executionId,
               workflowStepId: params.workflowStepId,
-              attemptNumber: params.attemptNumber,
+              attemptNumber: nextAttemptNumber,
               actionId: params.actionId,
               actionVersion: params.actionVersion,
               planHash: params.planHash,

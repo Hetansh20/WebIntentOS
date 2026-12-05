@@ -50,12 +50,17 @@ export async function verifyProductPriceMutationReadback(params: {
     },
   });
 
-  if (!approval || !confirmation) {
+  if (!approval || !confirmation || approval.consumedByExecutionId !== executionId) {
     return {
       status: "MISMATCH",
-      expectedState: { approvalConsumed: true, confirmationConsumed: true },
+      expectedState: {
+        approvalConsumed: true,
+        confirmationConsumed: true,
+        consumedByExecutionId: executionId,
+      },
       observedState: {
         approvalStatus: approval?.status ?? null,
+        consumedByExecutionId: approval?.consumedByExecutionId ?? null,
         confirmationStatus: confirmation?.status ?? null,
       },
       operationRef: { confirmationId, approvalId: approval?.id ?? null },
@@ -77,7 +82,7 @@ export async function verifyProductPriceMutationReadback(params: {
   const items = preview.items ?? [];
   if (items.length === 0) {
     return {
-      status: "INCONCLUSIVE",
+      status: "MISMATCH",
       expectedState: { itemCountGtZero: true },
       observedState: { itemCount: 0 },
       operationRef: { approvalId: approval.id, confirmationId },
@@ -94,14 +99,25 @@ export async function verifyProductPriceMutationReadback(params: {
 
   const mismatches: Array<Record<string, unknown>> = [];
   for (const item of items) {
+    const expectedBefore = item.oldPriceInr ?? item.beforePriceInr;
     const expectedAfter = item.newPriceInr ?? item.afterPriceInr;
+    if (!expectedBefore || !expectedAfter || item.expectedVersion === undefined) {
+      mismatches.push({
+        productId: item.productId,
+        reason: "MISSING_EXPECTED_MUTATION_EVIDENCE",
+        hasExpectedBefore: Boolean(expectedBefore),
+        hasExpectedAfter: Boolean(expectedAfter),
+        hasExpectedVersion: item.expectedVersion !== undefined,
+      });
+      continue;
+    }
     const live = byId.get(item.productId);
     if (!live) {
       mismatches.push({ productId: item.productId, reason: "PRODUCT_MISSING" });
       continue;
     }
     const observedPrice = live.priceInr.toFixed(2);
-    if (expectedAfter && observedPrice !== expectedAfter) {
+    if (observedPrice !== expectedAfter) {
       mismatches.push({
         productId: item.productId,
         sku: live.sku,
@@ -109,7 +125,7 @@ export async function verifyProductPriceMutationReadback(params: {
         observedPriceInr: observedPrice,
       });
     }
-    if (item.expectedVersion !== undefined && live.version <= item.expectedVersion) {
+    if (live.version <= item.expectedVersion) {
       mismatches.push({
         productId: item.productId,
         reason: "VERSION_NOT_INCREMENTED",
@@ -192,12 +208,17 @@ export async function verifyPurchaseOrderDraftReadback(params: {
     },
   });
 
-  if (!approval || !confirmation) {
+  if (!approval || !confirmation || approval.consumedByExecutionId !== executionId) {
     return {
       status: "MISMATCH",
-      expectedState: { approvalConsumed: true, confirmationConsumed: true },
+      expectedState: {
+        approvalConsumed: true,
+        confirmationConsumed: true,
+        consumedByExecutionId: executionId,
+      },
       observedState: {
         approvalStatus: approval?.status ?? null,
+        consumedByExecutionId: approval?.consumedByExecutionId ?? null,
         confirmationStatus: confirmation?.status ?? null,
       },
       operationRef: { confirmationId, approvalId: approval?.id ?? null },
@@ -215,6 +236,20 @@ export async function verifyPurchaseOrderDraftReadback(params: {
     }>;
   };
   const expectedGroups = preview.groups ?? [];
+  if (
+    expectedGroups.length === 0 ||
+    expectedGroups.some((g) => !g.supplierId || g.items.length === 0)
+  ) {
+    return {
+      status: "MISMATCH",
+      expectedState: { groupCountGtZero: true },
+      observedState: { groupCount: expectedGroups.length },
+      operationRef: { approvalId: approval.id, confirmationId },
+      explanation: "Confirmation preview contained empty or malformed supplier groups.",
+    };
+  }
+
+  const expectedSupplierIds = new Set(expectedGroups.map((g) => g.supplierId));
   const expectedPoCount = expectedGroups.length;
   const expectedItemQuantities = new Map<string, number>();
   let expectedTotalUnits = 0;
@@ -241,7 +276,16 @@ export async function verifyPurchaseOrderDraftReadback(params: {
 
   let observedTotalUnits = 0;
   const observedKeys = new Set<string>();
+  const observedSuppliers = new Set<string>();
   for (const po of pos) {
+    if (!expectedSupplierIds.has(po.supplierId) || observedSuppliers.has(po.supplierId)) {
+      mismatches.push({
+        poId: po.id,
+        supplierId: po.supplierId,
+        reason: "UNEXPECTED_OR_DUPLICATE_SUPPLIER_PO",
+      });
+    }
+    observedSuppliers.add(po.supplierId);
     if (po.status !== "DRAFT") {
       mismatches.push({ poId: po.id, reason: "NON_DRAFT_STATUS", observedStatus: po.status });
     }

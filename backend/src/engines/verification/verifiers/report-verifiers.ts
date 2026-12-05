@@ -1,57 +1,63 @@
-import crypto from "node:crypto";
-import type { PrismaClient } from "../../../generated/prisma/client.js";
+import { computeSha256Hex, parseCsvRecords } from "../../../business/csv.js";
+import { buildPrismaTimestampFilter, resolveDateWindow } from "../../../business/date-range.js";
+import { decimalToPaise, paiseToInrString } from "../../../business/money.js";
+import type {
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  PrismaClient,
+} from "../../../generated/prisma/client.js";
 import type { AuthenticatedUser } from "../../permissions/permission.types.js";
 import type { StepVerificationOutcome } from "./mutation-verifiers.js";
 
-function parseCsvRows(csvText: string): string[][] {
-  const rows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentField = "";
-  let inQuotes = false;
+const FORMULA_TRIGGER_CHARS = new Set(["=", "+", "-", "@", "\t", "\r"]);
+const QUALIFYING_ORDER_STATUSES: OrderStatus[] = ["CONFIRMED", "FULFILLED"];
 
-  for (let i = 0; i < csvText.length; i++) {
-    const ch = csvText[i]!;
-    if (inQuotes) {
-      if (ch === '"' && csvText[i + 1] === '"') {
-        currentField += '"';
-        i++;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        currentField += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      currentRow.push(currentField);
-      currentField = "";
-    } else if (ch === "\r" && csvText[i + 1] === "\n") {
-      currentRow.push(currentField);
-      rows.push(currentRow);
-      currentRow = [];
-      currentField = "";
-      i++;
-    } else if (ch === "\n") {
-      currentRow.push(currentField);
-      rows.push(currentRow);
-      currentRow = [];
-      currentField = "";
-    } else {
-      currentField += ch;
-    }
-  }
-  if (currentField.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentField);
-    rows.push(currentRow);
-  }
-  return rows;
+function hasUnescapedFormulaTrigger(cell: string): boolean {
+  if (cell.length === 0) return false;
+  if (cell.startsWith("'")) return false;
+  return FORMULA_TRIGGER_CHARS.has(cell[0]!);
 }
+
+const FAILED_PAYMENT_HEADERS = [
+  "Payment Reference",
+  "Order Number",
+  "Order Status",
+  "Amount INR",
+  "Currency",
+  "Method",
+  "Status",
+  "Failure Code",
+  "Failure Reason",
+  "Transacted At (UTC)",
+];
+
+const REPLENISHMENT_BASE_HEADERS = [
+  "SKU",
+  "Product Name",
+  "Quantity On Hand",
+  "Reserved Quantity",
+  "Available Stock",
+  "Target Stock",
+  "Reorder Quantity",
+];
+
+const SALES_SUMMARY_HEADERS = [
+  "Rank",
+  "SKU",
+  "Product Name",
+  "Category",
+  "Units Sold",
+  "Qualifying Orders",
+  "Net Revenue INR",
+];
 
 export async function verifyReportArtifactCheck(params: {
   prisma: PrismaClient;
   actor: AuthenticatedUser;
   workflowId: string;
   stepOutput: Record<string, unknown>;
+  expectedIdempotencyKey?: string;
 }): Promise<StepVerificationOutcome> {
   const { prisma, actor, workflowId, stepOutput } = params;
   const reportId = stepOutput.reportId as string | undefined;
@@ -78,6 +84,43 @@ export async function verifyReportArtifactCheck(params: {
     };
   }
 
+  if (
+    params.expectedIdempotencyKey &&
+    report.idempotencyKey &&
+    report.idempotencyKey !== params.expectedIdempotencyKey
+  ) {
+    return {
+      status: "MISMATCH",
+      expectedState: { idempotencyKey: params.expectedIdempotencyKey },
+      observedState: { idempotencyKey: report.idempotencyKey },
+      operationRef: { reportId: report.id },
+      explanation: "Report logical idempotencyKey does not match the expected step operation.",
+    };
+  }
+
+  const missingPerms = report.requiredPermissions.filter(
+    (p) => !actor.permissions.includes(p as never),
+  );
+  if (missingPerms.length > 0) {
+    return {
+      status: "BLOCKED",
+      expectedState: { requiredPermissions: report.requiredPermissions },
+      observedState: { missingPermissions: missingPerms },
+      operationRef: { reportId: report.id },
+      explanation: `Requester lacks persisted report permission(s): ${missingPerms.join(", ")}.`,
+    };
+  }
+
+  if (report.expiresAt && report.expiresAt.getTime() <= Date.now()) {
+    return {
+      status: "MISMATCH",
+      expectedState: { expired: false },
+      observedState: { expired: true, expiresAt: report.expiresAt.toISOString() },
+      operationRef: { reportId: report.id },
+      explanation: "Persisted report artifact has expired.",
+    };
+  }
+
   if (report.status !== "GENERATED" || !report.contentBytes || !report.checksumSha256) {
     return {
       status: "MISMATCH",
@@ -92,11 +135,7 @@ export async function verifyReportArtifactCheck(params: {
     };
   }
 
-  const recomputedSha256 = crypto
-    .createHash("sha256")
-    .update(report.contentBytes, "utf8")
-    .digest("hex");
-
+  const recomputedSha256 = computeSha256Hex(report.contentBytes);
   if (recomputedSha256 !== report.checksumSha256) {
     return {
       status: "MISMATCH",
@@ -107,17 +146,263 @@ export async function verifyReportArtifactCheck(params: {
     };
   }
 
-  if (report.format === "CSV") {
-    const parsedRows = parseCsvRows(report.contentBytes.trim());
-    const dataRowCount = Math.max(0, parsedRows.length - 1);
-    if (parsedRows.length === 0 || dataRowCount !== report.rowCount) {
+  if (report.format !== "CSV") {
+    return {
+      status: "INCONCLUSIVE",
+      expectedState: { format: "CSV" },
+      observedState: { format: report.format },
+      operationRef: { reportId: report.id },
+      explanation: `Semantic verification is only supported for CSV reports (got '${report.format}').`,
+    };
+  }
+
+  let parsedRows: string[][];
+  try {
+    parsedRows = parseCsvRecords(report.contentBytes);
+  } catch (err) {
+    return {
+      status: "MISMATCH",
+      expectedState: { validRfc4180Csv: true },
+      observedState: { parseError: err instanceof Error ? err.message : "Invalid CSV" },
+      operationRef: { reportId: report.id },
+      explanation: "Report CSV failed RFC-4180 parsing.",
+    };
+  }
+
+  if (parsedRows.length === 0) {
+    return {
+      status: "MISMATCH",
+      expectedState: { headerPresent: true },
+      observedState: { parsedRowCount: 0 },
+      operationRef: { reportId: report.id },
+      explanation: "Report CSV is empty and missing header row.",
+    };
+  }
+
+  const headers = parsedRows[0]!;
+  const dataRows = parsedRows.slice(1);
+  if (dataRowCountMismatch(dataRows.length, report.rowCount)) {
+    return {
+      status: "MISMATCH",
+      expectedState: { expectedRowCount: report.rowCount },
+      observedState: { parsedDataRowCount: dataRows.length },
+      operationRef: { reportId: report.id },
+      explanation: `CSV semantic row count (${dataRows.length}) does not match persisted report rowCount (${report.rowCount}).`,
+    };
+  }
+
+  for (const row of dataRows) {
+    if (row.length !== headers.length) {
       return {
         status: "MISMATCH",
-        expectedState: { expectedRowCount: report.rowCount },
-        observedState: { parsedDataRowCount: dataRowCount },
+        expectedState: { columnCount: headers.length },
+        observedState: { rowColumnCount: row.length },
         operationRef: { reportId: report.id },
-        explanation: `CSV semantic row count (${dataRowCount}) does not match persisted report rowCount (${report.rowCount}).`,
+        explanation: "CSV row column count does not match header width.",
       };
+    }
+  }
+
+  const filters = (report.filtersJson ?? {}) as Record<string, unknown>;
+
+  if (report.reportType === "FAILED_PAYMENTS") {
+    if (
+      headers.length !== FAILED_PAYMENT_HEADERS.length ||
+      FAILED_PAYMENT_HEADERS.some((h, idx) => headers[idx] !== h)
+    ) {
+      return {
+        status: "MISMATCH",
+        expectedState: { headers: FAILED_PAYMENT_HEADERS },
+        observedState: { headers },
+        operationRef: { reportId: report.id },
+        explanation: "FAILED_PAYMENTS CSV headers do not match expected schema.",
+      };
+    }
+
+    // Check formula-injection safety on text columns (0, 1, 7, 8)
+    for (const r of dataRows) {
+      if ([0, 1, 7, 8].some((idx) => hasUnescapedFormulaTrigger(r[idx] ?? ""))) {
+        return {
+          status: "MISMATCH",
+          expectedState: { formulaSafe: true },
+          observedState: { formulaSafe: false },
+          operationRef: { reportId: report.id },
+          explanation: "FAILED_PAYMENTS CSV contains unescaped formula-injection characters.",
+        };
+      }
+    }
+
+    const from = filters.from as string | undefined;
+    const to = filters.to as string | undefined;
+    const transactedAtFilter = buildPrismaTimestampFilter(resolveDateWindow({ from, to }));
+    const amountOperator = (filters.amountOperator as string | undefined) ?? "GT";
+    const thresholdRaw = filters.thresholdAmountInr as string | number | undefined;
+    const where: Record<string, unknown> = {
+      status: "FAILED" as PaymentStatus,
+      ...(transactedAtFilter ? { transactedAt: transactedAtFilter } : {}),
+      ...(filters.method ? { method: filters.method as PaymentMethod } : {}),
+      ...(filters.failureCode ? { failureCode: filters.failureCode as string } : {}),
+    };
+    if (thresholdRaw !== undefined) {
+      const thresholdStr = paiseToInrString(decimalToPaise(thresholdRaw));
+      if (amountOperator === "GT") where.amountInr = { gt: thresholdStr };
+      else if (amountOperator === "GTE") where.amountInr = { gte: thresholdStr };
+      else if (amountOperator === "LT") where.amountInr = { lt: thresholdStr };
+      else if (amountOperator === "LTE") where.amountInr = { lte: thresholdStr };
+      else if (amountOperator === "EQ") where.amountInr = { equals: thresholdStr };
+    }
+
+    const expectedRows = await prisma.payment.findMany({
+      where,
+      select: { paymentRef: true, amountInr: true },
+      orderBy: [{ transactedAt: "desc" }, { id: "asc" }],
+    });
+
+    if (expectedRows.length !== dataRows.length) {
+      return {
+        status: "MISMATCH",
+        expectedState: { expectedPaymentCount: expectedRows.length },
+        observedState: { csvRowCount: dataRows.length },
+        operationRef: { reportId: report.id },
+        explanation: `FAILED_PAYMENTS CSV row count (${dataRows.length}) differs from live PostgreSQL query (${expectedRows.length}).`,
+      };
+    }
+
+    const expectedByRef = new Map(
+      expectedRows.map((p) => [p.paymentRef, paiseToInrString(decimalToPaise(p.amountInr))]),
+    );
+    let expectedTotalPaise = 0;
+    let observedTotalPaise = 0;
+    for (const p of expectedRows) {
+      expectedTotalPaise += decimalToPaise(p.amountInr);
+    }
+    for (const csvRow of dataRows) {
+      const ref = csvRow[0] ?? "";
+      const amtStr = csvRow[3] ?? "";
+      const expectedAmt = expectedByRef.get(ref);
+      if (!expectedAmt || expectedAmt !== amtStr) {
+        return {
+          status: "MISMATCH",
+          expectedState: { paymentRef: ref, expectedAmountInr: expectedAmt ?? null },
+          observedState: { paymentRef: ref, observedAmountInr: amtStr },
+          operationRef: { reportId: report.id },
+          explanation: `CSV semantic mismatch for payment '${ref}': expected ₹${expectedAmt ?? "MISSING"}, found ₹${amtStr}.`,
+        };
+      }
+      observedTotalPaise += decimalToPaise(amtStr);
+    }
+
+    if (observedTotalPaise !== expectedTotalPaise) {
+      return {
+        status: "MISMATCH",
+        expectedState: { expectedTotalInr: paiseToInrString(expectedTotalPaise) },
+        observedState: { observedTotalInr: paiseToInrString(observedTotalPaise) },
+        operationRef: { reportId: report.id },
+        explanation: "FAILED_PAYMENTS CSV total monetary aggregate does not match PostgreSQL.",
+      };
+    }
+  } else if (report.reportType === "INVENTORY_REPLENISHMENT") {
+    const hasBaseHeaders = REPLENISHMENT_BASE_HEADERS.every((h, idx) => headers[idx] === h);
+    if (!hasBaseHeaders) {
+      return {
+        status: "MISMATCH",
+        expectedState: { expectedPrefixHeaders: REPLENISHMENT_BASE_HEADERS },
+        observedState: { headers },
+        operationRef: { reportId: report.id },
+        explanation: "INVENTORY_REPLENISHMENT CSV headers do not match expected schema.",
+      };
+    }
+
+    const threshold = (filters.threshold as number | undefined) ?? 10;
+    const targetStock = (filters.targetStock as number | undefined) ?? 50;
+    const invRows = await prisma.inventory.findMany({
+      where: { product: { isActive: true } },
+      include: { product: { select: { sku: true } } },
+    });
+    const eligible = invRows.filter((r) => r.quantityOnHand - r.reservedQuantity < threshold);
+    const expectedBySku = new Map(
+      eligible.map((r) => [
+        r.product.sku,
+        Math.max(0, targetStock - (r.quantityOnHand - r.reservedQuantity)),
+      ]),
+    );
+
+    if (eligible.length !== dataRows.length) {
+      return {
+        status: "MISMATCH",
+        expectedState: { eligibleCount: eligible.length },
+        observedState: { csvRowCount: dataRows.length },
+        operationRef: { reportId: report.id },
+        explanation: "INVENTORY_REPLENISHMENT CSV row count differs from live eligible inventory.",
+      };
+    }
+    for (const csvRow of dataRows) {
+      const sku = csvRow[0] ?? "";
+      const reorderQty = Number(csvRow[6]);
+      const expectedQty = expectedBySku.get(sku);
+      if (expectedQty === undefined || expectedQty !== reorderQty) {
+        return {
+          status: "MISMATCH",
+          expectedState: { sku, expectedReorderQty: expectedQty ?? null },
+          observedState: { sku, observedReorderQty: reorderQty },
+          operationRef: { reportId: report.id },
+          explanation: `INVENTORY_REPLENISHMENT CSV mismatch on SKU '${sku}'.`,
+        };
+      }
+    }
+  } else if (report.reportType === "SALES_SUMMARY") {
+    if (
+      headers.length !== SALES_SUMMARY_HEADERS.length ||
+      SALES_SUMMARY_HEADERS.some((h, idx) => headers[idx] !== h)
+    ) {
+      return {
+        status: "MISMATCH",
+        expectedState: { headers: SALES_SUMMARY_HEADERS },
+        observedState: { headers },
+        operationRef: { reportId: report.id },
+        explanation: "SALES_SUMMARY CSV headers do not match expected schema.",
+      };
+    }
+
+    const from = filters.from as string | undefined;
+    const to = filters.to as string | undefined;
+    const placedAtFilter = buildPrismaTimestampFilter(resolveDateWindow({ from, to }));
+    const orderItems = await prisma.orderItem.findMany({
+      where: {
+        order: {
+          status: { in: QUALIFYING_ORDER_STATUSES },
+          payments: { some: { status: "SUCCEEDED" } },
+          ...(placedAtFilter ? { placedAt: placedAtFilter } : {}),
+        },
+        ...(filters.categorySlug
+          ? { product: { category: { slug: filters.categorySlug as string } } }
+          : {}),
+      },
+      include: { product: { select: { sku: true } } },
+    });
+
+    const revBySku = new Map<string, number>();
+    for (const item of orderItems) {
+      const sku = item.product.sku;
+      revBySku.set(sku, (revBySku.get(sku) ?? 0) + decimalToPaise(item.lineTotalInr));
+    }
+    for (const csvRow of dataRows) {
+      const sku = csvRow[1] ?? "";
+      const csvRev = csvRow[6] ?? "";
+      const expectedPaise = revBySku.get(sku);
+      if (expectedPaise === undefined || paiseToInrString(expectedPaise) !== csvRev) {
+        return {
+          status: "MISMATCH",
+          expectedState: {
+            sku,
+            expectedRevenueInr:
+              expectedPaise !== undefined ? paiseToInrString(expectedPaise) : null,
+          },
+          observedState: { sku, observedRevenueInr: csvRev },
+          operationRef: { reportId: report.id },
+          explanation: `SALES_SUMMARY CSV revenue mismatch for SKU '${sku}'.`,
+        };
+      }
     }
   }
 
@@ -125,6 +410,7 @@ export async function verifyReportArtifactCheck(params: {
     status: "PASSED",
     expectedState: {
       reportId: report.id,
+      reportType: report.reportType,
       status: "GENERATED",
       rowCount: report.rowCount,
       checksumSha256: report.checksumSha256,
@@ -134,10 +420,15 @@ export async function verifyReportArtifactCheck(params: {
       recomputedSha256,
       byteLength: Buffer.byteLength(report.contentBytes, "utf8"),
       rowCount: report.rowCount,
+      semanticVerified: true,
     },
     operationRef: { reportId: report.id, checksumSha256: recomputedSha256 },
-    explanation: `Independently verified report '${report.id}' (${report.format}, ${report.rowCount} rows, SHA-256 matched).`,
+    explanation: `Independently verified ${report.reportType} report '${report.id}' (${report.format}, ${report.rowCount} rows, SHA-256 & semantic contents matched).`,
   };
+}
+
+function dataRowCountMismatch(parsedCount: number, persistedCount: number): boolean {
+  return parsedCount !== persistedCount;
 }
 
 export async function verifyReportExportCheck(params: {

@@ -1,9 +1,11 @@
 import type { ReconciliationStatusDto } from "@intentflow/shared";
-import type { PrismaClient } from "../../generated/prisma/client.js";
+import type { ConfirmationOperationType, PrismaClient } from "../../generated/prisma/client.js";
+import type { ActionRegistry } from "../action-registry/action-registry.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
 
 export interface ReconciliationInput {
   prisma: PrismaClient;
+  registry?: ActionRegistry;
   actor: AuthenticatedUser;
   workflowId: string;
   executionId: string;
@@ -11,6 +13,7 @@ export interface ReconciliationInput {
   actionId: string;
   idempotencyKey: string;
   resolvedInput: Record<string, unknown>;
+  operationRef?: Record<string, unknown> | null;
 }
 
 export interface ReconciliationResult {
@@ -23,7 +26,16 @@ export interface ReconciliationResult {
 export async function reconcileUnknownStepOutcome(
   input: ReconciliationInput,
 ): Promise<ReconciliationResult> {
-  const { prisma, actor, workflowId, executionId, logicalStepId, actionId, idempotencyKey } = input;
+  const {
+    prisma,
+    registry,
+    actor,
+    workflowId,
+    executionId,
+    logicalStepId,
+    actionId,
+    idempotencyKey,
+  } = input;
 
   if (actionId === "reports.generate") {
     const existingReport = await prisma.report.findFirst({
@@ -41,6 +53,17 @@ export async function reconcileUnknownStepOutcome(
         evidence: {
           reason: "No persisted report found for operation idempotencyKey; cannot prove no-effect.",
           idempotencyKey,
+        },
+      };
+    }
+
+    if (existingReport.expiresAt && existingReport.expiresAt.getTime() <= Date.now()) {
+      return {
+        status: "OUTCOME_UNKNOWN",
+        safeToRetry: false,
+        evidence: {
+          reason: "Matched report artifact has expired and cannot be recovered.",
+          reportId: existingReport.id,
         },
       };
     }
@@ -78,7 +101,6 @@ export async function reconcileUnknownStepOutcome(
     const reportDto = {
       id: existingReport.id,
       ownerUserId: existingReport.ownerUserId,
-      workflowId: existingReport.workflowId,
       title: existingReport.title,
       reportType: existingReport.reportType,
       format: existingReport.format,
@@ -87,8 +109,7 @@ export async function reconcileUnknownStepOutcome(
       mimeType: existingReport.mimeType,
       rowCount: existingReport.rowCount,
       checksumSha256: existingReport.checksumSha256,
-      requiredPermissions: existingReport.requiredPermissions,
-      filters: existingReport.filtersJson,
+      filters: (existingReport.filtersJson ?? {}) as Record<string, unknown>,
       expiresAt: existingReport.expiresAt?.toISOString() ?? null,
       createdAt: existingReport.createdAt.toISOString(),
       updatedAt: existingReport.updatedAt.toISOString(),
@@ -101,22 +122,26 @@ export async function reconcileUnknownStepOutcome(
       rowCount: existingReport.rowCount,
       checksumSha256: existingReport.checksumSha256,
       protectedDownloadPath: `/api/v1/reports/${existingReport.id}/download`,
-      expiresAt: existingReport.expiresAt?.toISOString() ?? null,
     };
+
+    const recoveredOutput: Record<string, unknown> = {
+      reportId: existingReport.id,
+      report: reportDto,
+      artifactDescriptor,
+    };
+    if (registry) {
+      registry.validateOutput("reports.generate", recoveredOutput);
+    }
 
     return {
       status: "CONFIRMED_COMMITTED",
       safeToRetry: false,
-      recoveredOutput: {
-        reportId: existingReport.id,
-        report: reportDto,
-        artifactDescriptor,
-        reconciled: true,
-      },
+      recoveredOutput,
       evidence: {
         reportId: existingReport.id,
         checksumSha256: existingReport.checksumSha256,
         idempotencyKey,
+        requestHash: existingReport.requestHash ?? null,
       },
     };
   }
@@ -126,41 +151,61 @@ export async function reconcileUnknownStepOutcome(
     (actionId === "products.update_price" || actionId === "purchase_orders.create_draft") &&
     mode === "PREPARE"
   ) {
-    const existingConfirmation = await prisma.operationConfirmation.findFirst({
+    // IF-070: Require exact confirmationId (from operationRef) or exact unique operationType + idempotencyKey match
+    const opType: ConfirmationOperationType =
+      actionId === "products.update_price" ? "PRICE_UPDATE" : "PURCHASE_ORDER_DRAFT";
+    const refConfId =
+      input.operationRef && typeof input.operationRef.confirmationId === "string"
+        ? input.operationRef.confirmationId
+        : undefined;
+
+    const matches = await prisma.operationConfirmation.findMany({
       where: {
+        ...(refConfId ? { id: refConfId } : { idempotencyKey }),
         workflowId,
         executionId,
         userId: actor.userId,
+        operationType: opType,
         status: "PENDING",
         expiresAt: { gt: new Date() },
       },
-      orderBy: { createdAt: "desc" },
     });
 
-    if (!existingConfirmation) {
+    if (matches.length !== 1) {
       return {
         status: "OUTCOME_UNKNOWN",
         safeToRetry: false,
         evidence: {
-          reason: "No valid PENDING OperationConfirmation found for PREPARE step.",
+          reason:
+            matches.length === 0
+              ? "No exact matching PENDING OperationConfirmation found for PREPARE step."
+              : `Ambiguous PREPARE reconciliation: ${matches.length} confirmations matched without unique identity.`,
+          matchCount: matches.length,
         },
       };
+    }
+
+    const existingConfirmation = matches[0]!;
+    const recoveredOutput: Record<string, unknown> = {
+      stage: "PREVIEW",
+      preview: {
+        ...(existingConfirmation.previewJson as Record<string, unknown>),
+        confirmationId: existingConfirmation.id,
+        expiresAt: existingConfirmation.expiresAt.toISOString(),
+      },
+    };
+    if (registry) {
+      registry.validateOutput(actionId, recoveredOutput);
     }
 
     return {
       status: "CONFIRMED_COMMITTED",
       safeToRetry: false,
-      recoveredOutput: {
-        stage: "PREVIEW",
-        preview: {
-          ...(existingConfirmation.previewJson as Record<string, unknown>),
-          confirmationId: existingConfirmation.id,
-          expiresAt: existingConfirmation.expiresAt.toISOString(),
-        },
-      },
+      recoveredOutput,
       evidence: {
         confirmationId: existingConfirmation.id,
         snapshotHash: existingConfirmation.snapshotHash,
+        idempotencyKey: existingConfirmation.idempotencyKey ?? null,
       },
     };
   }
@@ -203,10 +248,14 @@ export async function reconcileUnknownStepOutcome(
       approval.resultJson &&
       typeof approval.resultJson === "object"
     ) {
+      const recoveredOutput = approval.resultJson as Record<string, unknown>;
+      if (registry) {
+        registry.validateOutput(actionId, recoveredOutput);
+      }
       return {
         status: "CONFIRMED_COMMITTED",
         safeToRetry: false,
-        recoveredOutput: approval.resultJson as Record<string, unknown>,
+        recoveredOutput,
         evidence: {
           approvalId: approval.id,
           confirmationId: confirmation.id,
@@ -215,75 +264,34 @@ export async function reconcileUnknownStepOutcome(
       };
     }
 
+    // IF-072: Do NOT fall back to broad workflow/user PurchaseOrder queries;
+    // without exact durable resultJson, retain COMMITTED_OUTPUT_UNAVAILABLE so drafts are never conflated across batches.
     if (
       approval?.status === "CONSUMED" &&
       confirmation?.status === "CONSUMED" &&
       !approval.resultJson
     ) {
-      // Check if PurchaseOrders were actually created for this workflow/idempotencyKey
-      if (actionId === "purchase_orders.create_draft") {
-        const pos = await prisma.purchaseOrder.findMany({
-          where: { workflowId, createdByUserId: actor.userId },
-          include: { items: true },
-        });
-        if (pos.length > 0) {
-          return {
-            status: "COMMITTED_OUTPUT_UNAVAILABLE",
-            safeToRetry: false,
-            recoveredOutput: {
-              stage: "EXECUTED",
-              result: {
-                confirmationId: confirmation.id,
-                createdCount: pos.length,
-                purchaseOrders: pos.map((po) => ({
-                  id: po.id,
-                  poNumber: po.poNumber,
-                  supplierId: po.supplierId,
-                  status: po.status,
-                  totalEstimatedInr: po.totalEstimatedInr.toFixed(2),
-                  itemCount: po.items.length,
-                })),
-              },
-            },
-            evidence: {
-              approvalId: approval.id,
-              confirmationId: confirmation.id,
-              purchaseOrderCount: pos.length,
-            },
-          };
-        }
-      }
-
       return {
         status: "COMMITTED_OUTPUT_UNAVAILABLE",
         safeToRetry: false,
         evidence: {
           approvalId: approval.id,
           confirmationId: confirmation.id,
-          reason: "Approval and confirmation were consumed, but step resultJson was not persisted.",
-        },
-      };
-    }
-
-    if (approval?.status === "APPROVED" && confirmation?.status === "PENDING") {
-      return {
-        status: "CONFIRMED_ROLLED_BACK",
-        safeToRetry: false,
-        evidence: {
-          approvalId: approval.id,
-          confirmationId: confirmation.id,
           reason:
-            "Approval and confirmation remain unconsumed; original transaction rolled back or did not commit.",
+            "Approval and confirmation were consumed, but step resultJson was not persisted; cannot safely fabricate batch output.",
         },
       };
     }
 
+    // IF-071: Unconsumed approval/confirmation is NOT proof of rollback (transaction may still be in flight).
     return {
       status: "OUTCOME_UNKNOWN",
       safeToRetry: false,
       evidence: {
         approvalStatus: approval?.status ?? null,
         confirmationStatus: confirmation?.status ?? null,
+        reason:
+          "No authoritative termination/rollback proof; unconsumed approval does not establish rollback.",
       },
     };
   }

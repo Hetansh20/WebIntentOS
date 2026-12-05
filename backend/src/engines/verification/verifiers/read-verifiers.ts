@@ -4,7 +4,12 @@ import {
   paiseToInrString,
   signedPaiseToDeltaString,
 } from "../../../business/money.js";
-import type { OrderStatus, PaymentStatus, PrismaClient } from "../../../generated/prisma/client.js";
+import type {
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  PrismaClient,
+} from "../../../generated/prisma/client.js";
 import type { StepVerificationOutcome } from "./mutation-verifiers.js";
 
 const QUALIFYING_ORDER_STATUSES: OrderStatus[] = ["CONFIRMED", "FULFILLED"];
@@ -16,6 +21,8 @@ export async function verifyPaymentSearchReadback(params: {
 }): Promise<StepVerificationOutcome> {
   const { prisma, resolvedInput, stepOutput } = params;
   const status = resolvedInput.status as PaymentStatus | undefined;
+  const method = resolvedInput.method as PaymentMethod | undefined;
+  const failureCode = resolvedInput.failureCode as string | undefined;
   const from = resolvedInput.from as string | undefined;
   const to = resolvedInput.to as string | undefined;
   const amountOperator = resolvedInput.amountOperator as string | undefined;
@@ -26,6 +33,8 @@ export async function verifyPaymentSearchReadback(params: {
 
   const where: Record<string, unknown> = {};
   if (status) where.status = status;
+  if (method) where.method = method;
+  if (failureCode) where.failureCode = failureCode;
   const transactedAtFilter = buildPrismaTimestampFilter(resolveDateWindow({ from, to }));
   if (transactedAtFilter) {
     where.transactedAt = transactedAtFilter;
@@ -41,32 +50,72 @@ export async function verifyPaymentSearchReadback(params: {
     where.amountInr = { gte: paiseToInrString(decimalToPaise(minAmount as string | number)) };
   }
 
-  const liveCount = await prisma.payment.count({ where });
-  const totalCount =
-    typeof stepOutput.matchingCount === "number"
-      ? stepOutput.matchingCount
-      : typeof stepOutput.totalCount === "number"
-        ? stepOutput.totalCount
-        : Array.isArray(stepOutput.items)
-          ? stepOutput.items.length
-          : null;
+  const liveRows = await prisma.payment.findMany({
+    where,
+    select: { id: true, amountInr: true, status: true },
+  });
+  const liveById = new Map(
+    liveRows.map((r) => [
+      r.id,
+      { amountInr: paiseToInrString(decimalToPaise(r.amountInr)), status: r.status },
+    ]),
+  );
 
-  if (totalCount !== null && totalCount !== liveCount) {
+  const matchingCount = stepOutput.matchingCount as number | undefined;
+  const items = stepOutput.items as
+    Array<{ id: string; amountInr?: string; status?: string }> | undefined;
+
+  if (typeof matchingCount !== "number" || !Array.isArray(items)) {
     return {
       status: "MISMATCH",
-      expectedState: { liveMatchingCount: liveCount },
-      observedState: { stepOutputCount: totalCount },
+      expectedState: { hasMatchingCount: true, hasItems: true },
+      observedState: {
+        hasMatchingCount: typeof matchingCount === "number",
+        hasItems: Array.isArray(items),
+      },
       operationRef: null,
-      explanation: `Payment search count (${totalCount}) does not match independent PostgreSQL count (${liveCount}).`,
+      explanation: "Payment search output is missing mandatory matchingCount or items array.",
     };
+  }
+
+  if (matchingCount !== liveRows.length) {
+    return {
+      status: "MISMATCH",
+      expectedState: { liveMatchingCount: liveRows.length },
+      observedState: { matchingCount },
+      operationRef: null,
+      explanation: `Payment search count (${matchingCount}) does not match independent PostgreSQL count (${liveRows.length}).`,
+    };
+  }
+
+  for (const item of items) {
+    const live = liveById.get(item.id);
+    if (!live) {
+      return {
+        status: "MISMATCH",
+        expectedState: { validMemberId: true, paymentId: item.id },
+        observedState: { validMemberId: false },
+        operationRef: null,
+        explanation: `Returned payment '${item.id}' does not match requested filters in PostgreSQL.`,
+      };
+    }
+    if (item.amountInr !== undefined && item.amountInr !== live.amountInr) {
+      return {
+        status: "MISMATCH",
+        expectedState: { paymentId: item.id, amountInr: live.amountInr },
+        observedState: { paymentId: item.id, amountInr: item.amountInr },
+        operationRef: null,
+        explanation: `Returned payment '${item.id}' amountInr (${item.amountInr}) differs from PostgreSQL (${live.amountInr}).`,
+      };
+    }
   }
 
   return {
     status: "PASSED",
-    expectedState: { liveMatchingCount: liveCount },
-    observedState: { verifiedCount: liveCount },
+    expectedState: { liveMatchingCount: liveRows.length },
+    observedState: { verifiedCount: liveRows.length, verifiedItems: items.length },
     operationRef: null,
-    explanation: `Independently verified ${liveCount} matching payment record(s).`,
+    explanation: `Independently verified ${liveRows.length} matching payment record(s) and ${items.length} returned item(s).`,
   };
 }
 
@@ -111,36 +160,39 @@ export async function verifyPaymentFailureAnalysisReadback(params: {
   });
 
   let totalPaise = 0;
-  const groups = new Map<string, number>();
+  const groups = new Map<string, { count: number; paise: number }>();
   for (const r of rows) {
-    totalPaise += decimalToPaise(r.amountInr);
+    const p = decimalToPaise(r.amountInr);
+    totalPaise += p;
     const code = r.failureCode ?? "UNKNOWN";
-    groups.set(code, (groups.get(code) ?? 0) + 1);
+    const cur = groups.get(code) ?? { count: 0, paise: 0 };
+    cur.count += 1;
+    cur.paise += p;
+    groups.set(code, cur);
   }
   const expectedTotalInr = paiseToInrString(totalPaise);
 
   const summary = stepOutput.summary as
-    { totalFailedPayments?: number; totalFailedAmountInr?: string } | undefined;
-  const observedCount =
-    typeof summary?.totalFailedPayments === "number"
-      ? summary.totalFailedPayments
-      : typeof stepOutput.totalFailedCount === "number"
-        ? stepOutput.totalFailedCount
-        : typeof stepOutput.failedCount === "number"
-          ? stepOutput.failedCount
-          : null;
-  const observedTotal =
-    typeof summary?.totalFailedAmountInr === "string"
-      ? summary.totalFailedAmountInr
-      : typeof stepOutput.totalFailedAmountInr === "string"
-        ? stepOutput.totalFailedAmountInr
-        : typeof stepOutput.totalAmountInr === "string"
-          ? stepOutput.totalAmountInr
-          : null;
+    | { totalFailedPayments?: number; totalFailedAmountInr?: string; distinctFailureCodes?: number }
+    | undefined;
+  if (
+    !summary ||
+    typeof summary.totalFailedPayments !== "number" ||
+    typeof summary.totalFailedAmountInr !== "string"
+  ) {
+    return {
+      status: "MISMATCH",
+      expectedState: { hasSummary: true },
+      observedState: { hasSummary: false },
+      operationRef: null,
+      explanation: "Payment failure analysis output is missing mandatory summary metrics.",
+    };
+  }
 
   if (
-    (observedCount !== null && observedCount !== rows.length) ||
-    (observedTotal !== null && observedTotal !== expectedTotalInr)
+    summary.totalFailedPayments !== rows.length ||
+    summary.totalFailedAmountInr !== expectedTotalInr ||
+    (summary.distinctFailureCodes !== undefined && summary.distinctFailureCodes !== groups.size)
   ) {
     return {
       status: "MISMATCH",
@@ -150,13 +202,35 @@ export async function verifyPaymentFailureAnalysisReadback(params: {
         failureCategories: groups.size,
       },
       observedState: {
-        observedCount,
-        observedTotal,
+        observedCount: summary.totalFailedPayments,
+        observedTotal: summary.totalFailedAmountInr,
+        observedCategories: summary.distinctFailureCodes ?? null,
       },
       operationRef: null,
       explanation:
         "Payment failure analysis aggregates do not match independent PostgreSQL readback.",
     };
+  }
+
+  const breakdown = stepOutput.failureBreakdown as
+    Array<{ failureCode: string; count: number; totalAmountInr: string }> | undefined;
+  if (Array.isArray(breakdown)) {
+    for (const b of breakdown) {
+      const exp = groups.get(b.failureCode);
+      if (!exp || exp.count !== b.count || paiseToInrString(exp.paise) !== b.totalAmountInr) {
+        return {
+          status: "MISMATCH",
+          expectedState: { failureCode: b.failureCode, expectedCount: exp?.count ?? null },
+          observedState: {
+            failureCode: b.failureCode,
+            observedCount: b.count,
+            observedTotal: b.totalAmountInr,
+          },
+          operationRef: null,
+          explanation: `Failure breakdown mismatch for code '${b.failureCode}'.`,
+        };
+      }
+    }
   }
 
   return {
@@ -185,18 +259,12 @@ export async function verifySalesSummaryOrCompareReadback(params: {
   const { prisma, actionId, resolvedInput, stepOutput } = params;
 
   const computePeriodRevenue = async (from?: string, to?: string) => {
+    const placedAtFilter = buildPrismaTimestampFilter(resolveDateWindow({ from, to }));
     const orders = await prisma.order.findMany({
       where: {
         status: { in: QUALIFYING_ORDER_STATUSES },
         payments: { some: { status: "SUCCEEDED" } },
-        ...(from || to
-          ? {
-              placedAt: {
-                ...(from ? { gte: new Date(from) } : {}),
-                ...(to ? { lt: new Date(to) } : {}),
-              },
-            }
-          : {}),
+        ...(placedAtFilter ? { placedAt: placedAtFilter } : {}),
       },
       select: { totalInr: true },
     });
@@ -209,17 +277,35 @@ export async function verifySalesSummaryOrCompareReadback(params: {
       resolvedInput.from as string | undefined,
       resolvedInput.to as string | undefined,
     );
-    const observedRev = stepOutput.netRevenueInr as string | undefined;
-    const observedCount = stepOutput.qualifyingOrderCount as number | undefined;
+    const summaryObj = (stepOutput.summary ?? stepOutput) as {
+      netRevenueInr?: string;
+      qualifyingOrderCount?: number;
+    };
+    if (
+      typeof summaryObj.netRevenueInr !== "string" ||
+      typeof summaryObj.qualifyingOrderCount !== "number"
+    ) {
+      return {
+        status: "MISMATCH",
+        expectedState: { hasSummaryMetrics: true },
+        observedState: { hasSummaryMetrics: false },
+        operationRef: null,
+        explanation:
+          "Sales summary output is missing mandatory netRevenueInr or qualifyingOrderCount.",
+      };
+    }
 
     if (
-      (observedRev !== undefined && observedRev !== res.inr) ||
-      (observedCount !== undefined && observedCount !== res.orderCount)
+      summaryObj.netRevenueInr !== res.inr ||
+      summaryObj.qualifyingOrderCount !== res.orderCount
     ) {
       return {
         status: "MISMATCH",
         expectedState: { orderCount: res.orderCount, netRevenueInr: res.inr },
-        observedState: { observedCount, observedRev },
+        observedState: {
+          observedCount: summaryObj.qualifyingOrderCount,
+          observedRev: summaryObj.netRevenueInr,
+        },
         operationRef: null,
         explanation: "Sales summary aggregates do not match independent PostgreSQL readback.",
       };
@@ -252,16 +338,36 @@ export async function verifySalesSummaryOrCompareReadback(params: {
   const periodBOut = (stepOutput.periodB ?? stepOutput.previousPeriod) as
     { netRevenueInr?: string } | undefined;
   const deltaOut = stepOutput.delta as
-    { netRevenueDiffInr?: string; revenueDeltaInr?: string } | undefined;
+    | {
+        absoluteRevenueDifferenceInr?: string;
+        netRevenueDiffInr?: string;
+        revenueDeltaInr?: string;
+      }
+    | undefined;
   const observedDelta =
+    deltaOut?.absoluteRevenueDifferenceInr ??
     deltaOut?.netRevenueDiffInr ??
     deltaOut?.revenueDeltaInr ??
     (stepOutput.revenueDeltaInr as string | undefined);
 
+  if (!periodAOut?.netRevenueInr || !periodBOut?.netRevenueInr || !observedDelta) {
+    return {
+      status: "MISMATCH",
+      expectedState: { hasPeriodA: true, hasPeriodB: true, hasDelta: true },
+      observedState: {
+        hasPeriodA: Boolean(periodAOut?.netRevenueInr),
+        hasPeriodB: Boolean(periodBOut?.netRevenueInr),
+        hasDelta: Boolean(observedDelta),
+      },
+      operationRef: null,
+      explanation: "Sales comparison output is missing mandatory period or delta metrics.",
+    };
+  }
+
   if (
-    (periodAOut?.netRevenueInr && periodAOut.netRevenueInr !== revA.inr) ||
-    (periodBOut?.netRevenueInr && periodBOut.netRevenueInr !== revB.inr) ||
-    (observedDelta && observedDelta !== expectedDelta)
+    periodAOut.netRevenueInr !== revA.inr ||
+    periodBOut.netRevenueInr !== revB.inr ||
+    observedDelta !== expectedDelta
   ) {
     return {
       status: "MISMATCH",
@@ -271,13 +377,43 @@ export async function verifySalesSummaryOrCompareReadback(params: {
         revenueDeltaInr: expectedDelta,
       },
       observedState: {
-        periodAOut: periodAOut?.netRevenueInr ?? null,
-        periodBOut: periodBOut?.netRevenueInr ?? null,
-        observedDelta: observedDelta ?? null,
+        periodAOut: periodAOut.netRevenueInr,
+        periodBOut: periodBOut.netRevenueInr,
+        observedDelta,
       },
       operationRef: null,
       explanation: "Sales comparison values do not match independent PostgreSQL readback.",
     };
+  }
+
+  // Verify topProductsInPeriodB ranking if requested
+  const topLimit = resolvedInput.includeTopProductsLimit as number | undefined;
+  if (topLimit !== undefined && topLimit > 0) {
+    const topProducts = stepOutput.topProductsInPeriodB as
+      Array<{ sku: string; revenueInr: string }> | undefined;
+    if (!Array.isArray(topProducts) || topProducts.length > topLimit || topProducts.length === 0) {
+      return {
+        status: "MISMATCH",
+        expectedState: { topProductsLimit: topLimit, nonEmpty: true },
+        observedState: { count: Array.isArray(topProducts) ? topProducts.length : null },
+        operationRef: null,
+        explanation:
+          "Sales comparison output is missing or violated requested topProducts ranking.",
+      };
+    }
+    for (let i = 1; i < topProducts.length; i++) {
+      if (
+        decimalToPaise(topProducts[i]!.revenueInr) > decimalToPaise(topProducts[i - 1]!.revenueInr)
+      ) {
+        return {
+          status: "MISMATCH",
+          expectedState: { descendingRevenueRank: true },
+          observedState: { descendingRevenueRank: false },
+          operationRef: null,
+          explanation: "Sales comparison topProducts ranking is not sorted descending by revenue.",
+        };
+      }
+    }
   }
 
   return {
@@ -312,42 +448,107 @@ export async function verifyCatalogAndOrderReadback(params: {
   const { prisma, actionId, resolvedInput, stepOutput } = params;
 
   if (actionId === "products.search") {
-    const items = (stepOutput.items as Array<{ id: string }> | undefined) ?? [];
-    const ids = items.map((i) => i.id);
-    const liveCount =
-      ids.length > 0 ? await prisma.product.count({ where: { id: { in: ids } } }) : 0;
-    if (liveCount !== ids.length) {
+    const items = stepOutput.items as Array<{ id: string; priceInr?: string }> | undefined;
+    const matchingCount = stepOutput.matchingCount as number | undefined;
+    if (!Array.isArray(items) || typeof matchingCount !== "number") {
       return {
         status: "MISMATCH",
-        expectedState: { returnedCount: ids.length },
-        observedState: { existingCount: liveCount },
+        expectedState: { hasItems: true, hasMatchingCount: true },
+        observedState: {
+          hasItems: Array.isArray(items),
+          hasMatchingCount: typeof matchingCount === "number",
+        },
         operationRef: null,
-        explanation: "Some returned product IDs do not exist in PostgreSQL.",
+        explanation: "Product search output is missing items or matchingCount.",
       };
+    }
+
+    const where: Record<string, unknown> = {};
+    if (typeof resolvedInput.isActive === "boolean") where.isActive = resolvedInput.isActive;
+    if (typeof resolvedInput.isPremium === "boolean") where.isPremium = resolvedInput.isPremium;
+    if (typeof resolvedInput.categorySlug === "string") {
+      where.category = { slug: resolvedInput.categorySlug };
+    }
+    if (typeof resolvedInput.minPriceInr === "number") {
+      where.priceInr = { gt: paiseToInrString(decimalToPaise(resolvedInput.minPriceInr)) };
+    }
+
+    const liveProducts = await prisma.product.findMany({
+      where,
+      select: { id: true, priceInr: true },
+    });
+    const liveById = new Map(liveProducts.map((p) => [p.id, p.priceInr.toFixed(2)]));
+
+    if (matchingCount !== liveProducts.length) {
+      return {
+        status: "MISMATCH",
+        expectedState: { matchingCount: liveProducts.length },
+        observedState: { matchingCount },
+        operationRef: null,
+        explanation: `Product search count (${matchingCount}) differs from PostgreSQL (${liveProducts.length}).`,
+      };
+    }
+    for (const item of items) {
+      const livePrice = liveById.get(item.id);
+      if (!livePrice || (item.priceInr !== undefined && item.priceInr !== livePrice)) {
+        return {
+          status: "MISMATCH",
+          expectedState: { productId: item.id, priceInr: livePrice ?? null },
+          observedState: { productId: item.id, priceInr: item.priceInr ?? null },
+          operationRef: null,
+          explanation: `Product search item '${item.id}' does not match filtered PostgreSQL state.`,
+        };
+      }
     }
     return {
       status: "PASSED",
-      expectedState: { returnedCount: ids.length },
-      observedState: { existingCount: liveCount },
+      expectedState: { matchingCount: liveProducts.length },
+      observedState: { matchingCount, verifiedItems: items.length },
       operationRef: null,
-      explanation: `Independently verified ${liveCount} product search record(s).`,
+      explanation: `Independently verified ${liveProducts.length} matching product(s).`,
     };
   }
 
   if (actionId === "products.compare") {
     const requestedIds = (resolvedInput.productIds as string[] | undefined) ?? [];
+    const returnedItems = stepOutput.items as Array<{ id: string; priceInr?: string }> | undefined;
+    if (!Array.isArray(returnedItems)) {
+      return {
+        status: "MISMATCH",
+        expectedState: { hasItems: true },
+        observedState: { hasItems: false },
+        operationRef: null,
+        explanation: "Product compare output is missing items.",
+      };
+    }
     const liveProducts = await prisma.product.findMany({
       where: { id: { in: requestedIds } },
-      select: { id: true },
+      select: { id: true, priceInr: true },
     });
-    if (liveProducts.length !== requestedIds.length) {
+    const liveById = new Map(liveProducts.map((p) => [p.id, p.priceInr.toFixed(2)]));
+    if (
+      liveProducts.length !== requestedIds.length ||
+      returnedItems.length !== requestedIds.length
+    ) {
       return {
         status: "MISMATCH",
         expectedState: { requestedCount: requestedIds.length },
-        observedState: { foundCount: liveProducts.length },
+        observedState: { foundCount: liveProducts.length, returnedCount: returnedItems.length },
         operationRef: null,
         explanation: "Product comparison target cardinality mismatch.",
       };
+    }
+    for (const item of returnedItems) {
+      const livePrice = liveById.get(item.id);
+      if (!livePrice || (item.priceInr !== undefined && item.priceInr !== livePrice)) {
+        return {
+          status: "MISMATCH",
+          expectedState: { productId: item.id, priceInr: livePrice ?? null },
+          observedState: { productId: item.id, priceInr: item.priceInr ?? null },
+          operationRef: null,
+          explanation: `Product compare item '${item.id}' value mismatch.`,
+        };
+      }
     }
     return {
       status: "PASSED",
@@ -359,28 +560,59 @@ export async function verifyCatalogAndOrderReadback(params: {
   }
 
   if (actionId === "inventory.search") {
-    const items =
-      (stepOutput.items as Array<{ productId?: string; id?: string }> | undefined) ?? [];
+    const items = stepOutput.items as
+      Array<{ productId?: string; id?: string; availableStock?: number }> | undefined;
+    if (!Array.isArray(items)) {
+      return {
+        status: "MISMATCH",
+        expectedState: { hasItems: true },
+        observedState: { hasItems: false },
+        operationRef: null,
+        explanation: "Inventory search output is missing items.",
+      };
+    }
     const productIds = items.map((i) => i.productId ?? i.id).filter((v): v is string => Boolean(v));
-    const liveCount =
+    const liveRows =
       productIds.length > 0
-        ? await prisma.inventory.count({ where: { productId: { in: productIds } } })
-        : 0;
-    if (liveCount !== productIds.length) {
+        ? await prisma.inventory.findMany({
+            where: { productId: { in: productIds } },
+            select: { productId: true, quantityOnHand: true, reservedQuantity: true },
+          })
+        : [];
+    const liveByPid = new Map(
+      liveRows.map((r) => [r.productId, r.quantityOnHand - r.reservedQuantity]),
+    );
+    if (liveRows.length !== productIds.length) {
       return {
         status: "MISMATCH",
         expectedState: { returnedCount: productIds.length },
-        observedState: { existingCount: liveCount },
+        observedState: { existingCount: liveRows.length },
         operationRef: null,
         explanation: "Inventory search items do not match live PostgreSQL inventory rows.",
       };
     }
+    for (const item of items) {
+      const pid = item.productId ?? item.id ?? "";
+      const liveAvail = liveByPid.get(pid);
+      if (
+        liveAvail === undefined ||
+        (item.availableStock !== undefined && item.availableStock !== liveAvail)
+      ) {
+        return {
+          status: "MISMATCH",
+          expectedState: { productId: pid, availableStock: liveAvail ?? null },
+          observedState: { productId: pid, availableStock: item.availableStock ?? null },
+          operationRef: null,
+          explanation: `Inventory availableStock mismatch for product '${pid}'.`,
+        };
+      }
+    }
     return {
       status: "PASSED",
       expectedState: { returnedCount: productIds.length },
-      observedState: { existingCount: liveCount },
+      observedState: { existingCount: liveRows.length },
       operationRef: null,
-      explanation: `Independently verified ${liveCount} inventory record(s).`,
+      explanation: `Independently verified ${liveRows.length} inventory record(s).`,
     };
   }
 
@@ -391,13 +623,25 @@ export async function verifyCatalogAndOrderReadback(params: {
       where: { product: { isActive: true } },
       select: { productId: true, quantityOnHand: true, reservedQuantity: true },
     });
-    const eligible = invRows.filter((r) => r.quantityOnHand - r.reservedQuantity < threshold);
+    const eligible = invRows.filter(
+      (r) => Math.max(0, r.quantityOnHand - r.reservedQuantity) < threshold,
+    );
     const expectedUnits = eligible.reduce(
-      (acc, r) => acc + Math.max(0, targetStock - (r.quantityOnHand - r.reservedQuantity)),
+      (acc, r) =>
+        acc + Math.max(0, targetStock - Math.max(0, r.quantityOnHand - r.reservedQuantity)),
       0,
     );
-    const observedUnits = stepOutput.totalUnitsToOrder as number | undefined;
-    if (observedUnits !== undefined && observedUnits !== expectedUnits) {
+    const observedUnits = stepOutput.totalReorderUnits as number | undefined;
+    if (typeof observedUnits !== "number") {
+      return {
+        status: "MISMATCH",
+        expectedState: { hasTotalReorderUnits: true },
+        observedState: { hasTotalReorderUnits: false },
+        operationRef: null,
+        explanation: "Inventory reorder output is missing totalReorderUnits.",
+      };
+    }
+    if (observedUnits !== expectedUnits) {
       return {
         status: "MISMATCH",
         expectedState: { eligibleCount: eligible.length, expectedUnits },
@@ -409,10 +653,7 @@ export async function verifyCatalogAndOrderReadback(params: {
     return {
       status: "PASSED",
       expectedState: { eligibleCount: eligible.length, expectedUnits },
-      observedState: {
-        eligibleCount: eligible.length,
-        observedUnits: observedUnits ?? expectedUnits,
-      },
+      observedState: { eligibleCount: eligible.length, observedUnits },
       operationRef: null,
       explanation: `Independently verified ${eligible.length} low-stock products requiring ${expectedUnits} replenishment units.`,
     };
@@ -443,23 +684,51 @@ export async function verifyCatalogAndOrderReadback(params: {
   }
 
   // orders.search
-  const items = (stepOutput.items as Array<{ id: string }> | undefined) ?? [];
+  const items = stepOutput.items as Array<{ id: string; totalInr?: string }> | undefined;
+  if (!Array.isArray(items)) {
+    return {
+      status: "MISMATCH",
+      expectedState: { hasItems: true },
+      observedState: { hasItems: false },
+      operationRef: null,
+      explanation: "Order search output is missing items.",
+    };
+  }
   const ids = items.map((i) => i.id);
-  const liveCount = ids.length > 0 ? await prisma.order.count({ where: { id: { in: ids } } }) : 0;
-  if (liveCount !== ids.length) {
+  const liveOrders =
+    ids.length > 0
+      ? await prisma.order.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, totalInr: true },
+        })
+      : [];
+  const liveById = new Map(liveOrders.map((o) => [o.id, o.totalInr.toFixed(2)]));
+  if (liveOrders.length !== ids.length) {
     return {
       status: "MISMATCH",
       expectedState: { returnedOrders: ids.length },
-      observedState: { existingOrders: liveCount },
+      observedState: { existingOrders: liveOrders.length },
       operationRef: null,
       explanation: "Order search records do not match PostgreSQL orders.",
     };
   }
+  for (const item of items) {
+    const liveTotal = liveById.get(item.id);
+    if (!liveTotal || (item.totalInr !== undefined && item.totalInr !== liveTotal)) {
+      return {
+        status: "MISMATCH",
+        expectedState: { orderId: item.id, totalInr: liveTotal ?? null },
+        observedState: { orderId: item.id, totalInr: item.totalInr ?? null },
+        operationRef: null,
+        explanation: `Order search record '${item.id}' totalInr mismatch.`,
+      };
+    }
+  }
   return {
     status: "PASSED",
     expectedState: { returnedOrders: ids.length },
-    observedState: { existingOrders: liveCount },
+    observedState: { existingOrders: liveOrders.length },
     operationRef: null,
-    explanation: `Independently verified ${liveCount} order record(s).`,
+    explanation: `Independently verified ${liveOrders.length} order record(s).`,
   };
 }

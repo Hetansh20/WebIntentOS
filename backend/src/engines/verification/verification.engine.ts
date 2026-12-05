@@ -1,4 +1,5 @@
 import type {
+  IntentOutputType,
   NormalizedIntent,
   VerificationStatusDto,
   VerificationStrategyName,
@@ -26,9 +27,11 @@ import {
 export interface StepVerificationCheckInput {
   logicalStepId: string;
   actionId: string;
+  actionVersion?: number;
   actionMode?: "PREPARE" | "EXECUTE";
   status: string;
   outcome: string;
+  completeness?: string | null;
   resolvedInput: Record<string, unknown>;
   output: Record<string, unknown> | null;
 }
@@ -67,6 +70,123 @@ export function deriveRequiredGoals(intent: NormalizedIntent | null, plan: Workf
   return [...goals];
 }
 
+function getRequiredActionIdsForOutput(outputType: IntentOutputType): readonly string[] {
+  switch (outputType) {
+    case "CSV_REPORT":
+      return ["reports.generate"];
+    case "REPORT_DOWNLOAD_LINK":
+      return ["reports.generate", "reports.export"];
+    case "FAILURE_ANALYSIS":
+      return ["payments.analyze_failures"];
+    case "MATCHING_RECORDS":
+      return ["payments.search", "products.search", "inventory.search", "orders.search"];
+    case "SUPPLIER_LIST":
+      return ["suppliers.resolve"];
+    case "PRODUCT_COMPARISON":
+      return ["products.compare"];
+    case "SALES_PERIOD_COMPARISON":
+      return ["sales.compare"];
+    case "SALES_METRICS":
+      return ["sales.get_summary", "sales.compare"];
+    case "TOP_PRODUCTS":
+      return ["sales.compare", "sales.get_summary"];
+    case "PRICE_PREVIEW":
+      return ["products.update_price"];
+    case "REPLENISHMENT_PLAN":
+      return ["inventory.calculate_reorder"];
+    case "PURCHASE_ORDER_DRAFT_PREVIEW":
+      return ["purchase_orders.create_draft"];
+    default:
+      return [];
+  }
+}
+
+function getRequiredActionIdsForObjective(objectiveType: string): readonly string[] {
+  switch (objectiveType) {
+    case "PAYMENT_FAILURE_ANALYSIS":
+    case "PAYMENT_INVESTIGATION":
+      return ["payments.analyze_failures"];
+    case "PAYMENT_SEARCH":
+      return ["payments.search"];
+    case "INVENTORY_REPLENISHMENT":
+      return ["inventory.calculate_reorder", "purchase_orders.create_draft"];
+    case "INVENTORY_LOW_STOCK_CHECK":
+      return ["inventory.search", "inventory.calculate_reorder"];
+    case "PRODUCT_PRICE_UPDATE":
+      return ["products.update_price"];
+    case "PRODUCT_COMPARISON":
+      return ["products.compare"];
+    case "PRODUCT_SEARCH":
+      return ["products.search"];
+    case "SALES_COMPARISON":
+      return ["sales.compare"];
+    case "SALES_SUMMARY":
+      return ["sales.get_summary"];
+    case "ORDER_LOOKUP":
+      return ["orders.search"];
+    case "SUPPLIER_LOOKUP":
+      return ["suppliers.resolve"];
+    case "REPORT_GENERATION":
+      return ["reports.generate"];
+    default:
+      return [];
+  }
+}
+
+async function verifyPreparePreviewRecord(params: {
+  prisma: PrismaClient;
+  actor: AuthenticatedUser;
+  workflowId: string;
+  executionId: string;
+  stepOutput: Record<string, unknown>;
+}): Promise<StepVerificationOutcome> {
+  const preview = params.stepOutput.preview as Record<string, unknown> | undefined;
+  const confirmationId =
+    typeof preview?.confirmationId === "string"
+      ? preview.confirmationId
+      : typeof params.stepOutput.confirmationId === "string"
+        ? params.stepOutput.confirmationId
+        : undefined;
+  if (!confirmationId) {
+    return {
+      status: "MISMATCH",
+      expectedState: { confirmationIdPresent: true },
+      observedState: { confirmationIdPresent: false },
+      operationRef: null,
+      explanation: "PREPARE preview output is missing confirmationId.",
+    };
+  }
+  const conf = await params.prisma.operationConfirmation.findFirst({
+    where: {
+      id: confirmationId,
+      workflowId: params.workflowId,
+      executionId: params.executionId,
+      userId: params.actor.userId,
+      status: { in: ["PENDING", "CONSUMED"] },
+    },
+  });
+  if (!conf) {
+    return {
+      status: "MISMATCH",
+      expectedState: { confirmationExists: true, confirmationId },
+      observedState: { confirmationExists: false },
+      operationRef: { confirmationId },
+      explanation: "Persisted OperationConfirmation for PREPARE preview was not found.",
+    };
+  }
+  return {
+    status: "PASSED",
+    expectedState: { confirmationId, workflowId: params.workflowId },
+    observedState: {
+      confirmationId: conf.id,
+      status: conf.status,
+      snapshotHash: conf.snapshotHash,
+    },
+    operationRef: { confirmationId: conf.id },
+    explanation: "Independently verified PREPARE preview OperationConfirmation record.",
+  };
+}
+
 export async function runIndependentVerification(params: {
   prisma: PrismaClient;
   actor: AuthenticatedUser;
@@ -81,6 +201,23 @@ export async function runIndependentVerification(params: {
   const mismatchedGoals: string[] = [];
   const inconclusiveChecks: string[] = [];
   const checks: EvaluatedStepCheck[] = [];
+
+  if (!params.intent) {
+    return {
+      status: "MISMATCH",
+      allMandatoryGoalsSatisfied: false,
+      summary: "Verification failed: normalized intent is missing or invalid.",
+      requiredGoals,
+      verifiedGoals: [],
+      mismatchedGoals: requiredGoals,
+      inconclusiveChecks: [],
+      checks: [],
+    };
+  }
+
+  const hasExecuteStepForAction = new Set(
+    params.plan.steps.filter((s) => s.concreteInput?.mode === "EXECUTE").map((s) => s.actionId),
+  );
 
   for (const step of params.steps) {
     const strategy = resolveVerificationStrategy(step.actionId);
@@ -131,21 +268,34 @@ export async function runIndependentVerification(params: {
         step.actionId === "purchase_orders.create_draft") &&
       mode === "PREPARE"
     ) {
-      verifiedGoals.push(goalKey);
+      const outcome = hasExecuteStepForAction.has(step.actionId)
+        ? {
+            status: "NOT_REQUIRED" as const,
+            expectedState: { stage: "PREVIEW", pairedWithExecute: true },
+            observedState: { stage: "PREVIEW", pairedWithExecute: true },
+            operationRef: null,
+            explanation: "PREPARE preview step paired with EXECUTE step verification.",
+          }
+        : await verifyPreparePreviewRecord({
+            prisma: params.prisma,
+            actor: params.actor,
+            workflowId: params.workflowId,
+            executionId: params.executionId,
+            stepOutput: step.output,
+          });
       checks.push({
         logicalStepId: step.logicalStepId,
         actionId: step.actionId,
         strategy,
         requiredGoal: goalKey,
         observedAt,
-        outcome: {
-          status: "NOT_REQUIRED",
-          expectedState: { stage: "PREVIEW" },
-          observedState: { stage: "PREVIEW" },
-          operationRef: null,
-          explanation: "PREPARE preview step verified via subsequent EXECUTE readback.",
-        },
+        outcome,
       });
+      if (outcome.status === "PASSED" || outcome.status === "NOT_REQUIRED") {
+        verifiedGoals.push(goalKey);
+      } else {
+        mismatchedGoals.push(goalKey);
+      }
       continue;
     }
 
@@ -269,25 +419,62 @@ export async function runIndependentVerification(params: {
     }
   }
 
-  // Mark intent-level goals satisfied only when all step goals passed
-  const anyBlocked = checks.some((c) => c.outcome.status === "BLOCKED");
-  const anyUnavailable = checks.some((c) => c.outcome.status === "UNAVAILABLE");
-  const allStepsPassed =
-    mismatchedGoals.length === 0 && inconclusiveChecks.length === 0 && checks.length > 0;
+  // IF-065: Independently evaluate each OUTPUT:* and OBJECTIVE:* goal against specific verified step evidence
+  const passedChecks = checks.filter((c) => c.outcome.status === "PASSED");
+  const passedOrPreviewChecks = checks.filter(
+    (c) => c.outcome.status === "PASSED" || c.outcome.status === "NOT_REQUIRED",
+  );
 
-  if (allStepsPassed) {
-    for (const g of requiredGoals) {
-      if (!g.startsWith("STEP:") && !verifiedGoals.includes(g)) {
-        verifiedGoals.push(g);
+  for (const goal of requiredGoals) {
+    if (goal.startsWith("STEP:")) continue;
+
+    if (goal.startsWith("OUTPUT:")) {
+      const outputType = goal.slice("OUTPUT:".length) as IntentOutputType;
+      const eligibleActions = getRequiredActionIdsForOutput(outputType);
+      const matchingCheck = passedChecks.find((c) => eligibleActions.includes(c.actionId));
+      const hasAnyMatching =
+        matchingCheck ??
+        (outputType === "PRICE_PREVIEW" || outputType === "PURCHASE_ORDER_DRAFT_PREVIEW"
+          ? passedOrPreviewChecks.find((c) => eligibleActions.includes(c.actionId))
+          : undefined);
+
+      if (hasAnyMatching) {
+        verifiedGoals.push(goal);
+      } else {
+        mismatchedGoals.push(goal);
       }
+      continue;
     }
-  } else {
-    for (const g of requiredGoals) {
-      if (!g.startsWith("STEP:") && !mismatchedGoals.includes(g)) {
-        mismatchedGoals.push(g);
+
+    if (goal.startsWith("OBJECTIVE:")) {
+      const objectiveType = goal.slice("OBJECTIVE:".length);
+      const requiredActions = getRequiredActionIdsForObjective(objectiveType);
+      if (requiredActions.length === 0) {
+        // Fallback: at least one verified check must exist if objective has no fixed action list
+        if (
+          passedChecks.length > 0 &&
+          mismatchedGoals.length === 0 &&
+          inconclusiveChecks.length === 0
+        ) {
+          verifiedGoals.push(goal);
+        } else {
+          mismatchedGoals.push(goal);
+        }
+      } else {
+        const allSatisfied = requiredActions.every((reqAction) =>
+          passedChecks.some((c) => c.actionId === reqAction),
+        );
+        if (allSatisfied && mismatchedGoals.length === 0 && inconclusiveChecks.length === 0) {
+          verifiedGoals.push(goal);
+        } else {
+          mismatchedGoals.push(goal);
+        }
       }
     }
   }
+
+  const anyBlocked = checks.some((c) => c.outcome.status === "BLOCKED");
+  const anyUnavailable = checks.some((c) => c.outcome.status === "UNAVAILABLE");
 
   let status: VerificationStatusDto = "PASSED";
   if (anyBlocked) {
@@ -301,7 +488,9 @@ export async function runIndependentVerification(params: {
   }
 
   const allMandatoryGoalsSatisfied =
-    status === "PASSED" && requiredGoals.every((g) => verifiedGoals.includes(g));
+    status === "PASSED" &&
+    checks.length > 0 &&
+    requiredGoals.every((g) => verifiedGoals.includes(g));
 
   const summary = allMandatoryGoalsSatisfied
     ? `All ${checks.length} executed step(s) and ${requiredGoals.length} mandatory goal(s) independently verified.`

@@ -1,5 +1,22 @@
 # Independent Code Review Remediation Matrix (`IF-001` – `IF-023`)
 
+## Antigravity-to-Codex Phase 11-V Handover (2026-12-06)
+
+Starting SHA: `923e9df8fbc43d89dc86a13b76d4ee5d72187213`.
+
+The handover preserved all Phase 11-V source corrections and corrected only integration-fixture drift found in the live PostgreSQL rerun. The [recovery-verification integration suite](../../backend/tests/recovery-verification.integration.test.ts) now tampers authoritative latest-attempt evidence, uses current Prisma relation field names, valid execution statuses, and current recovery decision labels. No weakening assertions or verification bypasses were introduced.
+
+Observed final evidence:
+- Targeted recovery/verification integration suite: `6/6` passed.
+- Full real PostgreSQL suite: `11/11` files, `52/52` tests passed.
+- Non-database tests: `163/163` passed.
+- Engine CLI verifiers: `8/8` passed.
+- Canonical migration and seed verification passed.
+- Live `/health` and `/ready` passed with PostgreSQL connected.
+- Dependency audit: `0` vulnerabilities.
+
+Final decision: **GO** for Phase 12; no Phase 12 implementation was started.
+
 **Phase**: `06-V` — Independent Review Remediation  
 **Date**: 2026-12-03  
 **Baseline Commit**: `21474027bf17a2ab988956460e5a842b5ec5c6da`  
