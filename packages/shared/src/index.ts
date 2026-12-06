@@ -6,6 +6,17 @@ export type {
 } from "./types/api.types.js";
 
 export {
+  auditEventDtoSchema,
+  auditOutcomeSchema,
+  workflowDetailDtoSchema,
+  workflowSummaryDtoSchema,
+  type AuditEventDto,
+  type AuditOutcomeDto,
+  type WorkflowDetailDto,
+  type WorkflowSummaryDto,
+} from "./audit/audit-history.schema.js";
+
+export {
   apiErrorDetailSchema,
   apiErrorResponseSchema,
   createApiSuccessSchema,

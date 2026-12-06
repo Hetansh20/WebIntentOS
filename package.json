@@ -48,6 +48,7 @@
     "clarifications:verify": "npm run build:shared && npm run clarifications:verify --workspace=@intentflow/backend",
     "recovery:verify": "npm run build:shared && npm run recovery:verify --workspace=@intentflow/backend",
     "verification:verify": "npm run build:shared && npm run verification:verify --workspace=@intentflow/backend",
+    "audit:verify": "npm run build:shared && npm run audit:verify --workspace=@intentflow/backend",
     "ai:smoke": "npm run build:shared && npm run ai:smoke --workspace=@intentflow/backend",
     "ai:smoke:e2e": "npm run build:shared && npm run ai:smoke:e2e --workspace=@intentflow/backend",
     "db:studio": "npm run db:studio --workspace=@intentflow/backend",

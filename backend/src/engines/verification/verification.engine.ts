@@ -26,6 +26,11 @@ import {
 
 export interface StepVerificationCheckInput {
   logicalStepId: string;
+  persistedStepId?: string;
+  attemptId?: string;
+  attemptNumber?: number;
+  planHash?: string;
+  planVersion?: number;
   actionId: string;
   actionVersion?: number;
   actionMode?: "PREPARE" | "EXECUTE";
@@ -43,6 +48,10 @@ export interface EvaluatedStepCheck {
   requiredGoal: string;
   outcome: StepVerificationOutcome;
   observedAt: Date;
+}
+
+function planStepActionId(plan: WorkflowPlan, logicalStepId: string): string | null {
+  return plan.steps.find((step) => step.stepId === logicalStepId)?.actionId ?? null;
 }
 
 export interface WorkflowVerificationEvaluation {
@@ -195,6 +204,7 @@ export async function runIndependentVerification(params: {
   plan: WorkflowPlan;
   intent: NormalizedIntent | null;
   steps: StepVerificationCheckInput[];
+  strictAttemptProvenance?: boolean;
 }): Promise<WorkflowVerificationEvaluation> {
   const requiredGoals = deriveRequiredGoals(params.intent, params.plan);
   const verifiedGoals: string[] = [];
@@ -223,6 +233,48 @@ export async function runIndependentVerification(params: {
     const strategy = resolveVerificationStrategy(step.actionId);
     const goalKey = `STEP:${step.logicalStepId}:${step.actionId}`;
     const observedAt = new Date();
+
+    if (
+      params.strictAttemptProvenance &&
+      (!step.attemptId ||
+        !step.persistedStepId ||
+        !step.attemptNumber ||
+        !step.planHash ||
+        !step.planVersion ||
+        !step.actionVersion ||
+        step.actionId !== planStepActionId(params.plan, step.logicalStepId))
+    ) {
+      inconclusiveChecks.push(goalKey);
+      checks.push({
+        logicalStepId: step.logicalStepId,
+        actionId: step.actionId,
+        strategy,
+        requiredGoal: goalKey,
+        observedAt,
+        outcome: {
+          status: "INCONCLUSIVE",
+          expectedState: {
+            attemptIdentity: true,
+            persistedStepIdentity: true,
+            planHash: true,
+            planVersion: true,
+            actionVersion: true,
+          },
+          observedState: {
+            attemptId: step.attemptId ?? null,
+            persistedStepId: step.persistedStepId ?? null,
+            attemptNumber: step.attemptNumber ?? null,
+            planHash: step.planHash ?? null,
+            planVersion: step.planVersion ?? null,
+            actionVersion: step.actionVersion ?? null,
+          },
+          operationRef: null,
+          explanation:
+            "Step attempt provenance is incomplete; legacy or missing identity cannot finalize verification.",
+        },
+      });
+      continue;
+    }
 
     if (step.outcome === "OUTCOME_UNKNOWN" || step.outcome === "COMMITTED_OUTPUT_INVALID") {
       inconclusiveChecks.push(goalKey);
@@ -431,15 +483,42 @@ export async function runIndependentVerification(params: {
     if (goal.startsWith("OUTPUT:")) {
       const outputType = goal.slice("OUTPUT:".length) as IntentOutputType;
       const eligibleActions = getRequiredActionIdsForOutput(outputType);
-      const matchingCheck = passedChecks.find((c) => eligibleActions.includes(c.actionId));
-      const hasAnyMatching =
-        matchingCheck ??
-        (outputType === "PRICE_PREVIEW" || outputType === "PURCHASE_ORDER_DRAFT_PREVIEW"
-          ? passedOrPreviewChecks.find((c) => eligibleActions.includes(c.actionId))
-          : undefined);
+      let hasExactEvidence = passedChecks.some((c) => eligibleActions.includes(c.actionId));
 
-      if (hasAnyMatching) {
+      if (outputType === "TOP_PRODUCTS") {
+        hasExactEvidence = passedChecks.some((c) => {
+          if (c.actionId === "sales.compare") {
+            const step = params.steps.find((s) => s.logicalStepId === c.logicalStepId);
+            const output = step?.output;
+            const limit = step?.resolvedInput.includeTopProductsLimit as number | undefined;
+            return (
+              output?.rankingMetric === "NET_REVENUE_DESC_UNITS_DESC_SKU_ASC" &&
+              Array.isArray(output.topProductsInPeriodB) &&
+              output.topProductsInPeriodB.length > 0 &&
+              (!limit || output.topProductsInPeriodB.length === limit)
+            );
+          }
+          if (c.actionId === "sales.get_summary") {
+            const step = params.steps.find((s) => s.logicalStepId === c.logicalStepId);
+            const limit = step?.resolvedInput.includeTopProductsLimit as number | undefined;
+            return (
+              Array.isArray(step?.output?.topProducts) &&
+              step.output.topProducts.length > 0 &&
+              (!limit || step.output.topProducts.length === limit)
+            );
+          }
+          return false;
+        });
+      }
+
+      if (
+        hasExactEvidence ||
+        ((outputType === "PRICE_PREVIEW" || outputType === "PURCHASE_ORDER_DRAFT_PREVIEW") &&
+          passedOrPreviewChecks.some((c) => eligibleActions.includes(c.actionId)))
+      ) {
         verifiedGoals.push(goal);
+      } else if (params.strictAttemptProvenance && inconclusiveChecks.length > 0) {
+        inconclusiveChecks.push(goal);
       } else {
         mismatchedGoals.push(goal);
       }
@@ -450,13 +529,8 @@ export async function runIndependentVerification(params: {
       const objectiveType = goal.slice("OBJECTIVE:".length);
       const requiredActions = getRequiredActionIdsForObjective(objectiveType);
       if (requiredActions.length === 0) {
-        // Fallback: at least one verified check must exist if objective has no fixed action list
-        if (
-          passedChecks.length > 0 &&
-          mismatchedGoals.length === 0 &&
-          inconclusiveChecks.length === 0
-        ) {
-          verifiedGoals.push(goal);
+        if (params.strictAttemptProvenance && inconclusiveChecks.length > 0) {
+          inconclusiveChecks.push(goal);
         } else {
           mismatchedGoals.push(goal);
         }
@@ -466,6 +540,8 @@ export async function runIndependentVerification(params: {
         );
         if (allSatisfied && mismatchedGoals.length === 0 && inconclusiveChecks.length === 0) {
           verifiedGoals.push(goal);
+        } else if (params.strictAttemptProvenance && inconclusiveChecks.length > 0) {
+          inconclusiveChecks.push(goal);
         } else {
           mismatchedGoals.push(goal);
         }

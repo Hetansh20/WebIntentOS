@@ -6,7 +6,9 @@ import { ProtectedRoute } from "../features/auth/ProtectedRoute";
 import { SystemStatusPage } from "../features/system/SystemStatusPage";
 import {
   AccountRoute,
+  AuditLogsRoute,
   DashboardOverviewRoute,
+  IntentWorkspaceRoute,
   InventoryRoute,
   NotFoundRoute,
   OrderDetailRoute,
@@ -22,6 +24,8 @@ import {
   SalesAnalyticsRoute,
   SupplierDetailRoute,
   SuppliersRoute,
+  WorkflowDetailRoute,
+  WorkflowHistoryRoute,
 } from "./lazy-pages";
 
 export const appRouter = createBrowserRouter([
@@ -56,6 +60,46 @@ export const appRouter = createBrowserRouter([
         element: (
           <ProtectedRoute requiredPermission="products:read">
             <DashboardOverviewRoute />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "intent",
+        element: (
+          <ProtectedRoute requiredPermission="workflows:create">
+            <IntentWorkspaceRoute />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "intent/:workflowId",
+        element: (
+          <ProtectedRoute requiredPermission="workflows:create">
+            <IntentWorkspaceRoute />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "workflows",
+        element: (
+          <ProtectedRoute requiredPermission="workflows:read_own">
+            <WorkflowHistoryRoute />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "workflows/:workflowId",
+        element: (
+          <ProtectedRoute requiredPermission="workflows:read_own">
+            <WorkflowDetailRoute />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "audit",
+        element: (
+          <ProtectedRoute requiredPermission="audit:read_all">
+            <AuditLogsRoute />
           </ProtectedRoute>
         ),
       },

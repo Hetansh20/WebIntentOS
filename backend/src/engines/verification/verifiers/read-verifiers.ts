@@ -391,7 +391,7 @@ export async function verifySalesSummaryOrCompareReadback(params: {
   if (topLimit !== undefined && topLimit > 0) {
     const topProducts = stepOutput.topProductsInPeriodB as
       Array<{ sku: string; revenueInr: string }> | undefined;
-    if (!Array.isArray(topProducts) || topProducts.length > topLimit || topProducts.length === 0) {
+    if (!Array.isArray(topProducts) || topProducts.length > topLimit) {
       return {
         status: "MISMATCH",
         expectedState: { topProductsLimit: topLimit, nonEmpty: true },
@@ -401,16 +401,107 @@ export async function verifySalesSummaryOrCompareReadback(params: {
           "Sales comparison output is missing or violated requested topProducts ranking.",
       };
     }
-    for (let i = 1; i < topProducts.length; i++) {
+
+    const periodBFilter = buildPrismaTimestampFilter(resolveDateWindow({ from: pBFrom, to: pBTo }));
+    const liveOrders = await prisma.order.findMany({
+      where: {
+        status: { in: QUALIFYING_ORDER_STATUSES },
+        payments: { some: { status: "SUCCEEDED" } },
+        ...(periodBFilter ? { placedAt: periodBFilter } : {}),
+      },
+      select: {
+        items: {
+          select: {
+            quantity: true,
+            lineTotalInr: true,
+            product: {
+              select: {
+                id: true,
+                sku: true,
+                name: true,
+                category: { select: { slug: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const liveByProduct = new Map<
+      string,
+      {
+        productId: string;
+        sku: string;
+        name: string;
+        categorySlug: string;
+        units: number;
+        paise: number;
+      }
+    >();
+    for (const order of liveOrders) {
+      for (const item of order.items) {
+        const current = liveByProduct.get(item.product.id) ?? {
+          productId: item.product.id,
+          sku: item.product.sku,
+          name: item.product.name,
+          categorySlug: item.product.category.slug,
+          units: 0,
+          paise: 0,
+        };
+        current.units += item.quantity;
+        current.paise += decimalToPaise(item.lineTotalInr);
+        liveByProduct.set(item.product.id, current);
+      }
+    }
+    const liveTop = [...liveByProduct.values()]
+      .sort((a, b) => b.paise - a.paise || b.units - a.units || a.sku.localeCompare(b.sku))
+      .slice(0, topLimit)
+      .map((item, index) => ({
+        rank: index + 1,
+        productId: item.productId,
+        sku: item.sku,
+        name: item.name,
+        categorySlug: item.categorySlug,
+        unitsSold: item.units,
+        revenueInr: paiseToInrString(item.paise),
+      }));
+
+    if (topProducts.length !== liveTop.length) {
+      return {
+        status: "MISMATCH",
+        expectedState: { liveTopCount: liveTop.length },
+        observedState: { returnedTopCount: topProducts.length },
+        operationRef: null,
+        explanation: "Sales comparison top-product cardinality does not match PostgreSQL ranking.",
+      };
+    }
+    for (let i = 0; i < liveTop.length; i++) {
+      const expected = liveTop[i]!;
+      const observed = topProducts[i] as
+        | {
+            rank?: number;
+            productId?: string;
+            sku?: string;
+            name?: string;
+            categorySlug?: string;
+            unitsSold?: number;
+            revenueInr?: string;
+          }
+        | undefined;
       if (
-        decimalToPaise(topProducts[i]!.revenueInr) > decimalToPaise(topProducts[i - 1]!.revenueInr)
+        observed?.rank !== expected.rank ||
+        observed.productId !== expected.productId ||
+        observed.sku !== expected.sku ||
+        observed.name !== expected.name ||
+        observed.categorySlug !== expected.categorySlug ||
+        observed.unitsSold !== expected.unitsSold ||
+        observed.revenueInr !== expected.revenueInr
       ) {
         return {
           status: "MISMATCH",
-          expectedState: { descendingRevenueRank: true },
-          observedState: { descendingRevenueRank: false },
+          expectedState: expected,
+          observedState: observed ?? {},
           operationRef: null,
-          explanation: "Sales comparison topProducts ranking is not sorted descending by revenue.",
+          explanation: "Sales comparison top-product membership or rank differs from PostgreSQL.",
         };
       }
     }

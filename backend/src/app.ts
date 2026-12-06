@@ -48,6 +48,14 @@ import { RecoveryController } from "./modules/workflows/recovery.controller.js";
 import { RecoveryService } from "./modules/workflows/recovery.service.js";
 import { VerificationController } from "./modules/workflows/verification.controller.js";
 import { VerificationService } from "./modules/workflows/verification.service.js";
+import { AuditController } from "./modules/audit/audit.controller.js";
+import { AuditService } from "./modules/audit/audit.service.js";
+import { createAuditRouter } from "./modules/audit/audit.routes.js";
+import { WorkflowHistoryController } from "./modules/workflows/history.controller.js";
+import { WorkflowHistoryService } from "./modules/workflows/history.service.js";
+import { createHistoryRoutes } from "./modules/workflows/history.routes.js";
+import { WorkflowEventsController } from "./modules/workflows/workflow-events.controller.js";
+import { WorkflowEventsService } from "./modules/workflows/workflow-events.service.js";
 import { SystemController } from "./modules/system/system.controller.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { SystemService, type DatabaseReadinessProbe } from "./modules/system/system.service.js";
@@ -271,6 +279,21 @@ export function createApp(options: CreateAppOptions = {}): Express {
         permissionEngine: authRuntime.permissionEngine,
         registry: actionRegistry,
       });
+      const historyService = new WorkflowHistoryService(
+        options.prisma,
+        authRuntime.permissionEngine,
+      );
+      app.use(
+        "/api/v1/workflows",
+        createHistoryRoutes(new WorkflowHistoryController(historyService), authRuntime),
+      );
+      const auditService = new AuditService(options.prisma, authRuntime.permissionEngine);
+      app.use(
+        "/api/v1/audit-logs",
+        createAuditRouter(new AuditController(auditService), authRuntime),
+      );
+      const eventsService = new WorkflowEventsService(options.prisma, authRuntime.permissionEngine);
+      const eventsController = new WorkflowEventsController(eventsService);
       app.use(
         "/api/v1/workflows",
         createWorkflowsRouter(
@@ -281,6 +304,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
           new ClarificationController(clarificationService),
           new RecoveryController(recoveryService),
           new VerificationController(verificationService),
+          eventsController,
         ),
       );
     }

@@ -180,14 +180,19 @@ export class VerificationService {
     const latestAttemptByStepId = new Map<string, (typeof execution.stepAttempts)[number]>();
     for (const att of execution.stepAttempts) {
       if (
-        (att.planHash && att.planHash !== execution.planHash) ||
-        (att.planVersion !== null && att.planVersion !== execution.planVersion)
+        !att.planHash ||
+        att.planHash !== execution.planHash ||
+        att.planVersion === null ||
+        att.planVersion !== execution.planVersion ||
+        !att.resolvedInputJson ||
+        (att.status === "SUCCEEDED" && (!att.outputJson || !att.id))
       ) {
         continue;
       }
       const ws = stepById.get(att.workflowStepId);
-      if (!ws) continue;
-      if (!latestAttemptByStepId.has(ws.logicalStepId)) {
+      if (!ws || ws.workflowId !== workflow.id) continue;
+      const existing = latestAttemptByStepId.get(ws.logicalStepId);
+      if (!existing || att.attemptNumber > existing.attemptNumber) {
         latestAttemptByStepId.set(ws.logicalStepId, att);
       }
     }
@@ -217,6 +222,11 @@ export class VerificationService {
       }
       return {
         logicalStepId: planStep.stepId,
+        persistedStepId: stepById.get(att?.workflowStepId ?? "")?.id,
+        attemptId: att?.id,
+        attemptNumber: att?.attemptNumber,
+        planHash: att?.planHash ?? undefined,
+        planVersion: att?.planVersion ?? undefined,
         actionId: planStep.actionId,
         actionVersion: planStep.actionVersion,
         actionMode: (planStep.concreteInput.mode as "PREPARE" | "EXECUTE" | undefined) ?? undefined,
@@ -236,6 +246,7 @@ export class VerificationService {
       plan,
       intent,
       steps: checkInputs,
+      strictAttemptProvenance: true,
     });
 
     return this.repository.persistAndFinalizeVerification({

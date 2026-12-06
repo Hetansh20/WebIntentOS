@@ -6,8 +6,11 @@ import {
   CreditCard,
   FileSpreadsheet,
   LayoutDashboard,
+  Bot,
+  History,
   Package,
   ShoppingCart,
+  ScrollText,
   Truck,
   UserCog,
   type LucideIcon,
@@ -27,6 +30,16 @@ export interface AppNavItem {
 
 export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   {
+    id: "intent",
+    to: "/app/intent",
+    label: "Intent Workspace",
+    shortDesc: "Natural-language objectives, workflow graph, approvals and verification",
+    group: "Workspace",
+    icon: Bot,
+    requiredPermissions: ["workflows:create"],
+    keywords: ["intent", "objective", "plan", "workflow", "graph"],
+  },
+  {
     id: "overview",
     to: "/app/overview",
     label: "Business Overview",
@@ -35,6 +48,26 @@ export const APP_NAV_ITEMS: readonly AppNavItem[] = [
     icon: LayoutDashboard,
     requiredPermissions: ["products:read"],
     keywords: ["dashboard", "home", "kpi", "overview"],
+  },
+  {
+    id: "workflows",
+    to: "/app/workflows",
+    label: "Workflow History",
+    shortDesc: "Authorized workflow execution history and evidence",
+    group: "Workspace",
+    icon: History,
+    requiredPermissions: ["workflows:read_own"],
+    keywords: ["history", "workflow", "timeline", "verification"],
+  },
+  {
+    id: "audit",
+    to: "/app/audit",
+    label: "Audit Logs",
+    shortDesc: "Administrator-only append-only lifecycle audit trail",
+    group: "System",
+    icon: ScrollText,
+    requiredPermissions: ["audit:read_all"],
+    keywords: ["audit", "events", "security", "timeline"],
   },
   {
     id: "products",
@@ -148,6 +181,9 @@ export const NAV_GROUPS: ReadonlyArray<AppNavItem["group"]> = [
 
 export const SEGMENT_LABELS: Record<string, string> = {
   app: "Workspace",
+  intent: "Intent Workspace",
+  workflows: "Workflow History",
+  audit: "Audit Logs",
   overview: "Business Overview",
   products: "Products & Pricing",
   inventory: "Inventory",

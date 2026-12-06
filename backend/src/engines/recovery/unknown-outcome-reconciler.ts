@@ -2,6 +2,7 @@ import type { ReconciliationStatusDto } from "@intentflow/shared";
 import type { ConfirmationOperationType, PrismaClient } from "../../generated/prisma/client.js";
 import type { ActionRegistry } from "../action-registry/action-registry.js";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
+import { canonicalJsonHash } from "../../business/confirmation.service.js";
 
 export interface ReconciliationInput {
   prisma: PrismaClient;
@@ -14,6 +15,12 @@ export interface ReconciliationInput {
   idempotencyKey: string;
   resolvedInput: Record<string, unknown>;
   operationRef?: Record<string, unknown> | null;
+  expectedRequestHash?: string;
+  expectedPayloadHash?: string;
+  expectedSnapshotHash?: string;
+  expectedReportType?: string;
+  expectedReportFormat?: "CSV" | "JSON";
+  expectedSourceScope?: Record<string, unknown>;
 }
 
 export interface ReconciliationResult {
@@ -64,6 +71,42 @@ export async function reconcileUnknownStepOutcome(
         evidence: {
           reason: "Matched report artifact has expired and cannot be recovered.",
           reportId: existingReport.id,
+        },
+      };
+    }
+    if (
+      input.expectedRequestHash &&
+      (!existingReport.requestHash || existingReport.requestHash !== input.expectedRequestHash)
+    ) {
+      return {
+        status: "OUTCOME_UNKNOWN",
+        safeToRetry: false,
+        evidence: {
+          reason:
+            "Persisted report requestHash does not match the exact expected execution operation.",
+          reportId: existingReport.id,
+          expectedRequestHash: input.expectedRequestHash,
+          actualRequestHash: existingReport.requestHash ?? null,
+        },
+      };
+    }
+
+    if (
+      (input.expectedReportType && existingReport.reportType !== input.expectedReportType) ||
+      (input.expectedReportFormat && existingReport.format !== input.expectedReportFormat) ||
+      (input.expectedSourceScope &&
+        canonicalJsonHash(existingReport.filtersJson ?? {}) !==
+          canonicalJsonHash(input.expectedSourceScope))
+    ) {
+      return {
+        status: "OUTCOME_UNKNOWN",
+        safeToRetry: false,
+        evidence: {
+          reason:
+            "Persisted report type, format or source scope does not match the exact original request.",
+          reportId: existingReport.id,
+          actualReportType: existingReport.reportType,
+          actualFormat: existingReport.format,
         },
       };
     }
@@ -186,6 +229,28 @@ export async function reconcileUnknownStepOutcome(
     }
 
     const existingConfirmation = matches[0]!;
+    if (
+      (input.expectedPayloadHash &&
+        existingConfirmation.payloadHash !== input.expectedPayloadHash) ||
+      (input.expectedSnapshotHash &&
+        existingConfirmation.snapshotHash !== input.expectedSnapshotHash)
+    ) {
+      return {
+        status: "OUTCOME_UNKNOWN",
+        safeToRetry: false,
+        evidence: {
+          reason:
+            "Preparation confirmation payload or snapshot does not match the exact original operation.",
+          confirmationId: existingConfirmation.id,
+          payloadHashMatches:
+            !input.expectedPayloadHash ||
+            existingConfirmation.payloadHash === input.expectedPayloadHash,
+          snapshotHashMatches:
+            !input.expectedSnapshotHash ||
+            existingConfirmation.snapshotHash === input.expectedSnapshotHash,
+        },
+      };
+    }
     const recoveredOutput: Record<string, unknown> = {
       stage: "PREVIEW",
       preview: {

@@ -57,6 +57,26 @@ const ReportDetailLazy = React.lazy(() =>
 const AccountLazy = React.lazy(() =>
   import("../features/account/AccountPage").then((m) => ({ default: m.AccountPage })),
 );
+const IntentWorkspaceLazy = React.lazy(() =>
+  import("../features/intent/pages/IntentWorkspacePage").then((m) => ({
+    default: m.IntentWorkspacePage,
+  })),
+);
+const WorkflowHistoryLazy = React.lazy(() =>
+  import("../features/workflows/pages/WorkflowHistoryPage").then((m) => ({
+    default: m.WorkflowHistoryPage,
+  })),
+);
+const WorkflowDetailLazy = React.lazy(() =>
+  import("../features/workflows/pages/WorkflowDetailPage").then((m) => ({
+    default: m.WorkflowDetailPage,
+  })),
+);
+const AuditLogsLazy = React.lazy(() =>
+  import("../features/audit/pages/AuditLogsPage").then((m) => ({
+    default: m.AuditLogsPage,
+  })),
+);
 const NotFoundLazy = React.lazy(() =>
   import("../features/workspace/NotFoundPage").then((m) => ({ default: m.NotFoundPage })),
 );
@@ -189,6 +209,38 @@ export function AccountRoute() {
   return (
     <RouteSuspense>
       <AccountLazy />
+    </RouteSuspense>
+  );
+}
+
+export function IntentWorkspaceRoute() {
+  return (
+    <RouteSuspense>
+      <IntentWorkspaceLazy />
+    </RouteSuspense>
+  );
+}
+
+export function WorkflowHistoryRoute() {
+  return (
+    <RouteSuspense>
+      <WorkflowHistoryLazy />
+    </RouteSuspense>
+  );
+}
+
+export function WorkflowDetailRoute() {
+  return (
+    <RouteSuspense>
+      <WorkflowDetailLazy />
+    </RouteSuspense>
+  );
+}
+
+export function AuditLogsRoute() {
+  return (
+    <RouteSuspense>
+      <AuditLogsLazy />
     </RouteSuspense>
   );
 }

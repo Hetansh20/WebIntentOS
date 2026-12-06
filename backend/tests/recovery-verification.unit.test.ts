@@ -425,6 +425,170 @@ describe("Phase 10-V & Phase 11 Recovery & Verification Unit Tests", () => {
       expect(prepareOnlyResult.mismatchedGoals).toContain("OBJECTIVE:PRICE_UPDATE");
     });
 
+    it("IF-075: unsupported objectives receive no permissive fallback", async () => {
+      const mockPrisma = {} as unknown as PrismaClient;
+      const result = await runIndependentVerification({
+        prisma: mockPrisma,
+        actor,
+        workflowId: "wf-unsupported",
+        executionId: "exec-unsupported",
+        intent: {
+          schemaVersion: "1.0",
+          objectiveType: "UNSUPPORTED",
+          requestedOutputs: [],
+          entities: {},
+          filters: {},
+          parameters: {},
+          timeWindow: null,
+          requiresConfirmation: false,
+          confidence: 0.95,
+          clarificationNeeded: false,
+          clarificationQuestion: null,
+          missingFields: [],
+          ambiguities: [],
+          rawObjective: "Send supplier email",
+        },
+        plan: {
+          schemaVersion: "1.0",
+          workflowId: "wf-unsupported",
+          ownerUserId: "user-1",
+          intentFingerprint: "fp-unsupported",
+          objectiveType: "UNSUPPORTED",
+          requestedOutputs: [],
+          registryVersion: "v1",
+          plannerVersion: "1.0",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          planHash: "hash-unsupported",
+          planVersion: 1,
+          totalCost: 1,
+          steps: [],
+          dependencyEdges: [],
+          executionOrder: [],
+          approvalCheckpoints: [],
+        },
+        steps: [],
+      });
+      expect(result.status).toBe("MISMATCH");
+      expect(result.mismatchedGoals).toContain("OBJECTIVE:UNSUPPORTED");
+    });
+
+    it("IF-076: report reconciliation rejects a mismatched request hash", async () => {
+      const mockPrisma = {
+        report: {
+          findFirst: async () => ({
+            id: "report-1",
+            ownerUserId: "user-1",
+            idempotencyKey: "idem-1",
+            requestHash: "wrong-request-hash",
+            reportType: "FAILED_PAYMENTS",
+            format: "CSV",
+            status: "GENERATED",
+            contentBytes: "header\n",
+            checksumSha256: "checksum",
+            requiredPermissions: ["payments:read", "reports:generate"],
+            filtersJson: {},
+            expiresAt: new Date(Date.now() + 600_000),
+            title: "Report",
+            fileName: "report.csv",
+            mimeType: "text/csv",
+            rowCount: 1,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          }),
+        },
+      } as unknown as PrismaClient;
+      const result = await reconcileUnknownStepOutcome({
+        prisma: mockPrisma,
+        actor,
+        workflowId: "wf-1",
+        executionId: "exec-1",
+        logicalStepId: "step-1",
+        actionId: "reports.generate",
+        idempotencyKey: "idem-1",
+        resolvedInput: { reportType: "FAILED_PAYMENTS", filters: {} },
+        expectedRequestHash: "expected-request-hash",
+        expectedReportType: "FAILED_PAYMENTS",
+        expectedReportFormat: "CSV",
+        expectedSourceScope: {},
+      });
+      expect(result.status).toBe("OUTCOME_UNKNOWN");
+      expect(result.safeToRetry).toBe(false);
+    });
+
+    it("IF-078: strict verification rejects missing attempt provenance", async () => {
+      const mockPrisma = {} as unknown as PrismaClient;
+      const result = await runIndependentVerification({
+        prisma: mockPrisma,
+        actor,
+        workflowId: "wf-provenance",
+        executionId: "exec-provenance",
+        intent: {
+          schemaVersion: "1.0",
+          objectiveType: "PAYMENT_SEARCH",
+          requestedOutputs: ["MATCHING_RECORDS"],
+          entities: {},
+          filters: {},
+          parameters: {},
+          timeWindow: null,
+          requiresConfirmation: false,
+          confidence: 0.95,
+          clarificationNeeded: false,
+          clarificationQuestion: null,
+          missingFields: [],
+          ambiguities: [],
+          rawObjective: "Find payments",
+        },
+        plan: {
+          schemaVersion: "1.0",
+          workflowId: "wf-provenance",
+          ownerUserId: "user-1",
+          intentFingerprint: "fp-provenance",
+          objectiveType: "PAYMENT_SEARCH",
+          requestedOutputs: ["MATCHING_RECORDS"],
+          registryVersion: "v1",
+          plannerVersion: "1.0",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          planHash: "hash-provenance",
+          planVersion: 1,
+          totalCost: 1,
+          steps: [
+            {
+              stepId: "step-1",
+              actionId: "payments.search",
+              actionVersion: 1,
+              title: "Search payments",
+              dependsOn: [],
+              concreteInput: {},
+              inputBindings: [],
+              expectedEffects: [],
+              preconditions: [],
+              requiredPermissions: ["payments:read"],
+              sideEffect: "READ_ONLY",
+              riskLevel: "LOW",
+              approvalPolicy: "NOT_REQUIRED",
+              estimatedCost: 1,
+            },
+          ],
+          dependencyEdges: [],
+          executionOrder: ["step-1"],
+          approvalCheckpoints: [],
+        },
+        steps: [
+          {
+            logicalStepId: "step-1",
+            actionId: "payments.search",
+            status: "SUCCEEDED",
+            outcome: "SUCCEEDED",
+            resolvedInput: {},
+            output: { items: [], matchingCount: 0 },
+          },
+        ],
+        strictAttemptProvenance: true,
+      });
+      expect(result.status).toBe("INCONCLUSIVE");
+      expect(result.inconclusiveChecks).toContain("STEP:step-1:payments.search");
+    });
+
     it("IF-071: unconsumed approval/confirmation preserves OUTCOME_UNKNOWN with safeToRetry=false", async () => {
       const mockPrisma = {
         workflowApproval: {

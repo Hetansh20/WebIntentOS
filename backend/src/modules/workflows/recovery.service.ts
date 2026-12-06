@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  normalizedIntentSchema,
   RECOVERY_ERROR_CODES,
   workflowPlanSchema,
   type RecoverWorkflowRequest,
@@ -12,6 +13,9 @@ import { classifyExecutionFailure } from "../../engines/recovery/failure-classif
 import { RecoveryError } from "../../engines/recovery/recovery.errors.js";
 import { evaluateRecoveryPolicy } from "../../engines/recovery/recovery-policy.js";
 import { reconcileUnknownStepOutcome } from "../../engines/recovery/unknown-outcome-reconciler.js";
+import { computeCanonicalPlanHash } from "../../engines/planner/plan-hash.js";
+import { validateWorkflowPlan } from "../../engines/planner/plan-validator.js";
+import { computeActionRegistryVersion } from "../../engines/planner/planner.engine.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { ExecutionService } from "./execution.service.js";
 import { RecoveryRepository } from "./recovery.repository.js";
@@ -140,10 +144,59 @@ export class RecoveryService {
         "Persisted workflow plan is invalid.",
       );
     }
+    const parsedIntent = workflow.interpretedGoalJson
+      ? normalizedIntentSchema.safeParse(workflow.interpretedGoalJson)
+      : null;
+    if (!parsedIntent || !parsedIntent.success) {
+      throw new RecoveryError(
+        422,
+        RECOVERY_ERROR_CODES.RECOVERY_INVALID_STATE,
+        "Persisted normalized intent is missing or invalid.",
+      );
+    }
+    const plan = parsedPlan.data;
+    const canonicalPlanHash = computeCanonicalPlanHash(plan);
+    if (canonicalPlanHash !== plan.planHash || execution.planHash !== plan.planHash) {
+      throw new RecoveryError(
+        409,
+        RECOVERY_ERROR_CODES.RECOVERY_CLAIM_CONFLICT,
+        "Execution planHash does not match the trusted canonical plan.",
+      );
+    }
+    if (plan.registryVersion !== computeActionRegistryVersion(this.registry)) {
+      throw new RecoveryError(
+        409,
+        RECOVERY_ERROR_CODES.RECOVERY_CLAIM_CONFLICT,
+        "Persisted plan uses an obsolete Action Registry version.",
+      );
+    }
+    const planValidation = validateWorkflowPlan({
+      plan,
+      intent: parsedIntent.data,
+      registry: this.registry,
+      actor: params.actor,
+      permissionEngine: this.permissionEngine,
+    });
+    if (!planValidation.valid) {
+      const containsPermissionRevocation = planValidation.errors.some((error) =>
+        error.includes("Actor lacks required permissions"),
+      );
+      if (!containsPermissionRevocation) {
+        throw new RecoveryError(
+          409,
+          RECOVERY_ERROR_CODES.RECOVERY_INVALID_STATE,
+          planValidation.errors[0] ?? "Persisted plan semantic validation failed.",
+        );
+      }
+    }
 
     const stepById = new Map(workflow.steps.map((s) => [s.id, s]));
     const matchingAttempts = execution.stepAttempts.filter(
-      (a) => a.planHash === execution.planHash && a.planVersion === execution.planVersion,
+      (a) =>
+        Boolean(a.planHash) &&
+        a.planHash === execution.planHash &&
+        a.planVersion === execution.planVersion &&
+        Boolean(a.resolvedInputJson),
     );
     const latestByStepId = new Map<string, (typeof matchingAttempts)[number]>();
     for (const attempt of matchingAttempts) {
@@ -185,6 +238,7 @@ export class RecoveryService {
     const stepAttemptsCount = execution.stepAttempts.filter(
       (a) => a.workflowStepId === targetAttempt.workflowStepId,
     ).length;
+    const durableAttemptCount = Math.max(1, stepAttemptsCount);
 
     let actorAuthorized = true;
     try {
@@ -206,7 +260,7 @@ export class RecoveryService {
         workflowStepId: targetAttempt.workflowStepId,
         failedAttemptId: targetAttempt.id,
         actionId: targetAttempt.actionId,
-        attemptNumber: stepAttemptsCount,
+        attemptNumber: durableAttemptCount,
         maxAttempts: actionMeta.retryPolicy.maxAttempts,
         failureCategory: "CANCELLATION",
         outcomeClassification: targetAttempt.outcome,
@@ -247,7 +301,7 @@ export class RecoveryService {
           workflowStepId: targetAttempt.workflowStepId,
           failedAttemptId: targetAttempt.id,
           actionId: targetAttempt.actionId,
-          attemptNumber: stepAttemptsCount,
+          attemptNumber: durableAttemptCount,
           maxAttempts: actionMeta.retryPolicy.maxAttempts,
           failureCategory: "AUTHORIZATION_REVOKED",
           outcomeClassification: targetAttempt.outcome,
@@ -283,6 +337,15 @@ export class RecoveryService {
         idempotencyKey: targetAttempt.idempotencyKey,
         resolvedInput,
         operationRef: targetAttempt.operationRefJson as Record<string, unknown> | null,
+        expectedReportType:
+          targetAttempt.actionId === "reports.generate"
+            ? (resolvedInput.reportType as string | undefined)
+            : undefined,
+        expectedReportFormat: targetAttempt.actionId === "reports.generate" ? "CSV" : undefined,
+        expectedSourceScope:
+          targetAttempt.actionId === "reports.generate"
+            ? (resolvedInput.filters as Record<string, unknown> | undefined)
+            : undefined,
       });
 
       if (
@@ -330,7 +393,7 @@ export class RecoveryService {
           workflowStepId: targetAttempt.workflowStepId,
           failedAttemptId: targetAttempt.id,
           actionId: targetAttempt.actionId,
-          attemptNumber: stepAttemptsCount,
+          attemptNumber: durableAttemptCount,
           maxAttempts: actionMeta.retryPolicy.maxAttempts,
           failureCategory: "OUTPUT_PERSISTENCE_FAILURE",
           outcomeClassification: targetAttempt.outcome,
@@ -370,7 +433,7 @@ export class RecoveryService {
           workflowStepId: targetAttempt.workflowStepId,
           failedAttemptId: targetAttempt.id,
           actionId: targetAttempt.actionId,
-          attemptNumber: stepAttemptsCount,
+          attemptNumber: durableAttemptCount,
           maxAttempts: actionMeta.retryPolicy.maxAttempts,
           failureCategory: "UNKNOWN_TRANSACTION_OUTCOME",
           outcomeClassification: targetAttempt.outcome,
@@ -455,7 +518,7 @@ export class RecoveryService {
         workflowStepId: targetAttempt.workflowStepId,
         failedAttemptId: targetAttempt.id,
         actionId: targetAttempt.actionId,
-        attemptNumber: stepAttemptsCount,
+        attemptNumber: durableAttemptCount,
         maxAttempts: policy.maxAttempts,
         failureCategory,
         outcomeClassification: targetAttempt.outcome,

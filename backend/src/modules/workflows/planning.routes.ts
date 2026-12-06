@@ -6,6 +6,7 @@ import type { ExecutionController } from "./execution.controller.js";
 import type { PlanningController } from "./planning.controller.js";
 import type { RecoveryController } from "./recovery.controller.js";
 import type { VerificationController } from "./verification.controller.js";
+import type { WorkflowEventsController } from "./workflow-events.controller.js";
 
 export function createWorkflowsRouter(
   controller: PlanningController,
@@ -15,6 +16,7 @@ export function createWorkflowsRouter(
   clarificationController?: ClarificationController,
   recoveryController?: RecoveryController,
   verificationController?: VerificationController,
+  eventsController?: WorkflowEventsController,
 ): Router {
   const router = Router();
 
@@ -118,6 +120,15 @@ export function createWorkflowsRouter(
       authContext.requireCsrf,
       authContext.requirePermission("workflows:create"),
       verificationController.verifyWorkflow,
+    );
+  }
+
+  if (eventsController) {
+    router.get(
+      "/:workflowId/events",
+      authContext.requireAuth,
+      authContext.requirePermission("workflows:read_own"),
+      eventsController.stream,
     );
   }
 

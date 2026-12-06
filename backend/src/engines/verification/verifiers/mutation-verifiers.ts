@@ -90,7 +90,11 @@ export async function verifyProductPriceMutationReadback(params: {
     };
   }
 
-  const productIds = items.map((i) => i.productId);
+  const productIds = items
+    .map((i) => i.productId)
+    .filter((id) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
+    );
   const liveProducts = await prisma.product.findMany({
     where: { id: { in: productIds } },
     select: { id: true, sku: true, priceInr: true, version: true },
@@ -99,6 +103,17 @@ export async function verifyProductPriceMutationReadback(params: {
 
   const mismatches: Array<Record<string, unknown>> = [];
   for (const item of items) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        item.productId,
+      )
+    ) {
+      mismatches.push({
+        productId: item.productId,
+        reason: "INVALID_PRODUCT_ID",
+      });
+      continue;
+    }
     const expectedBefore = item.oldPriceInr ?? item.beforePriceInr;
     const expectedAfter = item.newPriceInr ?? item.afterPriceInr;
     if (!expectedBefore || !expectedAfter || item.expectedVersion === undefined) {
