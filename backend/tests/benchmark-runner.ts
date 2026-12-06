@@ -1,9 +1,10 @@
 import "dotenv/config";
+import { createHash } from "node:crypto";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { chromium, type Page } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import {
   type BenchmarkReportDto,
   type BenchmarkScenarioSummaryDto,
@@ -15,12 +16,7 @@ import {
 import { seedCatalog } from "../prisma/seed/catalog.seed.js";
 import { seedRbac } from "../prisma/seed/rbac.seed.js";
 import { seedSales } from "../prisma/seed/sales.seed.js";
-import {
-  computeSha256Hex,
-  parseCsvRecords,
-  serializeToCsv,
-  type CsvColumnDef,
-} from "../src/business/csv.js";
+import { computeSha256Hex, serializeToCsv, type CsvColumnDef } from "../src/business/csv.js";
 import { buildPrismaTimestampFilter, resolveDateWindow } from "../src/business/date-range.js";
 import {
   computePercentageChange,
@@ -33,6 +29,19 @@ import { parseAiEnv, type AuthEnvConfig } from "../src/config/env.js";
 import { closeDatabase, getPrismaClient, initDatabasePool } from "../src/database/client.js";
 import { benchmarkValuesEqual } from "../src/modules/benchmarks/benchmark-equality.js";
 import {
+  BENCHMARK_FIXTURE_IDENTITY,
+  BENCHMARK_REFERENCE_CLOCK_ISO,
+  EXPECTED_FAILED_PAYMENT_BREAKDOWN,
+  EXPECTED_FAILED_PAYMENT_REFS,
+  EXPECTED_FAILED_PAYMENT_ROWS,
+  EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
+} from "../src/modules/benchmarks/benchmark-canonical-fixture.js";
+import {
+  validatePaymentCsvRows,
+  type ExpectedPaymentCsvRow,
+  type PaymentCsvEvidenceRow,
+} from "../src/modules/benchmarks/benchmark-payment-csv.js";
+import {
   assertConnectedTestDatabaseIdentity,
   assertSafeTestDatabaseUrl,
 } from "../src/database/test-db-guard.js";
@@ -42,32 +51,15 @@ import { FixedReferenceClock } from "../src/engines/intent/reference-clock.js";
 import { AuthRepository } from "../src/modules/auth/auth.repository.js";
 import { validateBenchmarkReportSemantic } from "../src/modules/benchmarks/benchmark-validator.js";
 import { PasswordService } from "../src/security/password.service.js";
+import { closeHttpServer, listenHttpServer } from "./test-server-lifecycle.js";
 
 const EDGE_PATH = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const FRONTEND_DIST = path.resolve(process.cwd(), "..", "frontend", "dist");
 const BENCHMARK_DIR = path.resolve(process.cwd(), "..", "docs", "benchmarks");
 const TRIALS_PER_METHOD = 3;
-const REFERENCE_CLOCK_ISO = "2026-12-02T12:00:00.000Z";
+const REFERENCE_CLOCK_ISO = BENCHMARK_REFERENCE_CLOCK_ISO;
 const PAYMENT_WINDOW_START_ISO = "2026-11-25T12:00:00.000Z";
 const PAYMENT_WINDOW_END_ISO = REFERENCE_CLOCK_ISO;
-const EXPECTED_PAYMENT_REFS = [
-  "PAY-2026-0391",
-  "PAY-2026-0392",
-  "PAY-2026-0393",
-  "PAY-2026-0394",
-  "PAY-2026-0395",
-  "PAY-2026-0396",
-  "PAY-2026-0397",
-  "PAY-2026-0398",
-].sort();
-const EXPECTED_PAYMENT_TOTAL_PAISE = 7_379_400;
-const EXPECTED_PAYMENT_BREAKDOWN = [
-  { failureCode: "AUTHENTICATION_FAILED", count: 1, totalAmountPaise: 720_000 },
-  { failureCode: "BANK_DECLINED", count: 2, totalAmountPaise: 2_100_000 },
-  { failureCode: "GATEWAY_TIMEOUT", count: 2, totalAmountPaise: 1_429_900 },
-  { failureCode: "INSUFFICIENT_FUNDS", count: 2, totalAmountPaise: 2_499_500 },
-  { failureCode: "NETWORK_ERROR", count: 1, totalAmountPaise: 630_000 },
-];
 
 const AUTH_CFG: AuthEnvConfig = {
   jwtSecret: "phase15_benchmark_jwt_secret_32plus_chars",
@@ -83,11 +75,45 @@ const AUTH_CFG: AuthEnvConfig = {
 };
 
 function getGitSha(): string {
-  try {
-    return execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
-  } catch {
-    return "unknown";
+  return execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+}
+
+function getSourcePatchSha256(): string {
+  const repoRoot = path.resolve(process.cwd(), "..");
+  const status = execSync("git status --porcelain --untracked-files=all", {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  const sourcePaths = status
+    .split(/\r?\n/)
+    .filter((line) => line.length >= 4)
+    .map((line) => line.slice(3).replace(/\\/g, "/"))
+    .filter((relativePath) =>
+      /^(?:(?:backend|frontend|packages)\/.+\.(?:cjs|css|html|js|json|mjs|prisma|sql|ts|tsx)|package(?:-lock)?\.json|tsconfig(?:\.[^/]+)?\.json)$/.test(
+        relativePath,
+      ),
+    )
+    .sort();
+  const digest = createHash("sha256");
+
+  for (const relativePath of sourcePaths) {
+    const absolutePath = path.resolve(repoRoot, relativePath);
+    if (!absolutePath.startsWith(`${repoRoot}${path.sep}`)) {
+      throw new Error(`Refusing to fingerprint source outside the repository: ${relativePath}`);
+    }
+    digest.update(relativePath);
+    digest.update("\0");
+    if (!fs.existsSync(absolutePath)) {
+      digest.update("DELETED");
+    } else if (fs.lstatSync(absolutePath).isSymbolicLink()) {
+      digest.update(fs.readlinkSync(absolutePath));
+    } else {
+      digest.update(fs.readFileSync(absolutePath));
+    }
+    digest.update("\0");
   }
+
+  return digest.digest("hex");
 }
 
 function mimeTypeFor(filePath: string): string {
@@ -139,9 +165,7 @@ function startStaticAndProxyServer(apiPort: number, uiPort: number): Promise<htt
     fs.createReadStream(targetFile).pipe(res);
   });
 
-  return new Promise((resolve) => {
-    server.listen(uiPort, "127.0.0.1", () => resolve(server));
-  });
+  return listenHttpServer(server, uiPort);
 }
 
 function median(values: number[]): number {
@@ -260,39 +284,27 @@ function sameStringSet(left: unknown, right: unknown): boolean {
   );
 }
 
-function csvPaymentEvidence(csvText: string): {
+function csvPaymentEvidence(
+  csvText: string,
+  databaseRows: readonly ExpectedPaymentCsvRow[],
+): {
   paymentRefs: string[];
+  rows: PaymentCsvEvidenceRow[];
   totalPaise: number;
   breakdown: Array<{ failureCode: string; count: number; totalAmountPaise: number }>;
 } {
-  const records = parseCsvRecords(csvText);
-  const header = records[0] ?? [];
-  const paymentRefIndex = header.indexOf("Payment Reference");
-  const amountIndex = header.indexOf("Amount INR");
-  const failureCodeIndex = header.indexOf("Failure Code");
-  if (paymentRefIndex < 0 || amountIndex < 0 || failureCodeIndex < 0) {
-    throw new Error("Downloaded failed-payments CSV is missing required columns.");
-  }
-  const refs: string[] = [];
-  let totalPaise = 0;
+  const rows = validatePaymentCsvRows(csvText, databaseRows);
+  const totalPaise = rows.reduce((total, row) => total + row.amountPaise, 0);
   const grouped = new Map<string, { count: number; totalAmountPaise: number }>();
-  for (const record of records.slice(1)) {
-    const paymentRef = record[paymentRefIndex];
-    const amount = record[amountIndex];
-    const failureCode = record[failureCodeIndex];
-    if (!paymentRef || !amount || !failureCode) {
-      throw new Error("Downloaded failed-payments CSV contains an incomplete payment row.");
-    }
-    const amountPaise = decimalToPaise(amount);
-    refs.push(paymentRef);
-    totalPaise += amountPaise;
-    const existing = grouped.get(failureCode) ?? { count: 0, totalAmountPaise: 0 };
+  for (const row of rows) {
+    const existing = grouped.get(row.failureCode) ?? { count: 0, totalAmountPaise: 0 };
     existing.count += 1;
-    existing.totalAmountPaise += amountPaise;
-    grouped.set(failureCode, existing);
+    existing.totalAmountPaise += row.amountPaise;
+    grouped.set(row.failureCode, existing);
   }
   return {
-    paymentRefs: refs.sort(),
+    paymentRefs: rows.map((row) => row.paymentRef),
+    rows,
     totalPaise,
     breakdown: [...grouped.entries()]
       .map(([failureCode, values]) => ({ failureCode, ...values }))
@@ -712,13 +724,27 @@ async function verifyPaymentOracle(params: {
     select: { paymentRef: true, amountInr: true, failureCode: true },
   });
   const databasePaymentRefs = databaseRows.map((row) => row.paymentRef).sort();
+  const databasePaymentEvidence = databaseRows
+    .map((row) => ({
+      paymentRef: row.paymentRef,
+      amountPaise: decimalToPaise(row.amountInr),
+      failureCode: row.failureCode ?? "",
+    }))
+    .sort((a, b) => a.paymentRef.localeCompare(b.paymentRef));
   const databaseTotalPaise = databaseRows.reduce(
     (total, row) => total + decimalToPaise(row.amountInr),
     0,
   );
   const databaseBreakdown = normalizeDatabasePaymentBreakdown(databaseRows);
   const analysis = readPaymentAnalysis(params.analysisPayload);
-  const csv = csvPaymentEvidence(params.downloadedCsv);
+  const csv = csvPaymentEvidence(
+    params.downloadedCsv,
+    databaseRows.map((row) => ({
+      paymentRef: row.paymentRef,
+      amountInr: row.amountInr.toString(),
+      failureCode: row.failureCode,
+    })),
+  );
   const report = params.report;
   const persistedCsv = report?.contentBytes ?? "";
   const downloadedSha256 = computeSha256Hex(params.downloadedCsv);
@@ -740,29 +766,31 @@ async function verifyPaymentOracle(params: {
     reportWindow.to?.toISOString() === PAYMENT_WINDOW_END_ISO;
 
   const passed =
-    databasePaymentRefs.length === EXPECTED_PAYMENT_REFS.length &&
-    JSON.stringify(databasePaymentRefs) === JSON.stringify(EXPECTED_PAYMENT_REFS) &&
-    databaseTotalPaise === EXPECTED_PAYMENT_TOTAL_PAISE &&
-    JSON.stringify(databaseBreakdown) === JSON.stringify(EXPECTED_PAYMENT_BREAKDOWN) &&
+    databasePaymentRefs.length === EXPECTED_FAILED_PAYMENT_REFS.length &&
+    JSON.stringify(databasePaymentRefs) === JSON.stringify(EXPECTED_FAILED_PAYMENT_REFS) &&
+    benchmarkValuesEqual(databasePaymentEvidence, EXPECTED_FAILED_PAYMENT_ROWS) &&
+    databaseTotalPaise === EXPECTED_FAILED_PAYMENT_TOTAL_PAISE &&
+    JSON.stringify(databaseBreakdown) === JSON.stringify(EXPECTED_FAILED_PAYMENT_BREAKDOWN) &&
     analysis !== null &&
-    JSON.stringify(analysis.paymentRefs) === JSON.stringify(EXPECTED_PAYMENT_REFS) &&
-    analysis.totalCount === EXPECTED_PAYMENT_REFS.length &&
-    analysis.totalPaise === EXPECTED_PAYMENT_TOTAL_PAISE &&
-    JSON.stringify(analysis.breakdown) === JSON.stringify(EXPECTED_PAYMENT_BREAKDOWN) &&
+    JSON.stringify(analysis.paymentRefs) === JSON.stringify(EXPECTED_FAILED_PAYMENT_REFS) &&
+    analysis.totalCount === EXPECTED_FAILED_PAYMENT_REFS.length &&
+    analysis.totalPaise === EXPECTED_FAILED_PAYMENT_TOTAL_PAISE &&
+    JSON.stringify(analysis.breakdown) === JSON.stringify(EXPECTED_FAILED_PAYMENT_BREAKDOWN) &&
     analysis.from === PAYMENT_WINDOW_START_ISO &&
     analysis.to === PAYMENT_WINDOW_END_ISO &&
     analysis.amountOperator === "GT" &&
     Number(analysis.thresholdAmountInr) === 5000 &&
-    JSON.stringify(csv.paymentRefs) === JSON.stringify(EXPECTED_PAYMENT_REFS) &&
-    csv.totalPaise === EXPECTED_PAYMENT_TOTAL_PAISE &&
-    JSON.stringify(csv.breakdown) === JSON.stringify(EXPECTED_PAYMENT_BREAKDOWN) &&
+    JSON.stringify(csv.paymentRefs) === JSON.stringify(EXPECTED_FAILED_PAYMENT_REFS) &&
+    benchmarkValuesEqual(csv.rows, EXPECTED_FAILED_PAYMENT_ROWS) &&
+    csv.totalPaise === EXPECTED_FAILED_PAYMENT_TOTAL_PAISE &&
+    JSON.stringify(csv.breakdown) === JSON.stringify(EXPECTED_FAILED_PAYMENT_BREAKDOWN) &&
     report !== null &&
     report !== undefined &&
     report.ownerUserId === params.actorUserId &&
     report.reportType === "FAILED_PAYMENTS" &&
     report.status === "GENERATED" &&
     report.workflowId === params.workflowId &&
-    report.rowCount === EXPECTED_PAYMENT_REFS.length &&
+    report.rowCount === EXPECTED_FAILED_PAYMENT_REFS.length &&
     reportWindowMatches &&
     reportFilters?.amountOperator === "GT" &&
     Number(reportFilters?.thresholdAmountInr) === 5000 &&
@@ -786,15 +814,18 @@ async function verifyPaymentOracle(params: {
         reportWindowEnd: reportWindow?.to?.toISOString() ?? null,
         amountOperator: "GT",
         thresholdAmountInr: 5000,
-        expectedPaymentRefs: EXPECTED_PAYMENT_REFS,
+        expectedPaymentRefs: EXPECTED_FAILED_PAYMENT_REFS,
         databasePaymentRefs,
         analysisPaymentRefs: analysis?.paymentRefs ?? [],
         csvPaymentRefs: csv.paymentRefs,
-        expectedTotalPaise: EXPECTED_PAYMENT_TOTAL_PAISE,
+        expectedPaymentRows: EXPECTED_FAILED_PAYMENT_ROWS,
+        databasePaymentRows: databasePaymentEvidence,
+        csvPaymentRows: csv.rows,
+        expectedTotalPaise: EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
         databaseTotalPaise,
         analysisTotalPaise: analysis?.totalPaise ?? null,
         csvTotalPaise: csv.totalPaise,
-        expectedBreakdown: EXPECTED_PAYMENT_BREAKDOWN,
+        expectedBreakdown: EXPECTED_FAILED_PAYMENT_BREAKDOWN,
         databaseBreakdown,
         analysisBreakdown: analysis?.breakdown ?? [],
         csvBreakdown: csv.breakdown,
@@ -975,14 +1006,16 @@ async function main() {
 
   const apiPort = 4114;
   const uiPort = 5180;
-  const apiServer = app.listen(apiPort, "127.0.0.1");
-  const uiServer = await startStaticAndProxyServer(apiPort, uiPort);
-  const browser = await chromium.launch({ executablePath: EDGE_PATH, headless: true });
-
+  let apiServer: http.Server | undefined;
+  let uiServer: http.Server | undefined;
+  let browser: Browser | undefined;
   const trials: BenchmarkTrialDto[] = [];
   let executionOrder = 0;
 
   try {
+    apiServer = await listenHttpServer(http.createServer(app), apiPort);
+    uiServer = await startStaticAndProxyServer(apiPort, uiPort);
+    browser = await chromium.launch({ executablePath: EDGE_PATH, headless: true });
     const ctx = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       acceptDownloads: true,
@@ -1777,11 +1810,9 @@ async function main() {
 
     await ctx.close();
   } finally {
-    await browser.close();
-    uiServer.closeAllConnections();
-    uiServer.close();
-    apiServer.closeAllConnections();
-    apiServer.close();
+    await browser?.close();
+    await closeHttpServer(uiServer);
+    await closeHttpServer(apiServer);
     await resetMutableState();
     await closeDatabase();
   }
@@ -1837,7 +1868,8 @@ async function main() {
     generatedAt: new Date().toISOString(),
     applicationVersion: "0.1.0",
     sourceCommit: getGitSha(),
-    fixtureIdentity: "intentflow-canonical-v1",
+    sourcePatchSha256: getSourcePatchSha256(),
+    fixtureIdentity: BENCHMARK_FIXTURE_IDENTITY,
     referenceClockIso: REFERENCE_CLOCK_ISO,
     supersededNotice:
       "Regenerated under IF-092..IF-096 with actual interaction traces, equivalent tasks, and independent correctness oracles; earlier provisional figures are superseded.",

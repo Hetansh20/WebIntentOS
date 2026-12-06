@@ -4,6 +4,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BenchmarkReportDto, BenchmarkTrialDto } from "@intentflow/shared";
 import { benchmarkValuesEqual } from "../src/modules/benchmarks/benchmark-equality.js";
+import {
+  BENCHMARK_FIXTURE_IDENTITY,
+  BENCHMARK_REFERENCE_CLOCK_ISO,
+  EXPECTED_FAILED_PAYMENT_BREAKDOWN,
+  EXPECTED_FAILED_PAYMENT_REFS,
+  EXPECTED_FAILED_PAYMENT_ROWS,
+  EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
+} from "../src/modules/benchmarks/benchmark-canonical-fixture.js";
 import { validateBenchmarkReportSemantic } from "../src/modules/benchmarks/benchmark-validator.js";
 import { BenchmarksService } from "../src/modules/benchmarks/benchmarks.service.js";
 import { PermissionEngine } from "../src/engines/permissions/permission.engine.js";
@@ -18,23 +26,6 @@ function makeTrial(
   const actorUserId = "benchmark-actor";
   const objective = `Objective for ${scenarioId}`;
   const workflowId = method === "INTENT" ? `${scenarioId}-workflow-${trialNumber}` : null;
-  const paymentRefs = [
-    "PAY-2026-0391",
-    "PAY-2026-0392",
-    "PAY-2026-0393",
-    "PAY-2026-0394",
-    "PAY-2026-0395",
-    "PAY-2026-0396",
-    "PAY-2026-0397",
-    "PAY-2026-0398",
-  ];
-  const paymentBreakdown = [
-    { failureCode: "AUTHENTICATION_FAILED", count: 1, totalAmountPaise: 720_000 },
-    { failureCode: "BANK_DECLINED", count: 2, totalAmountPaise: 2_100_000 },
-    { failureCode: "GATEWAY_TIMEOUT", count: 2, totalAmountPaise: 1_429_900 },
-    { failureCode: "INSUFFICIENT_FUNDS", count: 2, totalAmountPaise: 2_499_500 },
-    { failureCode: "NETWORK_ERROR", count: 1, totalAmountPaise: 630_000 },
-  ];
   const purchaseItems = Array.from({ length: 12 }, (_, index) => {
     const orderQuantity = index === 11 ? 50 : 46;
     const supplierIndex = (index % 9) + 1;
@@ -82,18 +73,21 @@ function makeTrial(
         reportWindowEnd: "2026-12-02T12:00:00.000Z",
         amountOperator: "GT",
         thresholdAmountInr: 5000,
-        expectedPaymentRefs: paymentRefs,
-        databasePaymentRefs: paymentRefs,
-        analysisPaymentRefs: paymentRefs,
-        csvPaymentRefs: paymentRefs,
-        expectedTotalPaise: 7_379_400,
-        databaseTotalPaise: 7_379_400,
-        analysisTotalPaise: 7_379_400,
-        csvTotalPaise: 7_379_400,
-        expectedBreakdown: paymentBreakdown,
-        databaseBreakdown: paymentBreakdown,
-        analysisBreakdown: paymentBreakdown,
-        csvBreakdown: paymentBreakdown,
+        expectedPaymentRefs: EXPECTED_FAILED_PAYMENT_REFS,
+        databasePaymentRefs: EXPECTED_FAILED_PAYMENT_REFS,
+        analysisPaymentRefs: EXPECTED_FAILED_PAYMENT_REFS,
+        csvPaymentRefs: EXPECTED_FAILED_PAYMENT_REFS,
+        expectedPaymentRows: EXPECTED_FAILED_PAYMENT_ROWS,
+        databasePaymentRows: EXPECTED_FAILED_PAYMENT_ROWS,
+        csvPaymentRows: EXPECTED_FAILED_PAYMENT_ROWS,
+        expectedTotalPaise: EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
+        databaseTotalPaise: EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
+        analysisTotalPaise: EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
+        csvTotalPaise: EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
+        expectedBreakdown: EXPECTED_FAILED_PAYMENT_BREAKDOWN,
+        databaseBreakdown: EXPECTED_FAILED_PAYMENT_BREAKDOWN,
+        analysisBreakdown: EXPECTED_FAILED_PAYMENT_BREAKDOWN,
+        csvBreakdown: EXPECTED_FAILED_PAYMENT_BREAKDOWN,
         reportId: "report-id",
         reportOwnerUserId: actorUserId,
         reportType: "FAILED_PAYMENTS",
@@ -258,14 +252,15 @@ function makeValidReport(): BenchmarkReportDto {
   return {
     generatedAt: "2026-12-06T09:00:00.000Z",
     applicationVersion: "0.1.0",
-    sourceCommit: "test-sha",
-    fixtureIdentity: "intentflow-canonical-v1",
-    referenceClockIso: "2026-12-02T12:00:00.000Z",
+    sourceCommit: "a".repeat(40),
+    sourcePatchSha256: "b".repeat(64),
+    fixtureIdentity: BENCHMARK_FIXTURE_IDENTITY,
+    referenceClockIso: BENCHMARK_REFERENCE_CLOCK_ISO,
     supersededNotice: "Regenerated under IF-092..IF-096.",
     environment: {
-      browser: "Microsoft Edge",
-      database: "intentflow_test",
-      providerMode: "Deterministic Replay",
+      browser: "Microsoft Edge (Playwright headless)",
+      database: "PostgreSQL 16 (intentflow_test)",
+      providerMode: "Deterministic Replay Provider (5ms fixed latency)",
       trialsPerMethod: 3,
       harnessOverrides: { rateLimitMax: 2000, aiRateLimitMax: 500, note: "Test only" },
     },
@@ -310,7 +305,7 @@ describe("benchmarkValuesEqual", () => {
 
 describe("IF-095 & IF-096 Semantic Benchmark Verifier & Production Packaging", () => {
   it("accepts a semantically valid report and matching CSV", () => {
-    const report = makeValidReport();
+    const report = structuredClone(makeValidReport());
     const csvHeader =
       "trialId,scenarioId,scenarioName,method,trialNumber,elapsedMs,interactionCount,navigationCount,passed,verified,recordedAt";
     const csvRows = report.trials.map((t) =>
@@ -453,6 +448,33 @@ describe("IF-095 & IF-096 Semantic Benchmark Verifier & Production Packaging", (
       .correctnessEvidence.oracle as Record<string, unknown>;
     salesOracle.rankingMetric = "REVENUE_ASC";
     expect(validateBenchmarkReportSemantic(salesMismatch).valid).toBe(false);
+  });
+
+  it("rejects payment CSV row substitutions that preserve the reference set and aggregates", () => {
+    const report = structuredClone(makeValidReport());
+    const oracle = report.trials[0]!.correctnessEvidence.oracle as Record<string, unknown>;
+    const rows = oracle.csvPaymentRows as Array<{
+      paymentRef: string;
+      amountPaise: number;
+      failureCode: string;
+    }>;
+    [rows[0]!.amountPaise, rows[5]!.amountPaise] = [rows[5]!.amountPaise, rows[0]!.amountPaise];
+
+    expect(validateBenchmarkReportSemantic(report).valid).toBe(false);
+  });
+
+  it("rejects incompatible benchmark fixture, reference clock, and source provenance", () => {
+    const invalidReports = [
+      { fixtureIdentity: "another-fixture" },
+      { referenceClockIso: "2026-12-03T12:00:00.000Z" },
+      { sourceCommit: "not-a-commit-sha" },
+      { sourcePatchSha256: "invalid-patch-fingerprint" },
+    ];
+
+    for (const change of invalidReports) {
+      const report = { ...makeValidReport(), ...change };
+      expect(validateBenchmarkReportSemantic(report).valid).toBe(false);
+    }
   });
 
   it("accepts sales API labels and property-order-independent JSON evidence", () => {

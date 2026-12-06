@@ -8,7 +8,75 @@ import type {
   IntentProviderResult,
 } from "./intent-provider.js";
 
+const BASE_RETRY_DELAY_MS = 250;
+const MAX_RETRY_DELAY_MS = 2_000;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function getProviderErrorHeader(err: unknown, name: string): string | null {
+  const headers = (err as { headers?: unknown })?.headers;
+  if (
+    typeof headers !== "object" ||
+    headers === null ||
+    !("get" in headers) ||
+    typeof headers.get !== "function"
+  ) {
+    return null;
+  }
+  const value = headers.get(name);
+  return typeof value === "string" ? value : null;
+}
+
+function getRetryAfterMs(err: unknown): number | undefined {
+  const retryAfterMs = getProviderErrorHeader(err, "retry-after-ms");
+  if (retryAfterMs !== null) {
+    const parsedMs = Number(retryAfterMs);
+    if (Number.isFinite(parsedMs) && parsedMs >= 0) return Math.ceil(parsedMs);
+  }
+
+  const retryAfter = getProviderErrorHeader(err, "retry-after");
+  if (retryAfter === null) return undefined;
+  const seconds = Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1_000);
+  const retryAt = Date.parse(retryAfter);
+  return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : undefined;
+}
+
+function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(
+      new IntentEngineError({
+        statusCode: 504,
+        code: INTENT_ERROR_CODES.AI_PROVIDER_TIMEOUT,
+        message: "AI interpretation was cancelled before retry.",
+        classification: "TRANSIENT",
+      }),
+    );
+  }
+  if (delayMs <= 0) return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      clearTimeout(timer);
+      cleanup();
+      reject(
+        new IntentEngineError({
+          statusCode: 504,
+          code: INTENT_ERROR_CODES.AI_PROVIDER_TIMEOUT,
+          message: "AI interpretation was cancelled before retry.",
+          classification: "TRANSIENT",
+        }),
+      );
+    };
+
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
 
 function assertNoDangerousKeys(obj: unknown, depth = 0): void {
   if (depth > 12) {
@@ -279,6 +347,15 @@ export class GeminiIntentProvider implements IntentProvider {
         if (!lastError.retryable || attempt >= maxAttempts) {
           throw lastError;
         }
+        const remainingMs = options.timeoutMs - (Date.now() - startMs);
+        const retryAfterMs = getRetryAfterMs(err);
+        const fallbackDelayMs = Math.min(
+          BASE_RETRY_DELAY_MS * 2 ** (attempt - 1),
+          MAX_RETRY_DELAY_MS,
+        );
+        const delayMs = retryAfterMs ?? fallbackDelayMs;
+        if (remainingMs <= delayMs) throw lastError;
+        await waitForRetry(delayMs, options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", onExternalAbort);

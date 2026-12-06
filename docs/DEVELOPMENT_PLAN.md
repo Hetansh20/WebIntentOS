@@ -224,7 +224,7 @@
 - **Security Considerations**: Zero unaddressed high/critical vulnerabilities; failure-injection default verified off for production profile.
 - **Acceptance Criteria**: All P0 tests pass and genuine measured benchmarks are recorded honestly.
 - **Deliverables**: Passing test suites, measured benchmark dataset, and `PHASE_15_REPORT.md`.
-- **Exit Conditions**: All P0 release criteria (`FR-001`–`FR-014`, `SEC-001`–`SEC-018`) verified.
+- **Exit Conditions**: All P0 release criteria (`FR-001`–`FR-014`, `NFR-001`–`NFR-012`, `SEC-001`–`SEC-018`) verified. Passing tests alone does not satisfy a target that the measured benchmark misses.
 
 ### Phase 16 — Deployment and DevOps (`P0`)
 - **Objective**: Containerize backend, finalize GitHub Actions CI, deploy managed PostgreSQL + Node.js backend + Vercel frontend, and verify cross-origin/proxy cookie setup.

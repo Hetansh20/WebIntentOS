@@ -2,7 +2,7 @@ import "dotenv/config";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
 import { seedCatalog } from "../prisma/seed/catalog.seed.js";
 import { seedRbac } from "../prisma/seed/rbac.seed.js";
 import { seedSales } from "../prisma/seed/sales.seed.js";
@@ -26,6 +26,7 @@ import {
 } from "../src/business/money.js";
 import { AuthRepository } from "../src/modules/auth/auth.repository.js";
 import { PasswordService } from "../src/security/password.service.js";
+import { closeHttpServer, listenHttpServer } from "./test-server-lifecycle.js";
 
 const EDGE_PATH = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const FRONTEND_DIST = path.resolve(process.cwd(), "..", "frontend", "dist");
@@ -88,7 +89,7 @@ function startStaticAndProxyServer(apiPort: number, uiPort: number): Promise<htt
     res.writeHead(200, { "Content-Type": mimeTypeFor(targetFile) });
     fs.createReadStream(targetFile).pipe(res);
   });
-  return new Promise((resolve) => server.listen(uiPort, "127.0.0.1", () => resolve(server)));
+  return listenHttpServer(server, uiPort);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -331,11 +332,14 @@ async function main() {
 
   const apiPort = 4116;
   const uiPort = 5181;
-  const apiServer = app.listen(apiPort, "127.0.0.1");
-  const uiServer = await startStaticAndProxyServer(apiPort, uiPort);
-  const browser = await chromium.launch({ executablePath: EDGE_PATH, headless: true });
+  let apiServer: http.Server | undefined;
+  let uiServer: http.Server | undefined;
+  let browser: Browser | undefined;
 
   try {
+    apiServer = await listenHttpServer(http.createServer(app), apiPort);
+    uiServer = await startStaticAndProxyServer(apiPort, uiPort);
+    browser = await chromium.launch({ executablePath: EDGE_PATH, headless: true });
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${uiPort}/login`, { waitUntil: "networkidle" });
@@ -364,7 +368,7 @@ async function main() {
         rawObjective: objective,
         createdAt: { gte: trialStartedAt },
       },
-      include: { steps: true, verifications: true },
+      include: { steps: true, verifications: true, approvals: true, clarifications: true },
     });
     if (workflows.length !== 1) {
       throw new Error(`Expected one actor/objective-bound workflow, found ${workflows.length}.`);
@@ -395,7 +399,9 @@ async function main() {
       wf.status !== "COMPLETED" ||
       wf.verificationStatus !== "PASSED" ||
       verification?.status !== "PASSED" ||
-      !coverageVerified
+      !coverageVerified ||
+      wf.approvals.some((approval) => approval.status === "PENDING") ||
+      wf.clarifications.some((clarification) => clarification.status === "OPEN")
     ) {
       throw new Error(
         "Live Gemini workflow did not satisfy actor, completion, and goal coverage checks.",
@@ -405,6 +411,30 @@ async function main() {
     const salesOraclePassed = await verifySalesComparison(salesComparisonStep?.outputJson);
     if (!salesOraclePassed) {
       throw new Error("Live Gemini sales comparison did not match the PostgreSQL oracle.");
+    }
+    const expectedProducts = asRecord(salesComparisonStep?.outputJson);
+    const salesData = asRecord(expectedProducts?.data) ?? expectedProducts;
+    const expectedTopProducts = Array.isArray(salesData?.topProductsInPeriodB)
+      ? salesData.topProductsInPeriodB.map(asRecord)
+      : [];
+    const renderedRows = await page
+      .getByRole("table")
+      .filter({ hasText: "Rank" })
+      .locator("tbody tr")
+      .allTextContents();
+    if (
+      expectedTopProducts.length !== 5 ||
+      renderedRows.length !== expectedTopProducts.length ||
+      expectedTopProducts.some(
+        (product, index) =>
+          !product ||
+          !renderedRows[index]?.includes(
+            String(product.name ?? product.productName ?? product.sku),
+          ) ||
+          !renderedRows[index]?.includes(String(product.unitsSold)),
+      )
+    ) {
+      throw new Error("Rendered sales products did not match the verified workflow result.");
     }
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "live-gemini-scenario04.png") });
 
@@ -438,11 +468,9 @@ async function main() {
     );
     await ctx.close();
   } finally {
-    await browser.close();
-    uiServer.closeAllConnections();
-    uiServer.close();
-    apiServer.closeAllConnections();
-    apiServer.close();
+    await browser?.close();
+    await closeHttpServer(uiServer);
+    await closeHttpServer(apiServer);
     await prisma.auditLog.deleteMany();
     await prisma.workflowStepVerification.deleteMany();
     await prisma.workflowVerification.deleteMany();

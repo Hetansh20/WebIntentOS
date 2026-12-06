@@ -132,6 +132,7 @@ export const benchmarkReportSchema = z.object({
   generatedAt: z.string().datetime(),
   applicationVersion: z.string().min(1),
   sourceCommit: z.string().min(1),
+  sourcePatchSha256: z.string().regex(/^[a-f0-9]{64}$/),
   fixtureIdentity: z.string().min(1),
   referenceClockIso: z.string().min(1),
   supersededNotice: z.string().min(1),

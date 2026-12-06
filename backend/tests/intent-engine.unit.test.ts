@@ -263,6 +263,56 @@ describe("Gemini request boundaries", () => {
     expect(sdk).toHaveBeenCalledTimes(2);
     expect(dispatched).toHaveBeenCalledTimes(2);
   });
+  it.each([
+    ["retry-after", "1"],
+    ["retry-after-ms", "1000"],
+  ])("honors the provider's %s header before retrying", async (header, value) => {
+    vi.useFakeTimers();
+    try {
+      const gemini = provider();
+      const sdk = vi
+        .spyOn(gemini["client"].models, "generateContent")
+        .mockRejectedValueOnce(
+          Object.assign(new Error("rate limited"), {
+            status: 429,
+            headers: new Headers({ [header]: value }),
+          }),
+        )
+        .mockRejectedValueOnce(Object.assign(new Error("invalid request"), { status: 400 }));
+      const pending = gemini.interpret(req, opts);
+      const rejected = pending.then(
+        () => {
+          throw new Error("Expected the provider request to fail.");
+        },
+        (error: unknown) => {
+          expect(error).toMatchObject({ statusCode: 503 });
+        },
+      );
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(sdk).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await rejected;
+      expect(sdk).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("does not retry quota exhaustion", async () => {
+    const gemini = provider();
+    const sdk = vi.spyOn(gemini["client"].models, "generateContent").mockRejectedValue(
+      Object.assign(new Error("quota exhausted"), {
+        status: 429,
+        headers: new Headers({ "retry-after": "1" }),
+      }),
+    );
+
+    await expect(gemini.interpret(req, opts)).rejects.toMatchObject({
+      statusCode: 429,
+      code: "AI_QUOTA_EXCEEDED",
+    });
+    expect(sdk).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Phase 08 Preflight IF-034 Persistence Assertions & IF-033 Policy Separation", () => {

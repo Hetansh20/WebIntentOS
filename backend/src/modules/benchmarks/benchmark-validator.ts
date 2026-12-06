@@ -5,6 +5,14 @@ import {
 } from "@intentflow/shared";
 import { parseCsvRecords } from "../../business/csv.js";
 import { benchmarkValuesEqual } from "./benchmark-equality.js";
+import {
+  BENCHMARK_FIXTURE_IDENTITY,
+  BENCHMARK_REFERENCE_CLOCK_ISO,
+  EXPECTED_FAILED_PAYMENT_BREAKDOWN,
+  EXPECTED_FAILED_PAYMENT_REFS,
+  EXPECTED_FAILED_PAYMENT_ROWS,
+  EXPECTED_FAILED_PAYMENT_TOTAL_PAISE,
+} from "./benchmark-canonical-fixture.js";
 
 const ALLOWED_SCENARIO_IDS = new Set(["scenario-01", "scenario-02", "scenario-03", "scenario-04"]);
 const BENCHMARK_CSV_COLUMNS = [
@@ -20,23 +28,6 @@ const BENCHMARK_CSV_COLUMNS = [
   "verified",
   "recordedAt",
 ] as const;
-const EXPECTED_PAYMENT_REFS = [
-  "PAY-2026-0391",
-  "PAY-2026-0392",
-  "PAY-2026-0393",
-  "PAY-2026-0394",
-  "PAY-2026-0395",
-  "PAY-2026-0396",
-  "PAY-2026-0397",
-  "PAY-2026-0398",
-];
-const EXPECTED_PAYMENT_BREAKDOWN = [
-  { failureCode: "AUTHENTICATION_FAILED", count: 1, totalAmountPaise: 720_000 },
-  { failureCode: "BANK_DECLINED", count: 2, totalAmountPaise: 2_100_000 },
-  { failureCode: "GATEWAY_TIMEOUT", count: 2, totalAmountPaise: 1_429_900 },
-  { failureCode: "INSUFFICIENT_FUNDS", count: 2, totalAmountPaise: 2_499_500 },
-  { failureCode: "NETWORK_ERROR", count: 1, totalAmountPaise: 630_000 },
-];
 const EXPECTED_PRICE_CHANGES = [
   { sku: "SKU-SKN-001", beforePaise: 149_900, afterPaise: 164_890 },
   { sku: "SKU-SKN-002", beforePaise: 125_000, afterPaise: 137_500 },
@@ -141,16 +132,21 @@ function validateScenarioCorrectnessEvidence(trial: BenchmarkTrialDto, errors: s
       oracle.databasePaymentRefs,
       oracle.analysisPaymentRefs,
       oracle.csvPaymentRefs,
-    ].every((value) => sameJson(value, EXPECTED_PAYMENT_REFS));
+    ].every((value) => sameJson(value, EXPECTED_FAILED_PAYMENT_REFS));
     const breakdownValid = [
       oracle.expectedBreakdown,
       oracle.databaseBreakdown,
       oracle.analysisBreakdown,
       oracle.csvBreakdown,
-    ].every((value) => sameJson(value, EXPECTED_PAYMENT_BREAKDOWN));
+    ].every((value) => sameJson(value, EXPECTED_FAILED_PAYMENT_BREAKDOWN));
+    const paymentRowsValid = [
+      oracle.expectedPaymentRows,
+      oracle.databasePaymentRows,
+      oracle.csvPaymentRows,
+    ].every((value) => sameJson(value, EXPECTED_FAILED_PAYMENT_ROWS));
     if (
       oracle.windowStart !== "2026-11-25T12:00:00.000Z" ||
-      oracle.windowEnd !== "2026-12-02T12:00:00.000Z" ||
+      oracle.windowEnd !== BENCHMARK_REFERENCE_CLOCK_ISO ||
       oracle.analysisWindowStart !== oracle.windowStart ||
       oracle.analysisWindowEnd !== oracle.windowEnd ||
       oracle.reportWindowStart !== oracle.windowStart ||
@@ -158,11 +154,12 @@ function validateScenarioCorrectnessEvidence(trial: BenchmarkTrialDto, errors: s
       oracle.amountOperator !== "GT" ||
       oracle.thresholdAmountInr !== 5000 ||
       !paymentRefsValid ||
-      oracle.expectedTotalPaise !== 7_379_400 ||
-      oracle.databaseTotalPaise !== 7_379_400 ||
-      oracle.analysisTotalPaise !== 7_379_400 ||
-      oracle.csvTotalPaise !== 7_379_400 ||
+      oracle.expectedTotalPaise !== EXPECTED_FAILED_PAYMENT_TOTAL_PAISE ||
+      oracle.databaseTotalPaise !== EXPECTED_FAILED_PAYMENT_TOTAL_PAISE ||
+      oracle.analysisTotalPaise !== EXPECTED_FAILED_PAYMENT_TOTAL_PAISE ||
+      oracle.csvTotalPaise !== EXPECTED_FAILED_PAYMENT_TOTAL_PAISE ||
       !breakdownValid ||
+      !paymentRowsValid ||
       typeof oracle.reportId !== "string" ||
       oracle.reportOwnerUserId !== oracle.actorUserId ||
       oracle.reportType !== "FAILED_PAYMENTS" ||
@@ -349,14 +346,26 @@ export function validateBenchmarkReportSemantic(
   if (report.environment.trialsPerMethod !== 3) {
     errors.push(`trialsPerMethod must be exactly 3, got ${report.environment.trialsPerMethod}`);
   }
-  if (!report.fixtureIdentity || !report.applicationVersion) {
-    errors.push("Missing fixtureIdentity or applicationVersion.");
+  if (report.fixtureIdentity !== BENCHMARK_FIXTURE_IDENTITY || !report.applicationVersion) {
+    errors.push("Benchmark fixture identity or application version is incompatible.");
   }
-  if (Number.isNaN(Date.parse(report.referenceClockIso))) {
-    errors.push(`Invalid referenceClockIso '${report.referenceClockIso}'.`);
+  if (report.referenceClockIso !== BENCHMARK_REFERENCE_CLOCK_ISO) {
+    errors.push(`Benchmark reference clock must be '${BENCHMARK_REFERENCE_CLOCK_ISO}'.`);
   }
-  if (!report.environment.database.toLowerCase().includes("intentflow_test")) {
+  if (!/^[a-f0-9]{40}$/.test(report.sourceCommit)) {
+    errors.push("sourceCommit must be a full lowercase 40-character Git SHA.");
+  }
+  if (
+    !report.environment.database.toLowerCase().includes("postgresql") ||
+    !report.environment.database.toLowerCase().includes("intentflow_test")
+  ) {
     errors.push("Benchmark database must identify the isolated intentflow_test database.");
+  }
+  if (
+    report.environment.browser !== "Microsoft Edge (Playwright headless)" ||
+    report.environment.providerMode !== "Deterministic Replay Provider (5ms fixed latency)"
+  ) {
+    errors.push("Benchmark browser or provider mode is incompatible with the canonical protocol.");
   }
   if (
     report.scenarios.length !== ALLOWED_SCENARIO_IDS.size ||

@@ -1,7 +1,7 @@
 # IntentFlow — Testing & Benchmark Strategy (`TESTING_STRATEGY.md`)
 
 **Owner**: Automated Quality Assurance, Security Verification, and Honest Benchmark Methodology  
-**Status**: Continuous Verification Active (`Phases 01–04` Unit, Security, Real DB Integration, Live API, & Headless Edge E2E Passing; Phase 15 Playwright E2E `Planned`)
+**Status**: Continuous verification is implemented through Phase 15. The latest full unit suite passed (shared 10, backend 171, frontend 25); the commit-pinned deterministic benchmark passed 24/24 trials but missed the P0 NFR-012 interaction target. Product acceptance is NOT MET; see [the final acceptance report](phases/FINAL_COMMIT_PINNED_ACCEPTANCE.md).
 
 ---
 

@@ -20,7 +20,7 @@ Reverification of `IF-075`–`IF-078` and `IF-089`–`IF-091`, correction of `IF
 
 ## Final Verification Results
 
-- `npm test`: shared `10/10`, backend `161/161`, frontend `25/25` tests passed.
+- `npm test`: latest full run shared `10/10`, backend `171/171`, frontend `25/25` tests passed.
 - `npm run test:db`: `14/14` PostgreSQL suites and `60/60` tests passed on guarded `intentflow_test`.
 - `npm run test:browser`: `scenario01`, `scenario02`, `scenario03`, `scenario04`, `scenario05`, `scenario06`, `scenario07`, and rejection scenario all passed; zero page errors, console errors, server 5xx responses, or overflow issues.
 - `npm run benchmark:run`: all `24/24` trials passed, `3` per method for each of four scenarios. `npm run benchmark:verify`: `verified: true`, exact JSON/CSV parity.
@@ -34,5 +34,5 @@ Reverification of `IF-075`–`IF-078` and `IF-089`–`IF-091`, correction of `IF
 ## Acceptance Decision
 
 - **Phase 15 remediation gates: PASS.** Correctness, security regressions, benchmark artifact integrity, browser acceptance, build/typecheck/lint, and the live one-call Gemini workflow were verified.
-- **Overall product/release acceptance: CONDITIONAL GO, not an unconditional release GO.** The final benchmark passed all trials but measured only `9.5%` aggregate interaction reduction (the benchmark's proxy for user steps), below the `NFR-012` target of `70%`; Intent was slower in all four scenarios. The limited live run also does not establish resilience to multi-call provider quota limits.
+- **Overall product/release acceptance: NOT MET (NO-GO).** The latest benchmark passed all trials but measured only `9.5%` aggregate interaction reduction (the benchmark's proxy for user steps), below the P0 `NFR-012` target of `70%`; Intent was slower in all four scenarios. The limited live run also does not establish resilience to multi-call provider quota limits. See [FINAL_COMMIT_PINNED_ACCEPTANCE.md](FINAL_COMMIT_PINNED_ACCEPTANCE.md) for current provenance, test results, and process cleanup.
 - Phase 16 remains **not started** and requires explicit user authorization. Do not claim the `NFR-012` benchmark target or unrestricted live-AI quota as verified.

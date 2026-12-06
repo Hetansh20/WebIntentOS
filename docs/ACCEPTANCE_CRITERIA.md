@@ -1,7 +1,7 @@
 # IntentFlow — Acceptance Criteria (`ACCEPTANCE_CRITERIA.md`)
 
 **Owner**: Authoritative Phase-by-Phase and Product Acceptance Gates  
-**Status**: Phases 00–15 implemented and verified (Phase 15 product/release acceptance is conditional); Phases 16–17 `NOT STARTED`
+**Status**: Phase 15 remediation is implemented, but product/release acceptance is NOT MET because the P0 NFR-012 interaction target is unmet and multi-call Gemini quota resilience is unverified; Phases 16–17 `NOT STARTED`
 
 ---
 
@@ -43,7 +43,7 @@
 | **12** | Append-only `AuditLog` records every lifecycle/security event (zero secret leakage); Workflow History/Details enforce ownership rules. |
 | **13** | Intent Workspace renders live React Flow DAG, approvals, clarifications, verification evidence, and allowlisted dynamic results cleanly. |
 | **14** | *(P1)* Manual vs. Intent comparison, cost rationale, saved workflows, and `Ctrl+K` palette work without regressing P0. |
-| **15** | Unit, guarded PostgreSQL integration, and Playwright acceptance suites pass; seven canonical browser scenarios plus rejection pass; four Manual vs. Intent scenarios each have three trials per method, independent oracles, and semantically verified JSON/CSV artifacts; live Gemini is verified in one bounded workflow; build, typecheck, lint, formatting, and dependency audit pass. Benchmark targets and quota limits are reported honestly. *(Final measured interaction reduction: 9.5%, below the NFR-012 70% target; see [PHASE_15_VERIFICATION_REPORT.md](phases/PHASE_15_VERIFICATION_REPORT.md).)* |
+| **15** | Unit, guarded PostgreSQL integration, and Playwright acceptance suites pass; seven canonical browser scenarios plus rejection pass; four Manual vs. Intent scenarios each have three trials per method, independent oracles, and semantically verified JSON/CSV artifacts; one bounded live Gemini workflow is recorded; build, typecheck, lint, formatting, and dependency audit pass. Benchmark targets and quota limits are reported honestly. *(Latest interaction reduction: 9.5%, below the P0 NFR-012 target of 70%; release acceptance is NOT MET. See [FINAL_COMMIT_PINNED_ACCEPTANCE.md](phases/FINAL_COMMIT_PINNED_ACCEPTANCE.md).)* |
 | **16** | Deployed live frontend + backend + PostgreSQL pass smoke checks with production security flags (`ENABLE_FAILURE_INJECTION=false` by default). |
 | **17** | Docs match implemented code, third-party disclosures are complete, and SNH'26 submission assets are verified before `2026-12-06`. |
 
@@ -57,4 +57,4 @@ IntentFlow is ready for SNH'26 submission only when:
 3. Zero critical security test failures exist.
 4. All reported metrics and demo evidence come exclusively from real measured runs.
 
-**Current Phase 15 disposition**: Remediation and verification gates pass. Final product/release acceptance remains `CONDITIONAL GO` because the measured `NFR-012` interaction-reduction target is unmet and multi-call live Gemini quota resilience remains unverified.
+**Current disposition**: **NO-GO for product/release acceptance.** The 70% `NFR-012` step-reduction target is a P0 requirement and the latest measured reduction is 9.5%. Multi-call live Gemini quota resilience is also unverified. Do not waive these requirements or start Phase 16 without an explicit owner decision and authorization.

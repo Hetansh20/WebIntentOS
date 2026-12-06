@@ -4,8 +4,8 @@
 
 An intent-native business operating platform built for **SpectoV National Hackathon 2026 (SNH'26)** — Web Development Track, Problem Statement **SNH-WD-05 (`WebIntentOS: Intent-Based Web Navigation`)**.
 
-> **Current Status — Phases 00–15 Complete (Pre-Deployment Acceptance Ready for Phase 16)**
-> Phases 00–15 include fail-closed historical authorization (`IF-089`), non-overlapping SSE with backpressure (`IF-090`), explainable workflow optimization, saved reusable objectives, `/app/benchmarks` Benchmark Lab, `Ctrl+K` demo scenario launcher, and measured Playwright manual-vs-intent benchmarks (`24/24` verified trials). See [docs/phases](docs/phases) and [docs/benchmarks/BENCHMARK_RESULTS.md](docs/benchmarks/BENCHMARK_RESULTS.md).
+> **Current Status — Phase 15 remediation implemented; product acceptance NOT MET**
+> The latest deterministic benchmark passed `24/24` trials but measured `9.5%` aggregate interaction reduction, below the P0 `NFR-012` target of `70%`. Multi-call live Gemini quota resilience remains unverified. Release acceptance is **NO-GO** pending resolution of these P0 gates; Phase 16 has not started and requires explicit authorization. See the [commit-pinned acceptance report](docs/phases/FINAL_COMMIT_PINNED_ACCEPTANCE.md), [Phase 15 evidence](docs/phases), and [benchmark results](docs/benchmarks/BENCHMARK_RESULTS.md).
 
 ---
 

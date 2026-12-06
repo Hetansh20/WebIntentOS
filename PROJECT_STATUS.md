@@ -12,8 +12,8 @@ Last Updated: 2026-12-06
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
 | **Submission Deadline** | 2026-12-08 (end of day IST) |
 | **Current Phase** | `15` — Final Pre-Deployment Corrective Remediation (`IF-089`–`IF-101`, with IF-096 reverified) & Product Acceptance |
-| **Phase Status** | `COMPLETE — REMEDIATION GATES PASS; CONDITIONAL GO FOR PRODUCT RELEASE (NFR-012 TARGET UNMET; MULTI-CALL GEMINI QUOTA UNVERIFIED)` |
-| **Application Implementation** | `PHASES 01–15 COMPLETE (196 unit/component tests; 14 PostgreSQL integration suites / 60 tests; 24/24 benchmark trials; 7/7 canonical browser scenarios plus rejection)` |
+| **Phase Status** | `PHASE 15 REMEDIATION IMPLEMENTED; PRODUCT ACCEPTANCE NOT MET (NFR-012 TARGET UNMET; MULTI-CALL GEMINI QUOTA UNVERIFIED)` |
+| **Application Implementation** | `Phases 01–15 implemented; latest full unit suite: 10 shared + 171 backend + 25 frontend tests; latest deterministic benchmark: 24/24 trials. Prior PostgreSQL/browser evidence is recorded in the Phase 15 reports.` |
 | **Next Phase** | `16` — Deployment and DevOps (awaiting explicit authorization) |
 | **Ready for Phase 01** | `COMPLETE` |
 | **Ready for Phase 02** | `COMPLETE` |
@@ -28,8 +28,8 @@ Last Updated: 2026-12-06
 | **Ready for Phase 12** | `COMPLETE — GO` |
 | **Ready for Phase 13** | `COMPLETE — GO` |
 | **Ready for Phase 14** | `COMPLETE` |
-| **Ready for Phase 15** | `COMPLETE` |
-| **Ready for Phase 16** | `CONDITIONAL — explicit user authorization required; release acceptance awaits NFR-012 efficiency target and multi-call AI quota evidence` |
+| **Ready for Phase 15** | `REMEDIATION IMPLEMENTED; acceptance exit criteria not met` |
+| **Ready for Phase 16** | `NO-GO — NFR-012 target is unmet and multi-call Gemini quota resilience is unverified; explicit user authorization is also required` |
 
 ---
 
@@ -52,7 +52,7 @@ Last Updated: 2026-12-06
 | 12 | Audit and workflow history | P0 | `COMPLETE` | [PHASE_12_REPORT.md](docs/phases/PHASE_12_REPORT.md) |
 | 13 | Intent Workspace and visualization | P0 | `COMPLETE` | [PHASE_13_REPORT.md](docs/phases/PHASE_13_REPORT.md) / [PHASE_13_FINAL_CORRECTIONS.md](docs/phases/PHASE_13_FINAL_CORRECTIONS.md) |
 | 14 | Advanced competitive features | P1 | `COMPLETE` | [PHASE_14_REPORT.md](docs/phases/PHASE_14_REPORT.md) / [PHASE_14_VERIFICATION_REPORT.md](docs/phases/PHASE_14_VERIFICATION_REPORT.md) |
-| 15 | Testing, security and benchmarking | P0 | `COMPLETE — REMEDIATION GATES PASS; PRODUCT ACCEPTANCE CONDITIONAL` | [PHASE_15_REPORT.md](docs/phases/PHASE_15_REPORT.md) / [PHASE_15_VERIFICATION_REPORT.md](docs/phases/PHASE_15_VERIFICATION_REPORT.md) / [PHASE_15_FINAL_REMEDIATION_REPORT.md](docs/phases/PHASE_15_FINAL_REMEDIATION_REPORT.md) |
+| 15 | Testing, security and benchmarking | P0 | `REMEDIATION IMPLEMENTED; PRODUCT ACCEPTANCE NOT MET` | [FINAL_COMMIT_PINNED_ACCEPTANCE.md](docs/phases/FINAL_COMMIT_PINNED_ACCEPTANCE.md) / [PHASE_15_REPORT.md](docs/phases/PHASE_15_REPORT.md) / [PHASE_15_VERIFICATION_REPORT.md](docs/phases/PHASE_15_VERIFICATION_REPORT.md) |
 | 16 | Deployment and DevOps | P0 | `NOT STARTED` | — |
 | 17 | Documentation and final submission | P0 | `NOT STARTED` | — |
 
@@ -111,10 +111,10 @@ Last Updated: 2026-12-06
 - Additive `Report.requiredPermissions` migration (`20261203060940_add_report_required_permissions`), pre-pagination SQL permission filtering in `ReportsService.listReports`, semantic CSV verification, explicit `422` overflow rejection, `OperationConfirmation` session-bound replay & outside-tx `EXPIRED` persistence, PO `FOR SHARE` row locks + full readback verification, frontend `AbortSignal` + session-epoch cache isolation, and centralized `test-db-guard.ts`
 - Documentation: [ACTION_REGISTRY.md](docs/ACTION_REGISTRY.md), [ADR-008](docs/decisions/ADR-008-action-registry-auth-and-report-sensitivity.md), [PHASE_06_REMEDIATION_REPORT.md](docs/phases/PHASE_06_REMEDIATION_REPORT.md), [INDEPENDENT_CODE_REVIEW_REMEDIATION.md](docs/phases/INDEPENDENT_CODE_REVIEW_REMEDIATION.md), [PHASE_06_VERIFICATION_REPORT.md](docs/phases/PHASE_06_VERIFICATION_REPORT.md)
 
-### Pending Implementation Tasks (`Phases 07–17`)
+### Remaining Work (`Phases 16–17`)
 
-- Gemini structured intent parser, Dijkstra planner, checkpointed workflow executor, SSE stream, general approval/recovery/verification/audit engines, and Intent Workspace UI (`Phases 07–13`)
-- P1 differentiators (`Phase 14`), E2E/security/benchmark suite (`Phase 15`), production deployment (`Phase 16`), and final video/submission package (`Phase 17`)
+- Phase 15 remediation and deterministic benchmark execution are implemented. Product acceptance remains blocked because the measured `NFR-012` interaction reduction is below target and multi-call live Gemini quota resilience is unverified.
+- Phase 16 deployment is not started and is not authorized. Phase 17 documentation/submission work is also not started.
 
 ---
 
@@ -136,7 +136,7 @@ Last Updated: 2026-12-06
 - **Host Port `5432` Occupied**: An unrelated host `postgres` process occupies `5432`; IntentFlow Docker PostgreSQL runs cleanly on `127.0.0.1:5433->5432` per local `.env` / `backend/.env`.
 - **Timeline Compression**: Remaining time until the `2026-12-06` submission deadline is ~4 days; strict adherence to P0 vertical slice delivery before P1 features is critical.
 - **External AI Quota**: One live Gemini browser workflow passed; an earlier eight-call smoke was rate-limited after `1/8` valid responses. Multi-call quota resilience remains unverified.
-- **Benchmark Target**: The final four-scenario run passed `24/24` trials but measured `9.5%` aggregate interaction reduction, below the `NFR-012` target of `70%`; do not claim the target is met.
+- **Benchmark Target**: The latest commit-pinned four-scenario run passed `24/24` trials but measured `9.5%` aggregate interaction reduction, below the P0 `NFR-012` target of `70%`; product acceptance is NO-GO until resolved.
 - **Deployment Dependencies Deferred**: Managed PostgreSQL host and backend Node.js hosting provider remain unprovisioned for Phase 16. No deployment has been started.
 
 ---

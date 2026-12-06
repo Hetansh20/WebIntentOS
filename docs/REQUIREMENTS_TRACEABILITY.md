@@ -1,7 +1,7 @@
 # IntentFlow — Requirements Traceability Matrix (`REQUIREMENTS_TRACEABILITY.md`)
 
 **Owner**: End-to-End Traceability (`FR-*`, `NFR-*`, `SEC-*`)  
-**Status**: Phases 01–06 Requirements Verified (`FR-002` Verified, `FR-003` Partial, `FR-012` Verified, `FR-014` Partial, `SEC-001`..`005`, `SEC-006`..`008` Partial, `SEC-011`..`018` Partial/Verified, `NFR-001`/`006`/`007`/`008`/`009`/`010`/`011` Partial/Verified); Remaining Items `PLANNED` (`Phases 07–17`)
+**Status**: This matrix contains earlier phase-level traceability entries and is not a full current inventory. Phase 15's P0 `NFR-012` benchmark target is explicitly `NOT MET` (9.5% vs. 70%); see [the commit-pinned acceptance report](phases/FINAL_COMMIT_PINNED_ACCEPTANCE.md). Phases 16–17 are not started.
 
 ---
 
@@ -41,7 +41,7 @@
 | `NFR-009` | Accessibility compliance | `frontend/src/components/*` | `03`, `05`, `13`, `15` | Keyboard nav & headless browser responsive checks | `PARTIAL (Phases 03 & 05 Verified)` |
 | `NFR-010` | Structured correlated logs | `middleware/request-id`, `utils/logger` | `01`, `03`, `09` | Pino redaction + `X-Correlation-Id` tests | `PARTIAL (Phases 01–04 Verified)` |
 | `NFR-011` | Modular action extensibility | `engines/action-registry` | `06` | Unit test registering sample action & `actions:verify` | `VERIFIED (Phase 06)` |
-| `NFR-012` | Benchmark target evaluation | `tests/benchmarks` | `15` | Honest Playwright + API benchmark run | `PLANNED` |
+| `NFR-012` | Benchmark targets: intent accuracy, workflow success, step reduction, and authorization/verification accuracy | `backend/tests/benchmark-runner.ts`, benchmark artifacts | `15` | Commit-pinned deterministic benchmark and acceptance suites | `NOT MET: 9.5% interaction reduction vs. 70% target; see final acceptance report` |
 | `SEC-001`..`003` | HttpOnly JWT, CSRF, bcrypt, rate limit | `modules/auth`, `security/*`, `middleware/*` | `03`, `04`, `15` | Supertest + real PostgreSQL + Edge browser auth tests | `VERIFIED (Phases 03–04)` |
 | `SEC-004`..`005` | RBAC & resource ownership | `engines/permissions`, `middleware/authorize`, `modules/*` | `03`, `04`, `12`, `15` | `PermissionEngine` IDOR, PO/Report ownership & API RBAC tests | `PARTIAL (Phases 03–04 Verified; Phase 12 Pending)` |
 | `SEC-006`..`008` | Zod strictness, allowlist, prompt defense | `packages/shared`, `engines/intent`, `engines/action-registry` | `04`, `06`, `07`, `15` | `.strict()` schema, registry allowlist & unforgeable approval capability tests | `PARTIAL (Phase 04 API Input & Phase 06 Registry Allowlist Verified)` |
