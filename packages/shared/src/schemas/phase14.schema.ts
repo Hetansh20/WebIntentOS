@@ -59,16 +59,46 @@ export type SavedObjectivesListData = z.infer<typeof savedObjectivesListDataSche
 export const benchmarkMethodSchema = z.enum(["MANUAL", "INTENT"]);
 export type BenchmarkMethod = z.infer<typeof benchmarkMethodSchema>;
 
+export const interactionTraceTypeSchema = z.enum([
+  "NAVIGATION",
+  "INPUT",
+  "FILTER_SELECTION",
+  "SUBMISSION",
+  "EXECUTION",
+  "APPROVAL",
+  "VERIFICATION",
+  "DOWNLOAD",
+]);
+export type InteractionTraceType = z.infer<typeof interactionTraceTypeSchema>;
+
+export const interactionTraceEntrySchema = z.object({
+  sequence: z.number().int().positive(),
+  type: interactionTraceTypeSchema,
+  label: z.string().min(1),
+  control: z.string().min(1),
+  elapsedOffsetMs: z.number().nonnegative(),
+  status: z.enum(["COMPLETED", "FAILED"]),
+});
+export type InteractionTraceEntryDto = z.infer<typeof interactionTraceEntrySchema>;
+
 export const benchmarkTrialSchema = z.object({
+  trialId: z.string().min(1),
   scenarioId: z.string().min(1),
   scenarioName: z.string().min(1),
   method: benchmarkMethodSchema,
   trialNumber: z.number().int().positive(),
+  executionOrder: z.number().int().positive(),
+  coldStart: z.boolean(),
   elapsedMs: z.number().nonnegative(),
   interactionCount: z.number().int().nonnegative(),
   navigationCount: z.number().int().nonnegative(),
+  interactionTrace: z.array(interactionTraceEntrySchema),
+  appBenchmarkOraclePassed: z.boolean(),
+  appInternalVerified: z.boolean(),
   passed: z.boolean(),
   verified: z.boolean(),
+  correctnessEvidence: z.record(z.string(), z.unknown()),
+  failureReason: z.string().nullable().optional(),
   recordedAt: z.string().datetime(),
 });
 export type BenchmarkTrialDto = z.infer<typeof benchmarkTrialSchema>;
@@ -76,10 +106,20 @@ export type BenchmarkTrialDto = z.infer<typeof benchmarkTrialSchema>;
 export const benchmarkScenarioSummarySchema = z.object({
   scenarioId: z.string().min(1),
   scenarioName: z.string().min(1),
+  comparable: z.boolean(),
   trialsPerMethod: z.number().int().positive(),
+  manualTrialsAttempted: z.number().int().nonnegative(),
+  intentTrialsAttempted: z.number().int().nonnegative(),
+  manualSuccessCount: z.number().int().nonnegative(),
+  intentSuccessCount: z.number().int().nonnegative(),
   manualMedianMs: z.number().nonnegative(),
+  manualMinMs: z.number().nonnegative(),
+  manualMaxMs: z.number().nonnegative(),
   intentMedianMs: z.number().nonnegative(),
+  intentMinMs: z.number().nonnegative(),
+  intentMaxMs: z.number().nonnegative(),
   speedupFactor: z.number().nonnegative(),
+  timeReductionPct: z.number(),
   manualMedianInteractions: z.number().nonnegative(),
   intentMedianInteractions: z.number().nonnegative(),
   interactionReductionPct: z.number(),
@@ -90,11 +130,21 @@ export type BenchmarkScenarioSummaryDto = z.infer<typeof benchmarkScenarioSummar
 
 export const benchmarkReportSchema = z.object({
   generatedAt: z.string().datetime(),
+  applicationVersion: z.string().min(1),
+  sourceCommit: z.string().min(1),
+  fixtureIdentity: z.string().min(1),
+  referenceClockIso: z.string().min(1),
+  supersededNotice: z.string().min(1),
   environment: z.object({
     browser: z.string(),
     database: z.string(),
     providerMode: z.string(),
     trialsPerMethod: z.number().int().positive(),
+    harnessOverrides: z.object({
+      rateLimitMax: z.number().int().positive(),
+      aiRateLimitMax: z.number().int().positive(),
+      note: z.string(),
+    }),
   }),
   scenarios: z.array(benchmarkScenarioSummarySchema),
   trials: z.array(benchmarkTrialSchema),

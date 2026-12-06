@@ -10,9 +10,9 @@ Last Updated: 2026-12-06
 |---|---|
 | **Project Name** | IntentFlow (*From human intent to verified action*) |
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
-| **Submission Deadline** | 2026-12-06 |
-| **Current Phase** | `14 & 15` — Advanced Competitive Features, Testing, Security & Benchmarking (plus `IF-089`–`IF-091`) |
-| **Phase Status** | `COMPLETE — PRE-DEPLOYMENT PRODUCT ACCEPTANCE PASSED` |
+| **Submission Deadline** | 2026-12-08 (end of day IST) |
+| **Current Phase** | `15` — Final Pre-Deployment Corrective Remediation (`IF-089`–`IF-096`) & Product Acceptance |
+| **Phase Status** | `COMPLETE — GATES A, B, AND C PASSED (CONDITIONAL GO FOR LIVE EXTERNAL AI QUOTA; GO FOR PHASE 16)` |
 | **Application Implementation** | `PHASES 01–15 COMPLETE (179 unit/component tests; 14 PostgreSQL integration suites; 24/24 Playwright benchmark trials; 7/7 canonical browser scenarios)` |
 | **Next Phase** | `16` — Deployment and DevOps (awaiting explicit authorization) |
 | **Ready for Phase 01** | `COMPLETE` |

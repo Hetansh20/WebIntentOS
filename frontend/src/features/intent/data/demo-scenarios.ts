@@ -7,6 +7,8 @@ export interface DemoScenarioItem {
   category: "Analytics" | "Operations" | "Pricing" | "Safety" | "Recovery";
   objective: string;
   expectedOutcome: string;
+  requiresApproval: boolean;
+  requiresClarification: boolean;
   requiredPermissions: readonly PermissionCode[];
 }
 
@@ -19,6 +21,8 @@ export const DEMO_SCENARIOS: readonly DemoScenarioItem[] = [
     objective:
       "Find failed payments above ₹5,000 from the last seven days, analyze failure reasons and generate a CSV report.",
     expectedOutcome: "8 failed payments (₹73,794.00) + downloadable CSV report",
+    requiresApproval: false,
+    requiresClarification: false,
     requiredPermissions: ["workflows:create", "payments:read", "reports:generate"],
   },
   {
@@ -29,6 +33,8 @@ export const DEMO_SCENARIOS: readonly DemoScenarioItem[] = [
     objective:
       "Find products below 10 units and create purchase order drafts to restock them to 50 units.",
     expectedOutcome: "Approval preview -> 9 DRAFT POs (12 items, 556 units)",
+    requiresApproval: true,
+    requiresClarification: false,
     requiredPermissions: [
       "workflows:create",
       "inventory:read",
@@ -43,6 +49,8 @@ export const DEMO_SCENARIOS: readonly DemoScenarioItem[] = [
     category: "Pricing",
     objective: "Increase active premium skincare product prices by 10%.",
     expectedOutcome: "Exact before/after approval preview -> 6 active skincare SKUs updated",
+    requiresApproval: true,
+    requiresClarification: false,
     requiredPermissions: ["workflows:create", "products:read", "products:update_price"],
   },
   {
@@ -52,6 +60,8 @@ export const DEMO_SCENARIOS: readonly DemoScenarioItem[] = [
     category: "Analytics",
     objective: "Compare November 2026 sales with October 2026 and show the top five products.",
     expectedOutcome: "Month-over-month sales delta + top 5 ranked products",
+    requiresApproval: false,
+    requiresClarification: false,
     requiredPermissions: ["workflows:create", "sales:read"],
   },
   {
@@ -61,6 +71,8 @@ export const DEMO_SCENARIOS: readonly DemoScenarioItem[] = [
     category: "Safety",
     objective: "Increase active premium skincare product prices by 10%.",
     expectedOutcome: "Server-side RBAC blocks mutation when actor lacks products:update_price",
+    requiresApproval: true,
+    requiresClarification: false,
     requiredPermissions: ["workflows:create"],
   },
   {
@@ -70,6 +82,8 @@ export const DEMO_SCENARIOS: readonly DemoScenarioItem[] = [
     category: "Recovery",
     objective: "Compare November 2026 sales with October 2026 and show the top five products.",
     expectedOutcome: "Bounded recovery check classifies safe retry without duplicate side effects",
+    requiresApproval: false,
+    requiresClarification: false,
     requiredPermissions: ["workflows:create", "sales:read"],
   },
   {
@@ -79,6 +93,8 @@ export const DEMO_SCENARIOS: readonly DemoScenarioItem[] = [
     category: "Pricing",
     objective: "Change the price of the serum.",
     expectedOutcome: "Interactive product + percentage clarification -> exact approval preview",
+    requiresApproval: true,
+    requiresClarification: true,
     requiredPermissions: ["workflows:create", "products:read", "products:update_price"],
   },
 ];

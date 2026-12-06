@@ -1,20 +1,41 @@
 import fs from "node:fs";
 import path from "node:path";
-import { benchmarkReportSchema, type BenchmarkReportDto } from "@intentflow/shared";
+import { fileURLToPath } from "node:url";
+import type { BenchmarkReportDto } from "@intentflow/shared";
 import type { AuthenticatedUser } from "../../engines/permissions/permission.types.js";
 import type { PermissionEngine } from "../../engines/permissions/permission.engine.js";
 import { AppError } from "../../errors/app-error.js";
+import { validateBenchmarkReportSemantic } from "./benchmark-validator.js";
 
-function resolveBenchmarkJsonPath(): string {
-  const cwd = process.cwd();
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+function resolveBenchmarkJsonPath(): string | null {
+  const envPath = process.env.BENCHMARK_ARTIFACT_PATH?.trim();
+  if (envPath) {
+    const resolved = path.resolve(envPath);
+    return fs.existsSync(resolved) && fs.statSync(resolved).isFile() ? resolved : null;
+  }
   const candidates = [
-    path.resolve(cwd, "docs", "benchmarks", "benchmark-results.json"),
-    path.resolve(cwd, "..", "docs", "benchmarks", "benchmark-results.json"),
+    // Packaged production artifact inside backend/dist/assets/
+    path.resolve(MODULE_DIR, "..", "..", "assets", "benchmark-results.json"),
+    // Monorepo docs fallback
+    path.resolve(
+      MODULE_DIR,
+      "..",
+      "..",
+      "..",
+      "..",
+      "docs",
+      "benchmarks",
+      "benchmark-results.json",
+    ),
   ];
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return candidate;
+    }
   }
-  return candidates[1]!;
+  return null;
 }
 
 export class BenchmarksService {
@@ -38,19 +59,24 @@ export class BenchmarksService {
 
   getLatestReport(actor: AuthenticatedUser): {
     available: boolean;
+    reason?: string;
     report: BenchmarkReportDto | null;
   } {
     this.assertCanReadBenchmarks(actor);
     const filePath = resolveBenchmarkJsonPath();
-    if (!fs.existsSync(filePath)) {
-      return { available: false, report: null };
+    if (!filePath) {
+      return { available: false, reason: "ARTIFACT_NOT_FOUND", report: null };
     }
-    const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-    const parsed = benchmarkReportSchema.safeParse(raw);
-    if (!parsed.success) {
-      return { available: false, report: null };
+    try {
+      const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
+      const validation = validateBenchmarkReportSemantic(raw);
+      if (!validation.valid) {
+        return { available: false, reason: "ARTIFACT_VALIDATION_FAILED", report: null };
+      }
+      return { available: true, report: validation.report };
+    } catch {
+      return { available: false, reason: "ARTIFACT_READ_ERROR", report: null };
     }
-    return { available: true, report: parsed.data };
   }
 
   exportCsv(actor: AuthenticatedUser): string {
@@ -59,6 +85,7 @@ export class BenchmarksService {
       throw new AppError(404, "NOT_FOUND", "No verified benchmark report is available.");
     }
     const header = [
+      "trialId",
       "scenarioId",
       "scenarioName",
       "method",
@@ -72,6 +99,7 @@ export class BenchmarksService {
     ].join(",");
     const rows = report.trials.map((t) =>
       [
+        t.trialId,
         t.scenarioId,
         `"${t.scenarioName.replace(/"/g, '""')}"`,
         t.method,

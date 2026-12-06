@@ -1,11 +1,8 @@
-# Benchmark Methodology
+# Benchmark Methodology (IF-092–IF-096 Corrected)
 
-- **Harness**: `backend/tests/benchmark-runner.ts` driving headless Microsoft Edge (`msedge.exe`) via Playwright against an isolated `intentflow_test` PostgreSQL 16 database and production-built frontend (`frontend/dist`) proxied to the Express API.
-- **Provider Mode**: Deterministic Replay Provider (`5 ms` fixed latency) so measurements reflect real UI/browser/API/PostgreSQL overhead without external LLM network variance.
-- **Experimental Design**: Scenarios 01–04 executed for `3` trials per method (`MANUAL` vs `INTENT`, `24` total trials) in alternating order (`MANUAL` then `INTENT`) with canonical database state reset (`resetMutableState()`) before every trial.
-- **Metrics**:
-  - `elapsedMs`: monotonic `performance.now()` from initial page navigation to verified completion state (`PASSED` verification panel or confirmed report/PO/product state).
-  - `interactionCount`: genuine user interactions (clicks, fills, selects, form submissions).
-  - `navigationCount`: full route navigations required.
-  - `verified`: PostgreSQL/artifact state check after trial completion.
-- **Verification**: `backend/tests/verify-benchmarks.ts` (`npm run benchmark:verify`) validates `docs/benchmarks/benchmark-results.json` against `benchmarkReportSchema` and enforces `trialsPerMethod >= 3` and `100%` verified trials.
+- **Harness**: `backend/tests/benchmark-runner.ts` driving headless Microsoft Edge (`msedge.exe`) via Playwright against isolated `intentflow_test` (PostgreSQL 16) and production-built `frontend/dist`.
+- **Provider Mode**: Deterministic Replay Provider (`5 ms` fixed latency). These automated timings do NOT represent live Gemini inference latency.
+- **Harness Overrides**: `rateLimitMax: 2000`, `aiRateLimitMax: 500` in the isolated benchmark harness only; production defaults remain unchanged.
+- **Actual Interaction Counting (`IF-092`)**: Every user-level action (navigation, input, filter selection, submission, execution, approval, download) is recorded via `TrialRecorder.performInteraction()` into `interactionTrace`. `interactionCount` strictly equals `interactionTrace.length` with zero unmeasured additions.
+- **Independent Correctness & Equivalent Tasks (`IF-093`, `IF-094`)**: Both `MANUAL` and `INTENT` start from `/app/overview`, wait for full asynchronous commit/download completion, download actual CSV bytes in Scenario 01, use `threshold=10` in Scenario 02, select `skincare` + `Premium` (`true`) + `10%` in Scenario 03, and validate against independent PostgreSQL/UI/CSV oracles (`appBenchmarkOraclePassed` vs `appInternalVerified`).
+- **Semantic Verification (`IF-095`, `IF-096`)**: `backend/src/modules/benchmarks/benchmark-validator.ts` recomputes all medians, mins, maxes, reductions, speedups, pass rates, trace lengths, and JSON/CSV parity. `backend/package.json` copies `benchmark-results.json` into `dist/assets/benchmark-results.json` for CWD-independent production loading.

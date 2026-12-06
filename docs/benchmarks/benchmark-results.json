@@ -1,353 +1,1651 @@
 {
-  "generatedAt": "2026-12-06T08:08:27.905Z",
+  "generatedAt": "2026-12-06T10:08:29.774Z",
+  "applicationVersion": "0.1.0",
+  "sourceCommit": "97a63a327d28090798062c71d63d14fb4232a189",
+  "fixtureIdentity": "intentflow-canonical-v1",
+  "referenceClockIso": "2026-12-02T12:00:00.000Z",
+  "supersededNotice": "Regenerated under IF-092..IF-096 with actual interaction traces, equivalent tasks, and independent correctness oracles; earlier provisional figures are superseded.",
   "environment": {
     "browser": "Microsoft Edge (Playwright headless)",
     "database": "PostgreSQL 16 (intentflow_test)",
-    "providerMode": "Deterministic Replay Provider (fixed latency)",
-    "trialsPerMethod": 3
+    "providerMode": "Deterministic Replay Provider (5ms fixed latency)",
+    "trialsPerMethod": 3,
+    "harnessOverrides": {
+      "rateLimitMax": 2000,
+      "aiRateLimitMax": 500,
+      "note": "Isolated benchmark harness raises rate-limit ceilings; production defaults remain unchanged."
+    }
   },
   "scenarios": [
     {
       "scenarioId": "scenario-01",
       "scenarioName": "Failed Payments Analysis & CSV",
+      "comparable": true,
       "trialsPerMethod": 3,
-      "manualMedianMs": 2040.5447000000058,
-      "intentMedianMs": 1463.081299999998,
-      "speedupFactor": 1.3946898918057449,
+      "manualTrialsAttempted": 3,
+      "intentTrialsAttempted": 3,
+      "manualSuccessCount": 3,
+      "intentSuccessCount": 3,
+      "manualMedianMs": 2439.491000000002,
+      "manualMinMs": 2419.463300000003,
+      "manualMaxMs": 2845.1576999999997,
+      "intentMedianMs": 1740.9714999999997,
+      "intentMinMs": 1712.3120999999956,
+      "intentMaxMs": 2013.4642000000003,
+      "speedupFactor": 1.4012239717881667,
+      "timeReductionPct": 28.633821563596733,
       "manualMedianInteractions": 5,
-      "intentMedianInteractions": 3,
-      "interactionReductionPct": 40,
+      "intentMedianInteractions": 5,
+      "interactionReductionPct": 0,
       "manualPassRate": 1,
       "intentPassRate": 1
     },
     {
       "scenarioId": "scenario-02",
       "scenarioName": "Low-Stock Restock Draft POs",
+      "comparable": true,
       "trialsPerMethod": 3,
-      "manualMedianMs": 1177.2203999999983,
-      "intentMedianMs": 1777.3019999999997,
-      "speedupFactor": 0.6623637400959423,
-      "manualMedianInteractions": 5,
-      "intentMedianInteractions": 4,
-      "interactionReductionPct": 20,
+      "manualTrialsAttempted": 3,
+      "intentTrialsAttempted": 3,
+      "manualSuccessCount": 3,
+      "intentSuccessCount": 3,
+      "manualMedianMs": 1426.0391000000018,
+      "manualMinMs": 1301.7753000000012,
+      "manualMaxMs": 1514.2168999999994,
+      "intentMedianMs": 1927.2700000000004,
+      "intentMinMs": 1871.695200000002,
+      "intentMaxMs": 3202.8280000000013,
+      "speedupFactor": 0.739926995179711,
+      "timeReductionPct": -35.148468229237054,
+      "manualMedianInteractions": 6,
+      "intentMedianInteractions": 5,
+      "interactionReductionPct": 16.666666666666664,
       "manualPassRate": 1,
       "intentPassRate": 1
     },
     {
       "scenarioId": "scenario-03",
       "scenarioName": "Premium Skincare +10% Price Update",
+      "comparable": true,
       "trialsPerMethod": 3,
-      "manualMedianMs": 1119.160200000002,
-      "intentMedianMs": 1663.6834999999992,
-      "speedupFactor": 0.6727001860630358,
-      "manualMedianInteractions": 6,
-      "intentMedianInteractions": 4,
-      "interactionReductionPct": 33.33333333333333,
+      "manualTrialsAttempted": 3,
+      "intentTrialsAttempted": 3,
+      "manualSuccessCount": 3,
+      "intentSuccessCount": 3,
+      "manualMedianMs": 1451.4228000000003,
+      "manualMinMs": 1393.5118999999977,
+      "manualMaxMs": 1473.7796000000017,
+      "intentMedianMs": 1737.0002999999997,
+      "intentMinMs": 1710.7001000000018,
+      "intentMaxMs": 1832.1113000000005,
+      "speedupFactor": 0.8355915655282273,
+      "timeReductionPct": -19.675693395473694,
+      "manualMedianInteractions": 7,
+      "intentMedianInteractions": 5,
+      "interactionReductionPct": 28.57142857142857,
       "manualPassRate": 1,
       "intentPassRate": 1
     },
     {
       "scenarioId": "scenario-04",
       "scenarioName": "Nov vs Oct 2026 Sales Comparison",
+      "comparable": true,
       "trialsPerMethod": 3,
-      "manualMedianMs": 1026.908899999995,
-      "intentMedianMs": 1449.0636000000013,
-      "speedupFactor": 0.7086706891264082,
-      "manualMedianInteractions": 5,
-      "intentMedianInteractions": 3,
-      "interactionReductionPct": 40,
-      "manualPassRate": 1,
+      "manualTrialsAttempted": 3,
+      "intentTrialsAttempted": 3,
+      "manualSuccessCount": 2,
+      "intentSuccessCount": 3,
+      "manualMedianMs": 1223.4892000000036,
+      "manualMinMs": 1211.8318,
+      "manualMaxMs": 1235.1466000000073,
+      "intentMedianMs": 1619.2131000000008,
+      "intentMinMs": 1605.1785999999993,
+      "intentMaxMs": 1640.6635000000024,
+      "speedupFactor": 0.755607276151609,
+      "timeReductionPct": -32.34388174411315,
+      "manualMedianInteractions": 2,
+      "intentMedianInteractions": 4,
+      "interactionReductionPct": -100,
+      "manualPassRate": 0.6666666666666666,
       "intentPassRate": 1
     }
   ],
   "trials": [
     {
+      "trialId": "scenario-01:MANUAL:1",
       "scenarioId": "scenario-01",
       "scenarioName": "Failed Payments Analysis & CSV",
       "method": "MANUAL",
       "trialNumber": 1,
-      "elapsedMs": 2322.1099000000013,
+      "executionOrder": 1,
+      "coldStart": true,
+      "elapsedMs": 2845.1576999999997,
       "interactionCount": 5,
       "navigationCount": 2,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Payments page",
+          "control": "/app/payments",
+          "elapsedOffsetMs": 1074.6363000000001,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Run payment failure analysis",
+          "control": "button:Analyze",
+          "elapsedOffsetMs": 1165.0756000000001,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "NAVIGATION",
+          "label": "Open Reports page",
+          "control": "/app/reports",
+          "elapsedOffsetMs": 1868.9390000000003,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "SUBMISSION",
+          "label": "Open Generate Report dialog",
+          "control": "button:Generate Report",
+          "elapsedOffsetMs": 2115.4586,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "DOWNLOAD",
+          "label": "Generate and download CSV report",
+          "control": "button:Generate & Download CSV",
+          "elapsedOffsetMs": 2843.2526,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:07:52.219Z"
+      "correctnessEvidence": {
+        "reportCount": 1
+      },
+      "recordedAt": "2026-12-06T10:07:24.742Z"
     },
     {
+      "trialId": "scenario-01:INTENT:1",
       "scenarioId": "scenario-01",
       "scenarioName": "Failed Payments Analysis & CSV",
       "method": "INTENT",
       "trialNumber": 1,
-      "elapsedMs": 2390.431499999999,
-      "interactionCount": 3,
-      "navigationCount": 1,
-      "passed": true,
-      "verified": true,
-      "recordedAt": "2026-12-06T08:07:54.663Z"
-    },
-    {
-      "scenarioId": "scenario-02",
-      "scenarioName": "Low-Stock Restock Draft POs",
-      "method": "MANUAL",
-      "trialNumber": 1,
-      "elapsedMs": 1272.054400000001,
+      "executionOrder": 2,
+      "coldStart": true,
+      "elapsedMs": 2013.4642000000003,
       "interactionCount": 5,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 971.8487000000005,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1045.0813999999973,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1407.447399999999,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1459.9956000000002,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "DOWNLOAD",
+          "label": "Download verified CSV report",
+          "control": "button:Download CSV",
+          "elapsedOffsetMs": 2003.2122999999974,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:07:55.996Z"
+      "correctnessEvidence": {
+        "reportCount": 1,
+        "workflowId": "c67643da-6cc5-4927-809b-9f9822bc1501",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:07:27.901Z"
     },
     {
+      "trialId": "scenario-02:MANUAL:1",
       "scenarioId": "scenario-02",
       "scenarioName": "Low-Stock Restock Draft POs",
-      "method": "INTENT",
-      "trialNumber": 1,
-      "elapsedMs": 2286.2929000000004,
-      "interactionCount": 4,
-      "navigationCount": 1,
-      "passed": true,
-      "verified": true,
-      "recordedAt": "2026-12-06T08:07:58.328Z"
-    },
-    {
-      "scenarioId": "scenario-03",
-      "scenarioName": "Premium Skincare +10% Price Update",
       "method": "MANUAL",
       "trialNumber": 1,
-      "elapsedMs": 1131.191899999998,
+      "executionOrder": 3,
+      "coldStart": true,
+      "elapsedMs": 1426.0391000000018,
       "interactionCount": 6,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Purchase Orders page",
+          "control": "/app/purchase-orders",
+          "elapsedOffsetMs": 980.6319000000003,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Open Create Draft POs dialog",
+          "control": "button:Create Draft POs",
+          "elapsedOffsetMs": 1043.2820000000029,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "INPUT",
+          "label": "Set low-stock threshold to 10",
+          "control": "#po-threshold",
+          "elapsedOffsetMs": 1050.4213000000018,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "INPUT",
+          "label": "Set target stock to 50",
+          "control": "#po-target",
+          "elapsedOffsetMs": 1059.3387000000002,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "SUBMISSION",
+          "label": "Generate supplier replenishment preview",
+          "control": "button:Generate Supplier Preview",
+          "elapsedOffsetMs": 1177.5110999999997,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 6,
+          "type": "APPROVAL",
+          "label": "Confirm and create draft POs",
+          "control": "button:Confirm & Create",
+          "elapsedOffsetMs": 1415.4557000000023,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:07:59.509Z"
+      "correctnessEvidence": {
+        "poCount": 9,
+        "poItemsCount": 12,
+        "totalUnits": 556,
+        "nonDraft": 0
+      },
+      "recordedAt": "2026-12-06T10:07:30.416Z"
     },
     {
+      "trialId": "scenario-02:INTENT:1",
+      "scenarioId": "scenario-02",
+      "scenarioName": "Low-Stock Restock Draft POs",
+      "method": "INTENT",
+      "trialNumber": 1,
+      "executionOrder": 4,
+      "coldStart": true,
+      "elapsedMs": 1927.2700000000004,
+      "interactionCount": 5,
+      "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 965.5298000000003,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1011.6893000000018,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1243.5746,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1286.4912000000004,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "APPROVAL",
+          "label": "Approve exact preview",
+          "control": "button:Approve exact preview",
+          "elapsedOffsetMs": 1615.4563000000016,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
+      "passed": true,
+      "verified": true,
+      "correctnessEvidence": {
+        "poCount": 9,
+        "poItemsCount": 12,
+        "totalUnits": 556,
+        "nonDraft": 0,
+        "workflowId": "e03886f6-9853-44ac-91f0-e05a63a331c5",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:07:33.438Z"
+    },
+    {
+      "trialId": "scenario-03:MANUAL:1",
+      "scenarioId": "scenario-03",
+      "scenarioName": "Premium Skincare +10% Price Update",
+      "method": "MANUAL",
+      "trialNumber": 1,
+      "executionOrder": 5,
+      "coldStart": true,
+      "elapsedMs": 1473.7796000000017,
+      "interactionCount": 7,
+      "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Products page",
+          "control": "/app/products",
+          "elapsedOffsetMs": 999.7681000000011,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Open Update Prices dialog",
+          "control": "button:Update Prices",
+          "elapsedOffsetMs": 1105.4781000000003,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "FILTER_SELECTION",
+          "label": "Select skincare category",
+          "control": "#price-category",
+          "elapsedOffsetMs": 1112.6153000000013,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "FILTER_SELECTION",
+          "label": "Select Premium SKUs only",
+          "control": "#price-tier",
+          "elapsedOffsetMs": 1120.693800000001,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "INPUT",
+          "label": "Enter 10% increase",
+          "control": "input[type=number]",
+          "elapsedOffsetMs": 1140.4945000000007,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 6,
+          "type": "SUBMISSION",
+          "label": "Generate before/after price preview",
+          "control": "button:Generate Before/After Preview",
+          "elapsedOffsetMs": 1337.6383999999998,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 7,
+          "type": "APPROVAL",
+          "label": "Confirm and apply price update",
+          "control": "button:Confirm & Apply Price Update",
+          "elapsedOffsetMs": 1469.5084000000024,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
+      "passed": true,
+      "verified": true,
+      "correctnessEvidence": {
+        "skn1After": 1648.9,
+        "skn6After": 3520,
+        "frgUnchanged": true
+      },
+      "recordedAt": "2026-12-06T10:07:36.005Z"
+    },
+    {
+      "trialId": "scenario-03:INTENT:1",
       "scenarioId": "scenario-03",
       "scenarioName": "Premium Skincare +10% Price Update",
       "method": "INTENT",
       "trialNumber": 1,
-      "elapsedMs": 1693.3035000000018,
-      "interactionCount": 4,
+      "executionOrder": 6,
+      "coldStart": true,
+      "elapsedMs": 1832.1113000000005,
+      "interactionCount": 5,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 995.6889999999985,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1037.0492999999988,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1274.3774000000012,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1310.3626000000004,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "APPROVAL",
+          "label": "Approve exact preview",
+          "control": "button:Approve exact preview",
+          "elapsedOffsetMs": 1525.0698000000011,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:01.261Z"
+      "correctnessEvidence": {
+        "skn1After": 1648.9,
+        "skn6After": 3520,
+        "frgAfter": 3500,
+        "workflowId": "cae9fe95-0e5c-47dd-bdaa-54eb4db6fd1d",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:07:38.962Z"
     },
     {
+      "trialId": "scenario-04:MANUAL:1",
       "scenarioId": "scenario-04",
       "scenarioName": "Nov vs Oct 2026 Sales Comparison",
       "method": "MANUAL",
       "trialNumber": 1,
-      "elapsedMs": 1060.9127000000008,
-      "interactionCount": 5,
+      "executionOrder": 7,
+      "coldStart": true,
+      "elapsedMs": 1211.8318,
+      "interactionCount": 2,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Sales Analytics page",
+          "control": "/app/sales",
+          "elapsedOffsetMs": 1085.3382999999994,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Run Nov vs Oct 2026 comparison",
+          "control": "button:Compare",
+          "elapsedOffsetMs": 1184.339899999999,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:02.367Z"
+      "correctnessEvidence": {
+        "topProductVisible": true,
+        "novRevenueVisible": true
+      },
+      "recordedAt": "2026-12-06T10:07:41.250Z"
     },
     {
+      "trialId": "scenario-04:INTENT:1",
       "scenarioId": "scenario-04",
       "scenarioName": "Nov vs Oct 2026 Sales Comparison",
       "method": "INTENT",
       "trialNumber": 1,
-      "elapsedMs": 1475.691999999999,
-      "interactionCount": 3,
+      "executionOrder": 8,
+      "coldStart": true,
+      "elapsedMs": 1640.6635000000024,
+      "interactionCount": 4,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 939.8012000000017,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 980.7874999999985,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1218.7564999999959,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1265.9377999999997,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:03.883Z"
+      "correctnessEvidence": {
+        "topProductVisible": true,
+        "novRevenueVisible": true,
+        "workflowId": "08d95213-336a-407e-bda7-801324f45870",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:07:43.914Z"
     },
     {
+      "trialId": "scenario-01:MANUAL:2",
       "scenarioId": "scenario-01",
       "scenarioName": "Failed Payments Analysis & CSV",
       "method": "MANUAL",
       "trialNumber": 2,
-      "elapsedMs": 2019.8299000000006,
+      "executionOrder": 9,
+      "coldStart": false,
+      "elapsedMs": 2439.491000000002,
       "interactionCount": 5,
       "navigationCount": 2,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Payments page",
+          "control": "/app/payments",
+          "elapsedOffsetMs": 1025.2581999999966,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Run payment failure analysis",
+          "control": "button:Analyze",
+          "elapsedOffsetMs": 1108.7174999999988,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "NAVIGATION",
+          "label": "Open Reports page",
+          "control": "/app/reports",
+          "elapsedOffsetMs": 2093.3672000000006,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "SUBMISSION",
+          "label": "Open Generate Report dialog",
+          "control": "button:Generate Report",
+          "elapsedOffsetMs": 2199.1262999999963,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "DOWNLOAD",
+          "label": "Generate and download CSV report",
+          "control": "button:Generate & Download CSV",
+          "elapsedOffsetMs": 2437.0264000000025,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:05.949Z"
+      "correctnessEvidence": {
+        "reportCount": 1
+      },
+      "recordedAt": "2026-12-06T10:07:47.418Z"
     },
     {
+      "trialId": "scenario-01:INTENT:2",
       "scenarioId": "scenario-01",
       "scenarioName": "Failed Payments Analysis & CSV",
       "method": "INTENT",
       "trialNumber": 2,
-      "elapsedMs": 1438.580399999999,
-      "interactionCount": 3,
-      "navigationCount": 1,
-      "passed": true,
-      "verified": true,
-      "recordedAt": "2026-12-06T08:08:07.421Z"
-    },
-    {
-      "scenarioId": "scenario-02",
-      "scenarioName": "Low-Stock Restock Draft POs",
-      "method": "MANUAL",
-      "trialNumber": 2,
-      "elapsedMs": 1177.2203999999983,
+      "executionOrder": 10,
+      "coldStart": false,
+      "elapsedMs": 1740.9714999999997,
       "interactionCount": 5,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 959.5448000000033,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1000.4277000000002,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1242.8646000000008,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1280.5069000000003,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "DOWNLOAD",
+          "label": "Download verified CSV report",
+          "control": "button:Download CSV",
+          "elapsedOffsetMs": 1737.6453000000038,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:08.641Z"
+      "correctnessEvidence": {
+        "reportCount": 1,
+        "workflowId": "1b97c1b1-3bd6-4420-9739-9c4b4e2c5da9",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:07:50.236Z"
     },
     {
+      "trialId": "scenario-02:MANUAL:2",
       "scenarioId": "scenario-02",
       "scenarioName": "Low-Stock Restock Draft POs",
-      "method": "INTENT",
-      "trialNumber": 2,
-      "elapsedMs": 1777.3019999999997,
-      "interactionCount": 4,
-      "navigationCount": 1,
-      "passed": true,
-      "verified": true,
-      "recordedAt": "2026-12-06T08:08:10.468Z"
-    },
-    {
-      "scenarioId": "scenario-03",
-      "scenarioName": "Premium Skincare +10% Price Update",
       "method": "MANUAL",
       "trialNumber": 2,
-      "elapsedMs": 1119.160200000002,
+      "executionOrder": 11,
+      "coldStart": false,
+      "elapsedMs": 1514.2168999999994,
       "interactionCount": 6,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Purchase Orders page",
+          "control": "/app/purchase-orders",
+          "elapsedOffsetMs": 975.1940000000031,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Open Create Draft POs dialog",
+          "control": "button:Create Draft POs",
+          "elapsedOffsetMs": 1063.3399999999965,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "INPUT",
+          "label": "Set low-stock threshold to 10",
+          "control": "#po-threshold",
+          "elapsedOffsetMs": 1075.9214999999967,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "INPUT",
+          "label": "Set target stock to 50",
+          "control": "#po-target",
+          "elapsedOffsetMs": 1088.7957999999999,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "SUBMISSION",
+          "label": "Generate supplier replenishment preview",
+          "control": "button:Generate Supplier Preview",
+          "elapsedOffsetMs": 1232.3358000000007,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 6,
+          "type": "APPROVAL",
+          "label": "Confirm and create draft POs",
+          "control": "button:Confirm & Create",
+          "elapsedOffsetMs": 1497.9916000000012,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:11.628Z"
+      "correctnessEvidence": {
+        "poCount": 9,
+        "poItemsCount": 12,
+        "totalUnits": 556,
+        "nonDraft": 0
+      },
+      "recordedAt": "2026-12-06T10:07:52.813Z"
     },
     {
+      "trialId": "scenario-02:INTENT:2",
+      "scenarioId": "scenario-02",
+      "scenarioName": "Low-Stock Restock Draft POs",
+      "method": "INTENT",
+      "trialNumber": 2,
+      "executionOrder": 12,
+      "coldStart": false,
+      "elapsedMs": 3202.8280000000013,
+      "interactionCount": 5,
+      "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 1011.6929000000018,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1059.8465999999971,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1432.0155000000013,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1492.5671000000002,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "APPROVAL",
+          "label": "Approve exact preview",
+          "control": "button:Approve exact preview",
+          "elapsedOffsetMs": 2343.8366000000024,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
+      "passed": true,
+      "verified": true,
+      "correctnessEvidence": {
+        "poCount": 9,
+        "poItemsCount": 12,
+        "totalUnits": 556,
+        "nonDraft": 0,
+        "workflowId": "82cc832e-3e48-4391-81cd-1ed37705da74",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:07:57.236Z"
+    },
+    {
+      "trialId": "scenario-03:MANUAL:2",
+      "scenarioId": "scenario-03",
+      "scenarioName": "Premium Skincare +10% Price Update",
+      "method": "MANUAL",
+      "trialNumber": 2,
+      "executionOrder": 13,
+      "coldStart": false,
+      "elapsedMs": 1451.4228000000003,
+      "interactionCount": 7,
+      "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Products page",
+          "control": "/app/products",
+          "elapsedOffsetMs": 985.5239000000001,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Open Update Prices dialog",
+          "control": "button:Update Prices",
+          "elapsedOffsetMs": 1086.4605999999985,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "FILTER_SELECTION",
+          "label": "Select skincare category",
+          "control": "#price-category",
+          "elapsedOffsetMs": 1092.3285000000033,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "FILTER_SELECTION",
+          "label": "Select Premium SKUs only",
+          "control": "#price-tier",
+          "elapsedOffsetMs": 1097.726800000004,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "INPUT",
+          "label": "Enter 10% increase",
+          "control": "input[type=number]",
+          "elapsedOffsetMs": 1115.3803000000044,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 6,
+          "type": "SUBMISSION",
+          "label": "Generate before/after price preview",
+          "control": "button:Generate Before/After Preview",
+          "elapsedOffsetMs": 1288.6958999999988,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 7,
+          "type": "APPROVAL",
+          "label": "Confirm and apply price update",
+          "control": "button:Confirm & Apply Price Update",
+          "elapsedOffsetMs": 1447.1935000000012,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
+      "passed": true,
+      "verified": true,
+      "correctnessEvidence": {
+        "skn1After": 1648.9,
+        "skn6After": 3520,
+        "frgUnchanged": true
+      },
+      "recordedAt": "2026-12-06T10:07:59.896Z"
+    },
+    {
+      "trialId": "scenario-03:INTENT:2",
       "scenarioId": "scenario-03",
       "scenarioName": "Premium Skincare +10% Price Update",
       "method": "INTENT",
       "trialNumber": 2,
-      "elapsedMs": 1553.8732000000018,
-      "interactionCount": 4,
+      "executionOrder": 14,
+      "coldStart": false,
+      "elapsedMs": 1737.0002999999997,
+      "interactionCount": 5,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 1003.6454999999987,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1052.5938999999998,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1278.5431000000026,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1308.9331999999995,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "APPROVAL",
+          "label": "Approve exact preview",
+          "control": "button:Approve exact preview",
+          "elapsedOffsetMs": 1533.501400000001,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:13.227Z"
+      "correctnessEvidence": {
+        "skn1After": 1648.9,
+        "skn6After": 3520,
+        "frgAfter": 3500,
+        "workflowId": "b94f36b5-d3fd-4992-a3d8-4e6294db689a",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:08:02.705Z"
     },
     {
+      "trialId": "scenario-04:MANUAL:2",
       "scenarioId": "scenario-04",
       "scenarioName": "Nov vs Oct 2026 Sales Comparison",
       "method": "MANUAL",
       "trialNumber": 2,
-      "elapsedMs": 997.6339000000007,
-      "interactionCount": 5,
+      "executionOrder": 15,
+      "coldStart": false,
+      "elapsedMs": 1128.4879,
+      "interactionCount": 2,
       "navigationCount": 1,
-      "passed": true,
-      "verified": true,
-      "recordedAt": "2026-12-06T08:08:14.264Z"
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Sales Analytics page",
+          "control": "/app/sales",
+          "elapsedOffsetMs": 1025.054799999998,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Run Nov vs Oct 2026 comparison",
+          "control": "button:Compare",
+          "elapsedOffsetMs": 1122.9337999999989,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": false,
+      "appInternalVerified": false,
+      "passed": false,
+      "verified": false,
+      "correctnessEvidence": {
+        "topProductVisible": true,
+        "novRevenueVisible": false
+      },
+      "recordedAt": "2026-12-06T10:08:04.884Z"
     },
     {
+      "trialId": "scenario-04:INTENT:2",
       "scenarioId": "scenario-04",
       "scenarioName": "Nov vs Oct 2026 Sales Comparison",
       "method": "INTENT",
       "trialNumber": 2,
-      "elapsedMs": 1449.0636000000013,
-      "interactionCount": 3,
+      "executionOrder": 16,
+      "coldStart": false,
+      "elapsedMs": 1619.2131000000008,
+      "interactionCount": 4,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 966.7289000000019,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1005.1750000000029,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1241.3683999999994,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1276.4455000000016,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:15.744Z"
+      "correctnessEvidence": {
+        "topProductVisible": true,
+        "novRevenueVisible": true,
+        "workflowId": "d16503cb-a44b-4be1-94d4-9a6a09814e20",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:08:07.555Z"
     },
     {
+      "trialId": "scenario-01:MANUAL:3",
       "scenarioId": "scenario-01",
       "scenarioName": "Failed Payments Analysis & CSV",
       "method": "MANUAL",
       "trialNumber": 3,
-      "elapsedMs": 2040.5447000000058,
+      "executionOrder": 17,
+      "coldStart": false,
+      "elapsedMs": 2419.463300000003,
       "interactionCount": 5,
       "navigationCount": 2,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Payments page",
+          "control": "/app/payments",
+          "elapsedOffsetMs": 1064.4367000000057,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Run payment failure analysis",
+          "control": "button:Analyze",
+          "elapsedOffsetMs": 1134.5751999999993,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "NAVIGATION",
+          "label": "Open Reports page",
+          "control": "/app/reports",
+          "elapsedOffsetMs": 2168.016300000003,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "SUBMISSION",
+          "label": "Open Generate Report dialog",
+          "control": "button:Generate Report",
+          "elapsedOffsetMs": 2238.925200000005,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "DOWNLOAD",
+          "label": "Generate and download CSV report",
+          "control": "button:Generate & Download CSV",
+          "elapsedOffsetMs": 2418.0180000000037,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:17.827Z"
+      "correctnessEvidence": {
+        "reportCount": 1
+      },
+      "recordedAt": "2026-12-06T10:08:11.048Z"
     },
     {
+      "trialId": "scenario-01:INTENT:3",
       "scenarioId": "scenario-01",
       "scenarioName": "Failed Payments Analysis & CSV",
       "method": "INTENT",
       "trialNumber": 3,
-      "elapsedMs": 1463.081299999998,
-      "interactionCount": 3,
-      "navigationCount": 1,
-      "passed": true,
-      "verified": true,
-      "recordedAt": "2026-12-06T08:08:19.325Z"
-    },
-    {
-      "scenarioId": "scenario-02",
-      "scenarioName": "Low-Stock Restock Draft POs",
-      "method": "MANUAL",
-      "trialNumber": 3,
-      "elapsedMs": 1165.2130000000034,
+      "executionOrder": 18,
+      "coldStart": false,
+      "elapsedMs": 1712.3120999999956,
       "interactionCount": 5,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 958.3191999999981,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 993.2740999999951,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1222.082699999999,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1268.5198999999993,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "DOWNLOAD",
+          "label": "Download verified CSV report",
+          "control": "button:Download CSV",
+          "elapsedOffsetMs": 1708.6278999999995,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:20.535Z"
+      "correctnessEvidence": {
+        "reportCount": 1,
+        "workflowId": "acb73e60-f308-4bbc-a008-64b7d83c807a",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:08:13.801Z"
     },
     {
+      "trialId": "scenario-02:MANUAL:3",
       "scenarioId": "scenario-02",
       "scenarioName": "Low-Stock Restock Draft POs",
-      "method": "INTENT",
-      "trialNumber": 3,
-      "elapsedMs": 1668.2214999999997,
-      "interactionCount": 4,
-      "navigationCount": 1,
-      "passed": true,
-      "verified": true,
-      "recordedAt": "2026-12-06T08:08:22.238Z"
-    },
-    {
-      "scenarioId": "scenario-03",
-      "scenarioName": "Premium Skincare +10% Price Update",
       "method": "MANUAL",
       "trialNumber": 3,
-      "elapsedMs": 1098.2606000000014,
+      "executionOrder": 19,
+      "coldStart": false,
+      "elapsedMs": 1301.7753000000012,
       "interactionCount": 6,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Purchase Orders page",
+          "control": "/app/purchase-orders",
+          "elapsedOffsetMs": 966.9517000000051,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Open Create Draft POs dialog",
+          "control": "button:Create Draft POs",
+          "elapsedOffsetMs": 1038.474900000001,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "INPUT",
+          "label": "Set low-stock threshold to 10",
+          "control": "#po-threshold",
+          "elapsedOffsetMs": 1046.4562000000005,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "INPUT",
+          "label": "Set target stock to 50",
+          "control": "#po-target",
+          "elapsedOffsetMs": 1054.3584999999948,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "SUBMISSION",
+          "label": "Generate supplier replenishment preview",
+          "control": "button:Generate Supplier Preview",
+          "elapsedOffsetMs": 1181.1382999999987,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 6,
+          "type": "APPROVAL",
+          "label": "Confirm and create draft POs",
+          "control": "button:Confirm & Create",
+          "elapsedOffsetMs": 1296.8133000000016,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:23.372Z"
+      "correctnessEvidence": {
+        "poCount": 9,
+        "poItemsCount": 12,
+        "totalUnits": 556,
+        "nonDraft": 0
+      },
+      "recordedAt": "2026-12-06T10:08:16.126Z"
     },
     {
+      "trialId": "scenario-02:INTENT:3",
+      "scenarioId": "scenario-02",
+      "scenarioName": "Low-Stock Restock Draft POs",
+      "method": "INTENT",
+      "trialNumber": 3,
+      "executionOrder": 20,
+      "coldStart": false,
+      "elapsedMs": 1871.695200000002,
+      "interactionCount": 5,
+      "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 980.9340999999986,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1025.0271999999968,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1257.1475999999966,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1294.080799999996,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "APPROVAL",
+          "label": "Approve exact preview",
+          "control": "button:Approve exact preview",
+          "elapsedOffsetMs": 1521.8454000000056,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
+      "passed": true,
+      "verified": true,
+      "correctnessEvidence": {
+        "poCount": 9,
+        "poItemsCount": 12,
+        "totalUnits": 556,
+        "nonDraft": 0,
+        "workflowId": "98ff20a3-3793-43e8-9fc7-bbb794e1360d",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:08:19.057Z"
+    },
+    {
+      "trialId": "scenario-03:MANUAL:3",
+      "scenarioId": "scenario-03",
+      "scenarioName": "Premium Skincare +10% Price Update",
+      "method": "MANUAL",
+      "trialNumber": 3,
+      "executionOrder": 21,
+      "coldStart": false,
+      "elapsedMs": 1393.5118999999977,
+      "interactionCount": 7,
+      "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Products page",
+          "control": "/app/products",
+          "elapsedOffsetMs": 1001.5907000000007,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Open Update Prices dialog",
+          "control": "button:Update Prices",
+          "elapsedOffsetMs": 1081.607799999998,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "FILTER_SELECTION",
+          "label": "Select skincare category",
+          "control": "#price-category",
+          "elapsedOffsetMs": 1089.1340999999957,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "FILTER_SELECTION",
+          "label": "Select Premium SKUs only",
+          "control": "#price-tier",
+          "elapsedOffsetMs": 1098.80799999999,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "INPUT",
+          "label": "Enter 10% increase",
+          "control": "input[type=number]",
+          "elapsedOffsetMs": 1113.2764999999927,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 6,
+          "type": "SUBMISSION",
+          "label": "Generate before/after price preview",
+          "control": "button:Generate Before/After Preview",
+          "elapsedOffsetMs": 1271.7546999999904,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 7,
+          "type": "APPROVAL",
+          "label": "Confirm and apply price update",
+          "control": "button:Confirm & Apply Price Update",
+          "elapsedOffsetMs": 1389.612599999993,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
+      "passed": true,
+      "verified": true,
+      "correctnessEvidence": {
+        "skn1After": 1648.9,
+        "skn6After": 3520,
+        "frgUnchanged": true
+      },
+      "recordedAt": "2026-12-06T10:08:21.499Z"
+    },
+    {
+      "trialId": "scenario-03:INTENT:3",
       "scenarioId": "scenario-03",
       "scenarioName": "Premium Skincare +10% Price Update",
       "method": "INTENT",
       "trialNumber": 3,
-      "elapsedMs": 1663.6834999999992,
-      "interactionCount": 4,
+      "executionOrder": 22,
+      "coldStart": false,
+      "elapsedMs": 1710.7001000000018,
+      "interactionCount": 5,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 958.2136000000028,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1007.9459999999963,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1243.4287999999942,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1278.5911999999953,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 5,
+          "type": "APPROVAL",
+          "label": "Approve exact preview",
+          "control": "button:Approve exact preview",
+          "elapsedOffsetMs": 1514.8861000000034,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:25.082Z"
+      "correctnessEvidence": {
+        "skn1After": 1648.9,
+        "skn6After": 3520,
+        "frgAfter": 3500,
+        "workflowId": "03ef186a-9082-4e69-89cb-f90cc6a33947",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:08:24.277Z"
     },
     {
+      "trialId": "scenario-04:MANUAL:3",
       "scenarioId": "scenario-04",
       "scenarioName": "Nov vs Oct 2026 Sales Comparison",
       "method": "MANUAL",
       "trialNumber": 3,
-      "elapsedMs": 1026.908899999995,
-      "interactionCount": 5,
+      "executionOrder": 23,
+      "coldStart": false,
+      "elapsedMs": 1235.1466000000073,
+      "interactionCount": 2,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Sales Analytics page",
+          "control": "/app/sales",
+          "elapsedOffsetMs": 1082.194199999998,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "SUBMISSION",
+          "label": "Run Nov vs Oct 2026 comparison",
+          "control": "button:Compare",
+          "elapsedOffsetMs": 1199.1687999999995,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": false,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:26.149Z"
+      "correctnessEvidence": {
+        "topProductVisible": true,
+        "novRevenueVisible": true
+      },
+      "recordedAt": "2026-12-06T10:08:26.592Z"
     },
     {
+      "trialId": "scenario-04:INTENT:3",
       "scenarioId": "scenario-04",
       "scenarioName": "Nov vs Oct 2026 Sales Comparison",
       "method": "INTENT",
       "trialNumber": 3,
-      "elapsedMs": 1444.7748000000065,
-      "interactionCount": 3,
+      "executionOrder": 24,
+      "coldStart": false,
+      "elapsedMs": 1605.1785999999993,
+      "interactionCount": 4,
       "navigationCount": 1,
+      "interactionTrace": [
+        {
+          "sequence": 1,
+          "type": "NAVIGATION",
+          "label": "Open Intent Workspace",
+          "control": "/app/intent",
+          "elapsedOffsetMs": 963.6923999999999,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 2,
+          "type": "INPUT",
+          "label": "Enter natural-language objective",
+          "control": "#intent-objective",
+          "elapsedOffsetMs": 1000.6879000000044,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 3,
+          "type": "SUBMISSION",
+          "label": "Submit intent",
+          "control": "button:Submit intent",
+          "elapsedOffsetMs": 1243.362500000003,
+          "status": "COMPLETED"
+        },
+        {
+          "sequence": 4,
+          "type": "EXECUTION",
+          "label": "Execute workflow",
+          "control": "button:Execute workflow",
+          "elapsedOffsetMs": 1287.236499999999,
+          "status": "COMPLETED"
+        }
+      ],
+      "appBenchmarkOraclePassed": true,
+      "appInternalVerified": true,
       "passed": true,
       "verified": true,
-      "recordedAt": "2026-12-06T08:08:27.628Z"
+      "correctnessEvidence": {
+        "topProductVisible": true,
+        "novRevenueVisible": true,
+        "workflowId": "89c1f991-c0f0-4ec2-8811-ca0539d94028",
+        "workflowStatus": "COMPLETED",
+        "verificationStatus": "PASSED"
+      },
+      "recordedAt": "2026-12-06T10:08:29.254Z"
     }
   ]
 }

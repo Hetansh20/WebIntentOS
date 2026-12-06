@@ -9,7 +9,7 @@ export class BenchmarksController {
     try {
       if (!req.auth) throw new AppError(401, "AUTH_UNAUTHENTICATED", "Authentication required.");
       const data = this.service.getLatestReport(req.auth);
-      res.status(200).json({ ok: true, data });
+      res.status(200).json({ ok: true, correlationId: req.correlationId, data });
     } catch (err) {
       next(err);
     }

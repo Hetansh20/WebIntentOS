@@ -188,7 +188,11 @@ async function main() {
   const eval06 = cases.find((c) => c.id === "eval-06")!;
 
   let activeSample: ProviderIntentOutput = eval01.providerSample;
-  const aiConfig = parseAiEnv({ AI_ENABLED: "true", GEMINI_API_KEY: "test_only_key_1234" });
+  const aiConfig = parseAiEnv({
+    AI_ENABLED: "true",
+    GEMINI_API_KEY: "test_only_key_1234",
+    AI_RATE_LIMIT_MAX: "500",
+  });
   const fakeProvider: IntentProvider = {
     providerId: "fake-browser-acceptance",
     modelId: "fake-gemini-2.5-flash",
@@ -202,6 +206,7 @@ async function main() {
   };
 
   const app = createApp({
+    rateLimitMax: 2000,
     auth: {
       authConfig: AUTH_CFG,
       authStore: new AuthRepository(prisma),
@@ -466,6 +471,9 @@ async function main() {
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "07-workflow-history.png") });
     await page.goto(`http://127.0.0.1:${uiPort}/app/audit`, { waitUntil: "networkidle" });
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "08-audit-logs.png") });
+    await page.goto(`http://127.0.0.1:${uiPort}/app/benchmarks`, { waitUntil: "networkidle" });
+    await page.getByText(/Scenario Breakdown/i).waitFor({ state: "visible" });
+    await page.screenshot({ path: path.join(EVIDENCE_DIR, "08b-benchmark-lab.png") });
 
     // Responsive check across 5 viewports
     for (const vp of [

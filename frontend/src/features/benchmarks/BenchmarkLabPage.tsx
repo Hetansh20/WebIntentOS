@@ -131,6 +131,19 @@ export function BenchmarkLabPage() {
         </Card>
       ) : (
         <>
+          <Card>
+            <CardContent className="space-y-1 p-4 text-sm">
+              <div className="font-medium text-foreground">
+                Methodology &amp; Provenance ({report.applicationVersion})
+              </div>
+              <p className="text-muted">
+                Provider: <span className="text-foreground">{report.environment.providerMode}</span>{" "}
+                · Browser: <span className="text-foreground">{report.environment.browser}</span> ·
+                Measured: <span className="text-foreground">{report.generatedAt}</span>
+              </p>
+              <p className="text-xs text-muted">{report.supersededNotice}</p>
+            </CardContent>
+          </Card>
           <div className="grid gap-4 md:grid-cols-3">
             <Card>
               <CardHeader className="pb-2">
@@ -198,19 +211,30 @@ export function BenchmarkLabPage() {
                 <thead className="border-b border-border/60 text-xs text-muted">
                   <tr>
                     <th className="py-2 pr-4">Scenario</th>
+                    <th className="py-2 pr-4">Comparable</th>
                     <th className="py-2 pr-4">Manual Median (ms)</th>
                     <th className="py-2 pr-4">Intent Median (ms)</th>
+                    <th className="py-2 pr-4">Time Delta</th>
                     <th className="py-2 pr-4">Manual Interactions</th>
                     <th className="py-2 pr-4">Intent Interactions</th>
-                    <th className="py-2 pr-4">Reduction</th>
+                    <th className="py-2 pr-4">Interaction Reduction</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/40">
                   {report.scenarios.map((s) => (
                     <tr key={s.scenarioId}>
                       <td className="py-2 pr-4 font-medium">{s.scenarioName}</td>
+                      <td className="py-2 pr-4 text-xs">
+                        {s.comparable ? "Comparable" : "Non-Comparable"}
+                      </td>
                       <td className="py-2 pr-4 font-mono">{s.manualMedianMs.toFixed(0)}</td>
                       <td className="py-2 pr-4 font-mono">{s.intentMedianMs.toFixed(0)}</td>
+                      <td
+                        className={`py-2 pr-4 font-mono ${s.timeReductionPct >= 0 ? "text-emerald-400" : "text-amber-400"}`}
+                      >
+                        {s.timeReductionPct >= 0 ? "-" : "+"}
+                        {Math.abs(s.timeReductionPct).toFixed(1)}%
+                      </td>
                       <td className="py-2 pr-4 font-mono">{s.manualMedianInteractions}</td>
                       <td className="py-2 pr-4 font-mono">{s.intentMedianInteractions}</td>
                       <td className="py-2 pr-4 font-mono text-emerald-400">

@@ -23,7 +23,7 @@ export class SavedObjectivesController {
         page: parsed.data.page,
         limit: parsed.data.limit,
       });
-      res.status(200).json({ ok: true, data });
+      res.status(200).json({ ok: true, correlationId: req.correlationId, data });
     } catch (err) {
       next(err);
     }
@@ -39,7 +39,7 @@ export class SavedObjectivesController {
         });
       }
       const data = await this.service.create({ actor: req.auth, input: parsed.data });
-      res.status(201).json({ ok: true, data });
+      res.status(201).json({ ok: true, correlationId: req.correlationId, data });
     } catch (err) {
       next(err);
     }
@@ -61,7 +61,7 @@ export class SavedObjectivesController {
         id: id.data,
         input: parsed.data,
       });
-      res.status(200).json({ ok: true, data });
+      res.status(200).json({ ok: true, correlationId: req.correlationId, data });
     } catch (err) {
       next(err);
     }
@@ -73,7 +73,7 @@ export class SavedObjectivesController {
       const id = uuidSchema.safeParse(req.params.id);
       if (!id.success) throw new AppError(400, "VALIDATION_ERROR", "Invalid objective ID.");
       const data = await this.service.remove({ actor: req.auth, id: id.data });
-      res.status(200).json({ ok: true, data });
+      res.status(200).json({ ok: true, correlationId: req.correlationId, data });
     } catch (err) {
       next(err);
     }

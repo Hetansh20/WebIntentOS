@@ -36,6 +36,9 @@ const SEC_TEST_AUTH_CONFIG: AuthEnvConfig = {
 async function cleanAllTables(): Promise<void> {
   const prisma = getPrismaClient();
   await prisma.auditLog.deleteMany();
+  await prisma.workflowStepVerification.deleteMany();
+  await prisma.workflowVerification.deleteMany();
+  await prisma.workflowRecoveryAttempt.deleteMany();
   await prisma.workflowStepAttempt.deleteMany();
   await prisma.workflowExecution.deleteMany();
   await prisma.workflowApproval.deleteMany();

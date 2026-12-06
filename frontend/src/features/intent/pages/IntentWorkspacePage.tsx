@@ -435,8 +435,8 @@ function IntentWorkspaceContent() {
           What would you like to accomplish?
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-400">
-          Describe a business objective. IntentFlow understands it, builds a workflow, executes
-          authorized actions and verifies the result.
+          Describe your business objective. IntentFlow builds an authorized workflow, executes the
+          required actions and independently verifies the result.
         </p>
       </div>
 
@@ -511,6 +511,18 @@ function IntentWorkspaceContent() {
                     </div>
                     <div className="font-medium text-slate-100">{scenario.title}</div>
                     <div className="mt-1 text-xs text-slate-400">{scenario.expectedOutcome}</div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {scenario.requiresApproval ? (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                          Human Approval
+                        </span>
+                      ) : null}
+                      {scenario.requiresClarification ? (
+                        <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                          Guided Clarification
+                        </span>
+                      ) : null}
+                    </div>
                   </button>
                 ),
               )}
