@@ -9,12 +9,21 @@ import { seedSales } from "../prisma/seed/sales.seed.js";
 import { createApp } from "../src/app.js";
 import { parseAiEnv, type AuthEnvConfig } from "../src/config/env.js";
 import { closeDatabase, getPrismaClient, initDatabasePool } from "../src/database/client.js";
+import { benchmarkValuesEqual } from "../src/modules/benchmarks/benchmark-equality.js";
 import {
   assertConnectedTestDatabaseIdentity,
   assertSafeTestDatabaseUrl,
 } from "../src/database/test-db-guard.js";
 import { createIntentProviderFromEnv } from "../src/engines/intent/providers/provider.factory.js";
+import type { IntentProvider } from "../src/engines/intent/providers/intent-provider.js";
 import { FixedReferenceClock } from "../src/engines/intent/reference-clock.js";
+import { buildPrismaTimestampFilter, resolveDateWindow } from "../src/business/date-range.js";
+import {
+  computePercentageChange,
+  decimalToPaise,
+  paiseToInrString,
+  signedPaiseToDeltaString,
+} from "../src/business/money.js";
 import { AuthRepository } from "../src/modules/auth/auth.repository.js";
 import { PasswordService } from "../src/security/password.service.js";
 
@@ -82,6 +91,146 @@ function startStaticAndProxyServer(apiPort: number, uiPort: number): Promise<htt
   return new Promise((resolve) => server.listen(uiPort, "127.0.0.1", () => resolve(server)));
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+async function buildSalesPeriodOracle(from: string, to: string) {
+  const prisma = getPrismaClient();
+  const window = resolveDateWindow({ from, to });
+  const placedAt = buildPrismaTimestampFilter(window);
+  const orders = await prisma.order.findMany({
+    where: {
+      status: { in: ["CONFIRMED", "FULFILLED"] },
+      payments: { some: { status: "SUCCEEDED" } },
+      ...(placedAt ? { placedAt } : {}),
+    },
+    select: {
+      id: true,
+      totalInr: true,
+      items: {
+        select: {
+          quantity: true,
+          lineTotalInr: true,
+          product: {
+            select: {
+              id: true,
+              sku: true,
+              name: true,
+              category: { select: { slug: true, name: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  const revenuePaise = orders.reduce((sum, order) => sum + decimalToPaise(order.totalInr), 0);
+  const unitsSold = orders.reduce(
+    (sum, order) => sum + order.items.reduce((units, item) => units + item.quantity, 0),
+    0,
+  );
+  const productTotals = new Map<
+    string,
+    {
+      productId: string;
+      sku: string;
+      name: string;
+      categorySlug: string;
+      categoryName: string;
+      unitsSold: number;
+      revenuePaise: number;
+      orderIds: Set<string>;
+    }
+  >();
+  for (const order of orders) {
+    for (const item of order.items) {
+      const current = productTotals.get(item.product.id) ?? {
+        productId: item.product.id,
+        sku: item.product.sku,
+        name: item.product.name,
+        categorySlug: item.product.category.slug,
+        categoryName: item.product.category.name,
+        unitsSold: 0,
+        revenuePaise: 0,
+        orderIds: new Set<string>(),
+      };
+      current.unitsSold += item.quantity;
+      current.revenuePaise += decimalToPaise(item.lineTotalInr);
+      current.orderIds.add(order.id);
+      productTotals.set(item.product.id, current);
+    }
+  }
+  const topProducts = [...productTotals.values()]
+    .sort(
+      (a, b) =>
+        b.revenuePaise - a.revenuePaise || b.unitsSold - a.unitsSold || a.sku.localeCompare(b.sku),
+    )
+    .slice(0, 5)
+    .map((item, index) => ({
+      rank: index + 1,
+      productId: item.productId,
+      sku: item.sku,
+      name: item.name,
+      categorySlug: item.categorySlug,
+      categoryName: item.categoryName,
+      unitsSold: item.unitsSold,
+      orderCount: item.orderIds.size,
+      revenueInr: paiseToInrString(item.revenuePaise),
+    }));
+  return {
+    from: window.from?.toISOString() ?? null,
+    to: window.to?.toISOString() ?? null,
+    qualifyingOrderCount: orders.length,
+    unitsSold,
+    netRevenueInr: paiseToInrString(revenuePaise),
+    averageOrderValueInr: paiseToInrString(
+      orders.length > 0 ? Math.round(revenuePaise / orders.length) : 0,
+    ),
+    revenuePaise,
+    topProducts,
+  };
+}
+
+async function verifySalesComparison(payload: unknown): Promise<boolean> {
+  const expectedA = await buildSalesPeriodOracle("2026-10-01", "2026-10-31");
+  const expectedB = await buildSalesPeriodOracle("2026-11-01", "2026-11-30");
+  const root = asRecord(payload);
+  const data = asRecord(root?.data) ?? root;
+  const periodA = asRecord(data?.periodA);
+  const periodB = asRecord(data?.periodB);
+  const delta = asRecord(data?.delta);
+  const expectedDelta = {
+    absoluteRevenueDifferenceInr: signedPaiseToDeltaString(
+      expectedB.revenuePaise - expectedA.revenuePaise,
+    ),
+    percentageChange: computePercentageChange(expectedB.revenuePaise, expectedA.revenuePaise),
+    percentageChangeAvailable: expectedA.revenuePaise !== 0,
+    orderCountDifference: expectedB.qualifyingOrderCount - expectedA.qualifyingOrderCount,
+    unitsSoldDifference: expectedB.unitsSold - expectedA.unitsSold,
+  };
+  const periodMatches = (
+    actual: Record<string, unknown> | null,
+    expected: Awaited<ReturnType<typeof buildSalesPeriodOracle>>,
+    label: string,
+  ) =>
+    actual?.label === label &&
+    actual.from === expected.from &&
+    actual.to === expected.to &&
+    actual.qualifyingOrderCount === expected.qualifyingOrderCount &&
+    actual.unitsSold === expected.unitsSold &&
+    actual.netRevenueInr === expected.netRevenueInr &&
+    actual.averageOrderValueInr === expected.averageOrderValueInr;
+  return (
+    data?.rankingMetric === "NET_REVENUE_DESC_UNITS_DESC_SKU_ASC" &&
+    periodMatches(periodA, expectedA, "Period A") &&
+    periodMatches(periodB, expectedB, "Period B") &&
+    benchmarkValuesEqual(delta, expectedDelta) &&
+    benchmarkValuesEqual(data?.topProductsInPeriodB, expectedB.topProducts)
+  );
+}
+
 async function main() {
   fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   const aiConfig = parseAiEnv(process.env);
@@ -95,7 +244,27 @@ async function main() {
     );
     process.exit(1);
   }
-  const liveProvider = createIntentProviderFromEnv(aiConfig);
+  const provider = createIntentProviderFromEnv(aiConfig);
+  const providerInvocations: Array<{
+    invocationId: string;
+    userObjective: string;
+    providerId: string;
+    modelId: string;
+  }> = [];
+  const liveProvider: IntentProvider = {
+    providerId: provider.providerId,
+    modelId: provider.modelId,
+    interpret: async (request, options) => {
+      const invocation = {
+        invocationId: `live-gemini-${providerInvocations.length + 1}`,
+        userObjective: request.userObjective,
+        providerId: provider.providerId,
+        modelId: provider.modelId,
+      };
+      providerInvocations.push(invocation);
+      return provider.interpret(request, options);
+    },
+  };
   const verifiedTarget = assertSafeTestDatabaseUrl({
     testDatabaseUrl: process.env.TEST_DATABASE_URL,
     devDatabaseUrl: process.env.DATABASE_URL,
@@ -138,7 +307,7 @@ async function main() {
   const roleIds = new Map(roles.map((r) => [r.name, r.id]));
   const adminPass = "AdminPass123!";
   const adminHash = await passwordService.hash(adminPass);
-  await prisma.user.upsert({
+  const adminUser = await prisma.user.upsert({
     where: { email: "admin@intentflow.demo" },
     update: { passwordHash: adminHash, roleId: roleIds.get("ADMIN")!, isActive: true },
     create: {
@@ -176,9 +345,10 @@ async function main() {
     await page.waitForURL(/\/app/, { waitUntil: "commit", timeout: 15_000 });
 
     await page.goto(`http://127.0.0.1:${uiPort}/app/intent`, { waitUntil: "networkidle" });
-    await page
-      .getByLabel(/natural-language objective/i)
-      .fill("Compare November 2026 sales with October 2026 and show the top five products.");
+    const objective =
+      "Compare November 2026 sales with October 2026 and show the five best-selling products.";
+    const trialStartedAt = new Date();
+    await page.getByLabel(/natural-language objective/i).fill(objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
 
     await page
@@ -187,18 +357,79 @@ async function main() {
     await page.getByRole("button", { name: /execute workflow/i }).click();
     await page.getByTestId("verification-panel").waitFor({ state: "visible", timeout: 15_000 });
     await page.getByText("PASSED").first().waitFor({ state: "visible", timeout: 10_000 });
+
+    const workflows = await prisma.workflow.findMany({
+      where: {
+        ownerUserId: adminUser.id,
+        rawObjective: objective,
+        createdAt: { gte: trialStartedAt },
+      },
+      include: { steps: true, verifications: true },
+    });
+    if (workflows.length !== 1) {
+      throw new Error(`Expected one actor/objective-bound workflow, found ${workflows.length}.`);
+    }
+    const wf = workflows[0]!;
+    const verification = wf.verifications.sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+    )[0];
+    const requiredGoals =
+      verification && Array.isArray(verification.requiredGoalsJson)
+        ? verification.requiredGoalsJson.filter((goal): goal is string => typeof goal === "string")
+        : [];
+    const verifiedGoals =
+      verification && Array.isArray(verification.verifiedGoalsJson)
+        ? verification.verifiedGoalsJson.filter((goal): goal is string => typeof goal === "string")
+        : [];
+    const coverageVerified =
+      verification !== undefined &&
+      verification.allMandatoryGoalsSatisfied &&
+      requiredGoals.length > 0 &&
+      benchmarkValuesEqual([...requiredGoals].sort(), [...verifiedGoals].sort());
+    const providerInvocation = providerInvocations.length === 1 ? providerInvocations[0] : null;
+    if (
+      !providerInvocation ||
+      providerInvocation.userObjective !== objective ||
+      wf.ownerUserId !== adminUser.id ||
+      wf.rawObjective !== objective ||
+      wf.status !== "COMPLETED" ||
+      wf.verificationStatus !== "PASSED" ||
+      verification?.status !== "PASSED" ||
+      !coverageVerified
+    ) {
+      throw new Error(
+        "Live Gemini workflow did not satisfy actor, completion, and goal coverage checks.",
+      );
+    }
+    const salesComparisonStep = wf.steps.find((step) => step.actionId === "sales.compare");
+    const salesOraclePassed = await verifySalesComparison(salesComparisonStep?.outputJson);
+    if (!salesOraclePassed) {
+      throw new Error("Live Gemini sales comparison did not match the PostgreSQL oracle.");
+    }
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "live-gemini-scenario04.png") });
 
-    const wf = await prisma.workflow.findFirstOrThrow({ orderBy: { createdAt: "desc" } });
     const auditCount = await prisma.auditLog.count({ where: { workflowId: wf.id } });
+    if (auditCount === 0) {
+      throw new Error("Live Gemini workflow has no persisted audit events.");
+    }
     console.log(
       JSON.stringify(
         {
           ok: true,
-          model: aiConfig.geminiModel,
+          model: providerInvocation.modelId,
+          providerId: providerInvocation.providerId,
+          providerInvocationId: providerInvocation.invocationId,
+          providerObjective: providerInvocation.userObjective,
+          actorUserId: adminUser.id,
+          objective,
           workflowId: wf.id,
           status: wf.status,
           verificationStatus: wf.verificationStatus,
+          verificationRunStatus: verification.status,
+          allMandatoryGoalsSatisfied: verification.allMandatoryGoalsSatisfied,
+          requiredGoals,
+          verifiedGoals,
+          salesOraclePassed,
           auditCount,
         },
         null,

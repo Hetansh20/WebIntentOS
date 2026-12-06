@@ -63,7 +63,11 @@ export class WorkflowHistoryRepository {
         approvals: { orderBy: [{ createdAt: "desc" }], take: 50 },
         clarifications: { orderBy: [{ createdAt: "desc" }], take: 50 },
         recoveryAttempts: { orderBy: [{ createdAt: "desc" }], take: 50 },
-        verifications: { orderBy: [{ createdAt: "desc" }], take: 20 },
+        verifications: {
+          orderBy: [{ createdAt: "desc" }],
+          take: 20,
+          include: { checks: { orderBy: [{ createdAt: "asc" }], take: 100 } },
+        },
         reports: { orderBy: [{ createdAt: "desc" }], take: 50 },
         auditLogs: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 200 },
       },

@@ -11,9 +11,9 @@ Last Updated: 2026-12-06
 | **Project Name** | IntentFlow (*From human intent to verified action*) |
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
 | **Submission Deadline** | 2026-12-08 (end of day IST) |
-| **Current Phase** | `15` — Final Pre-Deployment Corrective Remediation (`IF-089`–`IF-096`) & Product Acceptance |
-| **Phase Status** | `COMPLETE — GATES A, B, AND C PASSED (CONDITIONAL GO FOR LIVE EXTERNAL AI QUOTA; GO FOR PHASE 16)` |
-| **Application Implementation** | `PHASES 01–15 COMPLETE (179 unit/component tests; 14 PostgreSQL integration suites; 24/24 Playwright benchmark trials; 7/7 canonical browser scenarios)` |
+| **Current Phase** | `15` — Final Pre-Deployment Corrective Remediation (`IF-089`–`IF-101`, with IF-096 reverified) & Product Acceptance |
+| **Phase Status** | `COMPLETE — REMEDIATION GATES PASS; CONDITIONAL GO FOR PRODUCT RELEASE (NFR-012 TARGET UNMET; MULTI-CALL GEMINI QUOTA UNVERIFIED)` |
+| **Application Implementation** | `PHASES 01–15 COMPLETE (196 unit/component tests; 14 PostgreSQL integration suites / 60 tests; 24/24 benchmark trials; 7/7 canonical browser scenarios plus rejection)` |
 | **Next Phase** | `16` — Deployment and DevOps (awaiting explicit authorization) |
 | **Ready for Phase 01** | `COMPLETE` |
 | **Ready for Phase 02** | `COMPLETE` |
@@ -29,7 +29,7 @@ Last Updated: 2026-12-06
 | **Ready for Phase 13** | `COMPLETE — GO` |
 | **Ready for Phase 14** | `COMPLETE` |
 | **Ready for Phase 15** | `COMPLETE` |
-| **Ready for Phase 16** | `YES — upon explicit user authorization` |
+| **Ready for Phase 16** | `CONDITIONAL — explicit user authorization required; release acceptance awaits NFR-012 efficiency target and multi-call AI quota evidence` |
 
 ---
 
@@ -52,7 +52,7 @@ Last Updated: 2026-12-06
 | 12 | Audit and workflow history | P0 | `COMPLETE` | [PHASE_12_REPORT.md](docs/phases/PHASE_12_REPORT.md) |
 | 13 | Intent Workspace and visualization | P0 | `COMPLETE` | [PHASE_13_REPORT.md](docs/phases/PHASE_13_REPORT.md) / [PHASE_13_FINAL_CORRECTIONS.md](docs/phases/PHASE_13_FINAL_CORRECTIONS.md) |
 | 14 | Advanced competitive features | P1 | `COMPLETE` | [PHASE_14_REPORT.md](docs/phases/PHASE_14_REPORT.md) / [PHASE_14_VERIFICATION_REPORT.md](docs/phases/PHASE_14_VERIFICATION_REPORT.md) |
-| 15 | Testing, security and benchmarking | P0 | `COMPLETE` | [PHASE_15_REPORT.md](docs/phases/PHASE_15_REPORT.md) / [PHASE_15_VERIFICATION_REPORT.md](docs/phases/PHASE_15_VERIFICATION_REPORT.md) |
+| 15 | Testing, security and benchmarking | P0 | `COMPLETE — REMEDIATION GATES PASS; PRODUCT ACCEPTANCE CONDITIONAL` | [PHASE_15_REPORT.md](docs/phases/PHASE_15_REPORT.md) / [PHASE_15_VERIFICATION_REPORT.md](docs/phases/PHASE_15_VERIFICATION_REPORT.md) / [PHASE_15_FINAL_REMEDIATION_REPORT.md](docs/phases/PHASE_15_FINAL_REMEDIATION_REPORT.md) |
 | 16 | Deployment and DevOps | P0 | `NOT STARTED` | — |
 | 17 | Documentation and final submission | P0 | `NOT STARTED` | — |
 
@@ -135,7 +135,9 @@ Last Updated: 2026-12-06
 - **Scoped Override Maintenance (`ADR-005`)**: Root `package.json` includes `"@prisma/config": { "effect": "3.22.6" }` until Prisma 7.x updates its upstream `effect` pin (`npm audit` and `npm audit --omit=dev` both currently report `0` vulnerabilities).
 - **Host Port `5432` Occupied**: An unrelated host `postgres` process occupies `5432`; IntentFlow Docker PostgreSQL runs cleanly on `127.0.0.1:5433->5432` per local `.env` / `backend/.env`.
 - **Timeline Compression**: Remaining time until the `2026-12-06` submission deadline is ~4 days; strict adherence to P0 vertical slice delivery before P1 features is critical.
-- **External Dependencies Deferred**: Gemini API key, managed PostgreSQL host, and backend Node.js hosting provider are not yet provisioned (to be configured in Phase 07/16 without committing secrets).
+- **External AI Quota**: One live Gemini browser workflow passed; an earlier eight-call smoke was rate-limited after `1/8` valid responses. Multi-call quota resilience remains unverified.
+- **Benchmark Target**: The final four-scenario run passed `24/24` trials but measured `9.5%` aggregate interaction reduction, below the `NFR-012` target of `70%`; do not claim the target is met.
+- **Deployment Dependencies Deferred**: Managed PostgreSQL host and backend Node.js hosting provider remain unprovisioned for Phase 16. No deployment has been started.
 
 ---
 

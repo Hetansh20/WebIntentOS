@@ -1,27 +1,25 @@
 # Live Gemini Acceptance Report
 
-## Environment Configuration
-- `AI_PROVIDER`: `gemini`
-- `GEMINI_MODEL`: `gemini-2.5-flash`
-- `GEMINI_API_KEY`: Configured privately in `backend/.env` (never logged or exposed).
-- Default `.env` state: `AI_ENABLED=false` (override `AI_ENABLED=true` passed in process environment only for bounded live tests).
+## Environment
 
-## Observed Live Provider Results
+- Provider: `gemini`
+- Model: `gemini-2.5-flash`
+- API key: configured privately in `backend/.env`; never logged or exposed.
+- Persisted default: `AI_ENABLED=false`. The bounded live run enabled AI only in its process environment.
+- Database: guarded isolated PostgreSQL `intentflow_test`; the runner checked the connected database identity before fixture setup.
 
-1. **Bounded Live Provider Smoke (`npm run ai:smoke` with `AI_ENABLED=true`)**:
-   - **Model**: `gemini-2.5-flash`
-   - **Provider Calls**: `8`
-   - **Result**: `1/8` passed (`eval-02` `INVENTORY_REPLENISHMENT`: `READY_FOR_PLANNING`, `latencyMs: 1651`, `promptTokens: 2035`, `outputTokens: 352`, `totalTokens: 2387`).
-   - **Quota/Rate-Limit Observation**: Remaining `7/8` rapid consecutive calls returned `AI_PROVIDER_UNAVAILABLE` due to free-tier RPM/quota limits.
+## Final Live Browser Workflow
 
-2. **Genuine Live Gemini Browser Workflow (`backend/tests/live-gemini-browser.ts` with `AI_ENABLED=true`)**:
-   - **Scenario**: Scenario 04 (`"Compare November 2026 sales with October 2026 and show the top five products."`)
-   - **External Provider Calls**: `1` (`providerId: "gemini"`, `modelId: "gemini-2.5-flash"`, `promptVersion: "intent-interpreter.v2"`, `latencyMs: 3009`, `tokenUsage: { promptTokens: 2033, outputTokens: 404, totalTokens: 2437 }`).
-   - **Execution & Verification**: Planned (`totalCost: 8`), executed, and independently verified (`status: "COMPLETED"`, `verificationStatus: "PASSED"`, `auditCount: 6`).
-   - **Screenshot Evidence**: `docs/evidence/phase15/live-gemini-scenario04.png`.
+- **Scenario**: Scenario 04 — “Compare November 2026 sales with October 2026 and show the five best-selling products.”
+- **Provider invocation**: Exactly one invocation, bound to the exact submitted objective; provider `gemini`, model `gemini-2.5-flash`.
+- **Workflow result**: `COMPLETED`; persisted verification run `PASSED`; all mandatory goals were covered by the verified goals; six workflow audit events were present.
+- **Independent result oracle**: The exact October/November totals, delta, ranking metric, and ranked November top five matched a separate PostgreSQL-derived calculation.
+- **Evidence**: [live-gemini-scenario04.png](evidence/phase15/live-gemini-scenario04.png).
 
-3. **Live E2E Multi-Call Smoke (`npm run ai:smoke:e2e`)**:
-   - **Status**: `NOT RUN` (skipped after `ai:smoke` hit free-tier RPM limits and `live-gemini-browser.ts` succeeded end-to-end, to preserve free-tier quota).
+## Quota and Readiness
 
-## Live AI Readiness Classification
-- **Live AI Demonstration Ready**: `CONDITIONAL` — Single-workflow live Gemini interpretation, planning, execution, and verification succeeded end-to-end; rapid multi-call bursts are subject to free-tier Gemini API RPM/quota limits.
+- A previous bounded eight-call smoke run produced `1/8` valid interpretations; the remaining calls were rate-limited with `AI_PROVIDER_UNAVAILABLE` on the configured free tier.
+- The final single-call browser workflow succeeded. A multi-call live smoke was not rerun, so multi-call availability and sustained quota remain unverified.
+- **Live AI demonstration readiness: CONDITIONAL** — one real end-to-end workflow is verified; provider quota resilience is not.
+
+The report establishes only the single scenario and invocation above. It does not claim general intent accuracy, production availability, or benchmark latency for live Gemini.

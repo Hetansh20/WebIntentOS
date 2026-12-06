@@ -15,9 +15,23 @@ import {
 import { seedCatalog } from "../prisma/seed/catalog.seed.js";
 import { seedRbac } from "../prisma/seed/rbac.seed.js";
 import { seedSales } from "../prisma/seed/sales.seed.js";
+import {
+  computeSha256Hex,
+  parseCsvRecords,
+  serializeToCsv,
+  type CsvColumnDef,
+} from "../src/business/csv.js";
+import { buildPrismaTimestampFilter, resolveDateWindow } from "../src/business/date-range.js";
+import {
+  computePercentageChange,
+  decimalToPaise,
+  paiseToInrString,
+  signedPaiseToDeltaString,
+} from "../src/business/money.js";
 import { createApp } from "../src/app.js";
 import { parseAiEnv, type AuthEnvConfig } from "../src/config/env.js";
 import { closeDatabase, getPrismaClient, initDatabasePool } from "../src/database/client.js";
+import { benchmarkValuesEqual } from "../src/modules/benchmarks/benchmark-equality.js";
 import {
   assertConnectedTestDatabaseIdentity,
   assertSafeTestDatabaseUrl,
@@ -34,6 +48,26 @@ const FRONTEND_DIST = path.resolve(process.cwd(), "..", "frontend", "dist");
 const BENCHMARK_DIR = path.resolve(process.cwd(), "..", "docs", "benchmarks");
 const TRIALS_PER_METHOD = 3;
 const REFERENCE_CLOCK_ISO = "2026-12-02T12:00:00.000Z";
+const PAYMENT_WINDOW_START_ISO = "2026-11-25T12:00:00.000Z";
+const PAYMENT_WINDOW_END_ISO = REFERENCE_CLOCK_ISO;
+const EXPECTED_PAYMENT_REFS = [
+  "PAY-2026-0391",
+  "PAY-2026-0392",
+  "PAY-2026-0393",
+  "PAY-2026-0394",
+  "PAY-2026-0395",
+  "PAY-2026-0396",
+  "PAY-2026-0397",
+  "PAY-2026-0398",
+].sort();
+const EXPECTED_PAYMENT_TOTAL_PAISE = 7_379_400;
+const EXPECTED_PAYMENT_BREAKDOWN = [
+  { failureCode: "AUTHENTICATION_FAILED", count: 1, totalAmountPaise: 720_000 },
+  { failureCode: "BANK_DECLINED", count: 2, totalAmountPaise: 2_100_000 },
+  { failureCode: "GATEWAY_TIMEOUT", count: 2, totalAmountPaise: 1_429_900 },
+  { failureCode: "INSUFFICIENT_FUNDS", count: 2, totalAmountPaise: 2_499_500 },
+  { failureCode: "NETWORK_ERROR", count: 1, totalAmountPaise: 630_000 },
+];
 
 const AUTH_CFG: AuthEnvConfig = {
   jwtSecret: "phase15_benchmark_jwt_secret_32plus_chars",
@@ -116,6 +150,666 @@ function median(values: number[]): number {
   const mid = Math.floor(sorted.length / 2);
   if (sorted.length % 2 === 1) return sorted[mid] ?? 0;
   return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function normalizePaymentRefs(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => asRecord(item)?.paymentRef)
+    .filter((paymentRef): paymentRef is string => typeof paymentRef === "string")
+    .sort();
+}
+
+function normalizePaymentBreakdown(value: unknown): Array<{
+  failureCode: string;
+  count: number;
+  totalAmountPaise: number;
+}> {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const row = asRecord(item);
+      if (
+        !row ||
+        typeof row.failureCode !== "string" ||
+        typeof row.count !== "number" ||
+        typeof row.totalAmountInr !== "string"
+      ) {
+        return null;
+      }
+      return {
+        failureCode: row.failureCode,
+        count: row.count,
+        totalAmountPaise: decimalToPaise(row.totalAmountInr),
+      };
+    })
+    .filter(
+      (row): row is { failureCode: string; count: number; totalAmountPaise: number } =>
+        row !== null,
+    )
+    .sort((a, b) => a.failureCode.localeCompare(b.failureCode));
+}
+
+function readPaymentAnalysis(payload: unknown): {
+  paymentRefs: string[];
+  totalCount: number;
+  totalPaise: number;
+  breakdown: Array<{ failureCode: string; count: number; totalAmountPaise: number }>;
+  from: string | null;
+  to: string | null;
+  amountOperator: string;
+  thresholdAmountInr: string;
+} | null {
+  const root = asRecord(payload);
+  const data = asRecord(root?.data) ?? root;
+  const summary = asRecord(data?.summary);
+  const filters = asRecord(data?.appliedFilters);
+  if (
+    !summary ||
+    !filters ||
+    typeof summary.totalFailedPayments !== "number" ||
+    typeof summary.totalFailedAmountInr !== "string" ||
+    typeof filters.amountOperator !== "string" ||
+    typeof filters.thresholdAmountInr !== "string"
+  ) {
+    return null;
+  }
+  return {
+    paymentRefs: normalizePaymentRefs(data.items),
+    totalCount: summary.totalFailedPayments,
+    totalPaise: decimalToPaise(summary.totalFailedAmountInr),
+    breakdown: normalizePaymentBreakdown(data.failureBreakdown),
+    from: typeof filters.from === "string" ? filters.from : null,
+    to: typeof filters.to === "string" ? filters.to : null,
+    amountOperator: filters.amountOperator,
+    thresholdAmountInr: filters.thresholdAmountInr,
+  };
+}
+
+function normalizeDatabasePaymentBreakdown(
+  rows: Array<{ failureCode: string | null; amountInr: { toString(): string } }>,
+): Array<{ failureCode: string; count: number; totalAmountPaise: number }> {
+  const grouped = new Map<string, { count: number; totalAmountPaise: number }>();
+  for (const row of rows) {
+    const failureCode = row.failureCode ?? "UNKNOWN";
+    const value = grouped.get(failureCode) ?? { count: 0, totalAmountPaise: 0 };
+    value.count += 1;
+    value.totalAmountPaise += decimalToPaise(row.amountInr);
+    grouped.set(failureCode, value);
+  }
+  return [...grouped.entries()]
+    .map(([failureCode, value]) => ({ failureCode, ...value }))
+    .sort((a, b) => a.failureCode.localeCompare(b.failureCode));
+}
+
+function sameStringSet(left: unknown, right: unknown): boolean {
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length === 0) return false;
+  const leftValues = left.filter((value): value is string => typeof value === "string");
+  const rightValues = right.filter((value): value is string => typeof value === "string");
+  return (
+    leftValues.length === left.length &&
+    rightValues.length === right.length &&
+    leftValues.length === rightValues.length &&
+    leftValues.every((value) => rightValues.includes(value))
+  );
+}
+
+function csvPaymentEvidence(csvText: string): {
+  paymentRefs: string[];
+  totalPaise: number;
+  breakdown: Array<{ failureCode: string; count: number; totalAmountPaise: number }>;
+} {
+  const records = parseCsvRecords(csvText);
+  const header = records[0] ?? [];
+  const paymentRefIndex = header.indexOf("Payment Reference");
+  const amountIndex = header.indexOf("Amount INR");
+  const failureCodeIndex = header.indexOf("Failure Code");
+  if (paymentRefIndex < 0 || amountIndex < 0 || failureCodeIndex < 0) {
+    throw new Error("Downloaded failed-payments CSV is missing required columns.");
+  }
+  const refs: string[] = [];
+  let totalPaise = 0;
+  const grouped = new Map<string, { count: number; totalAmountPaise: number }>();
+  for (const record of records.slice(1)) {
+    const paymentRef = record[paymentRefIndex];
+    const amount = record[amountIndex];
+    const failureCode = record[failureCodeIndex];
+    if (!paymentRef || !amount || !failureCode) {
+      throw new Error("Downloaded failed-payments CSV contains an incomplete payment row.");
+    }
+    const amountPaise = decimalToPaise(amount);
+    refs.push(paymentRef);
+    totalPaise += amountPaise;
+    const existing = grouped.get(failureCode) ?? { count: 0, totalAmountPaise: 0 };
+    existing.count += 1;
+    existing.totalAmountPaise += amountPaise;
+    grouped.set(failureCode, existing);
+  }
+  return {
+    paymentRefs: refs.sort(),
+    totalPaise,
+    breakdown: [...grouped.entries()]
+      .map(([failureCode, values]) => ({ failureCode, ...values }))
+      .sort((a, b) => a.failureCode.localeCompare(b.failureCode)),
+  };
+}
+
+type InventoryOracleRow = {
+  sku: string;
+  supplierId: string;
+  supplierCode: string;
+  active: boolean;
+  quantityOnHand: number;
+  reservedQuantity: number;
+  available: number;
+  version: number;
+};
+
+async function readInventoryOracleSnapshot(): Promise<InventoryOracleRow[]> {
+  const rows = await getPrismaClient().inventory.findMany({
+    include: {
+      product: {
+        select: {
+          sku: true,
+          isActive: true,
+          defaultSupplierId: true,
+          defaultSupplier: { select: { code: true } },
+        },
+      },
+    },
+    orderBy: { product: { sku: "asc" } },
+  });
+  return rows.map((row) => ({
+    sku: row.product.sku,
+    supplierId: row.product.defaultSupplierId,
+    supplierCode: row.product.defaultSupplier.code,
+    active: row.product.isActive,
+    quantityOnHand: row.quantityOnHand,
+    reservedQuantity: row.reservedQuantity,
+    available: Math.max(0, row.quantityOnHand - row.reservedQuantity),
+    version: row.version,
+  }));
+}
+
+async function verifyPurchaseOrderOracle(params: {
+  actorUserId: string;
+  objective: string;
+  workflowId: string | null;
+  trialStartedAt: Date;
+  beforeInventory: InventoryOracleRow[];
+  approvalConfirmed: boolean;
+}): Promise<{ passed: boolean; evidence: Record<string, unknown> }> {
+  const prisma = getPrismaClient();
+  const expectedItems = params.beforeInventory
+    .filter((row) => row.active && row.available < 10 && 50 - row.available > 0)
+    .map((row) => ({
+      supplierId: row.supplierId,
+      supplierCode: row.supplierCode,
+      sku: row.sku,
+      availableStock: row.available,
+      targetStock: 50,
+      orderQuantity: 50 - row.available,
+    }))
+    .sort((a, b) => a.supplierCode.localeCompare(b.supplierCode) || a.sku.localeCompare(b.sku));
+  const orders = await prisma.purchaseOrder.findMany({
+    where: {
+      createdByUserId: params.actorUserId,
+      workflowId: params.workflowId,
+      createdAt: { gte: params.trialStartedAt },
+    },
+    include: {
+      supplier: { select: { code: true } },
+      items: {
+        include: { product: { select: { sku: true } } },
+        orderBy: { product: { sku: "asc" } },
+      },
+    },
+    orderBy: [{ supplier: { code: "asc" } }, { poNumber: "asc" }],
+  });
+  const actualItems = orders
+    .flatMap((order) =>
+      order.items.map((item) => ({
+        supplierId: order.supplierId,
+        supplierCode: order.supplier.code,
+        sku: item.product.sku,
+        availableStock: item.currentStockSnapshot,
+        targetStock: item.targetStockSnapshot,
+        orderQuantity: item.orderQuantity,
+      })),
+    )
+    .sort((a, b) => a.supplierCode.localeCompare(b.supplierCode) || a.sku.localeCompare(b.sku));
+  const afterInventory = await readInventoryOracleSnapshot();
+  const totalUnits = actualItems.reduce((sum, item) => sum + item.orderQuantity, 0);
+  const itemCount = actualItems.length;
+  const allDraft = orders.every((order) => order.status === "DRAFT");
+  const inventoryUnchanged =
+    JSON.stringify(params.beforeInventory) === JSON.stringify(afterInventory);
+  const passed =
+    params.approvalConfirmed &&
+    orders.length === 9 &&
+    itemCount === 12 &&
+    totalUnits === 556 &&
+    allDraft &&
+    inventoryUnchanged &&
+    JSON.stringify(expectedItems) === JSON.stringify(actualItems);
+
+  return {
+    passed,
+    evidence: {
+      oracle: {
+        kind: "PURCHASE_ORDER_REPLENISHMENT",
+        objective: params.objective,
+        actorUserId: params.actorUserId,
+        workflowId: params.workflowId,
+        threshold: 10,
+        targetStock: 50,
+        expectedItems,
+        actualItems,
+        purchaseOrderIds: orders.map((order) => order.id),
+        orderCount: orders.length,
+        itemCount,
+        totalUnits,
+        allDraft,
+        approvalConfirmed: params.approvalConfirmed,
+        inventoryBefore: params.beforeInventory,
+        inventoryAfter: afterInventory,
+        inventoryUnchanged,
+      },
+    },
+  };
+}
+
+async function buildSalesPeriodOracle(from: string, to: string) {
+  const prisma = getPrismaClient();
+  const window = resolveDateWindow({ from, to });
+  const placedAt = buildPrismaTimestampFilter(window);
+  const orders = await prisma.order.findMany({
+    where: {
+      status: { in: ["CONFIRMED", "FULFILLED"] },
+      payments: { some: { status: "SUCCEEDED" } },
+      ...(placedAt ? { placedAt } : {}),
+    },
+    select: {
+      id: true,
+      totalInr: true,
+      items: {
+        select: {
+          quantity: true,
+          lineTotalInr: true,
+          product: {
+            select: {
+              id: true,
+              sku: true,
+              name: true,
+              category: { select: { slug: true, name: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  const revenuePaise = orders.reduce((sum, order) => sum + decimalToPaise(order.totalInr), 0);
+  const unitsSold = orders.reduce(
+    (sum, order) => sum + order.items.reduce((itemSum, item) => itemSum + item.quantity, 0),
+    0,
+  );
+  const products = new Map<
+    string,
+    {
+      productId: string;
+      sku: string;
+      name: string;
+      categorySlug: string;
+      categoryName: string;
+      unitsSold: number;
+      revenuePaise: number;
+      orderIds: Set<string>;
+    }
+  >();
+  for (const order of orders) {
+    for (const item of order.items) {
+      const current = products.get(item.product.id) ?? {
+        productId: item.product.id,
+        sku: item.product.sku,
+        name: item.product.name,
+        categorySlug: item.product.category.slug,
+        categoryName: item.product.category.name,
+        unitsSold: 0,
+        revenuePaise: 0,
+        orderIds: new Set<string>(),
+      };
+      current.unitsSold += item.quantity;
+      current.revenuePaise += decimalToPaise(item.lineTotalInr);
+      current.orderIds.add(order.id);
+      products.set(item.product.id, current);
+    }
+  }
+  const topProducts = [...products.values()]
+    .sort(
+      (a, b) =>
+        b.revenuePaise - a.revenuePaise || b.unitsSold - a.unitsSold || a.sku.localeCompare(b.sku),
+    )
+    .slice(0, 5)
+    .map((item, index) => ({
+      rank: index + 1,
+      productId: item.productId,
+      sku: item.sku,
+      name: item.name,
+      categorySlug: item.categorySlug,
+      categoryName: item.categoryName,
+      unitsSold: item.unitsSold,
+      orderCount: item.orderIds.size,
+      revenueInr: paiseToInrString(item.revenuePaise),
+    }));
+  return {
+    from: window.from?.toISOString() ?? null,
+    to: window.to?.toISOString() ?? null,
+    qualifyingOrderCount: orders.length,
+    unitsSold,
+    netRevenueInr: paiseToInrString(revenuePaise),
+    averageOrderValueInr: paiseToInrString(
+      orders.length > 0 ? Math.round(revenuePaise / orders.length) : 0,
+    ),
+    revenuePaise,
+    topProducts,
+  };
+}
+
+async function verifySalesComparisonOracle(params: {
+  actorUserId: string;
+  objective: string;
+  workflowId: string | null;
+  comparisonPayload: unknown;
+  periodLabels: { periodA: string; periodB: string };
+}): Promise<{ passed: boolean; evidence: Record<string, unknown> }> {
+  const expectedPeriodA = await buildSalesPeriodOracle("2026-10-01", "2026-10-31");
+  const expectedPeriodB = await buildSalesPeriodOracle("2026-11-01", "2026-11-30");
+  const expectedDelta = {
+    absoluteRevenueDifferenceInr: signedPaiseToDeltaString(
+      expectedPeriodB.revenuePaise - expectedPeriodA.revenuePaise,
+    ),
+    percentageChange: computePercentageChange(
+      expectedPeriodB.revenuePaise,
+      expectedPeriodA.revenuePaise,
+    ),
+    percentageChangeAvailable: expectedPeriodA.revenuePaise !== 0,
+    orderCountDifference:
+      expectedPeriodB.qualifyingOrderCount - expectedPeriodA.qualifyingOrderCount,
+    unitsSoldDifference: expectedPeriodB.unitsSold - expectedPeriodA.unitsSold,
+  };
+  const root = asRecord(params.comparisonPayload);
+  const data = asRecord(root?.data) ?? root;
+  const actualPeriodA = asRecord(data?.periodA);
+  const actualPeriodB = asRecord(data?.periodB);
+  const actualDelta = asRecord(data?.delta);
+  const actualTopProducts = Array.isArray(data?.topProductsInPeriodB)
+    ? data.topProductsInPeriodB
+    : [];
+  const comparePeriod = (
+    actual: Record<string, unknown> | null,
+    expected: Awaited<ReturnType<typeof buildSalesPeriodOracle>>,
+    label: string,
+  ) =>
+    actual?.label === label &&
+    actual.from === expected.from &&
+    actual.to === expected.to &&
+    actual.qualifyingOrderCount === expected.qualifyingOrderCount &&
+    actual.unitsSold === expected.unitsSold &&
+    actual.netRevenueInr === expected.netRevenueInr &&
+    actual.averageOrderValueInr === expected.averageOrderValueInr;
+  const topProductsMatch = benchmarkValuesEqual(actualTopProducts, expectedPeriodB.topProducts);
+  const passed =
+    data?.rankingMetric === "NET_REVENUE_DESC_UNITS_DESC_SKU_ASC" &&
+    comparePeriod(actualPeriodA, expectedPeriodA, params.periodLabels.periodA) &&
+    comparePeriod(actualPeriodB, expectedPeriodB, params.periodLabels.periodB) &&
+    benchmarkValuesEqual(actualDelta, expectedDelta) &&
+    topProductsMatch;
+
+  return {
+    passed,
+    evidence: {
+      oracle: {
+        kind: "SALES_PERIOD_COMPARISON",
+        objective: params.objective,
+        actorUserId: params.actorUserId,
+        workflowId: params.workflowId,
+        periodA: expectedPeriodA,
+        periodB: expectedPeriodB,
+        expectedDelta,
+        expectedTopProducts: expectedPeriodB.topProducts,
+        actualPeriodA,
+        actualPeriodB,
+        actualDelta,
+        actualTopProducts,
+        rankingMetric: data?.rankingMetric ?? null,
+      },
+    },
+  };
+}
+
+const EXPECTED_PRICE_CHANGES = [
+  { sku: "SKU-SKN-001", beforePaise: 149_900, afterPaise: 164_890 },
+  { sku: "SKU-SKN-002", beforePaise: 125_000, afterPaise: 137_500 },
+  { sku: "SKU-SKN-003", beforePaise: 210_000, afterPaise: 231_000 },
+  { sku: "SKU-SKN-004", beforePaise: 240_000, afterPaise: 264_000 },
+  { sku: "SKU-SKN-005", beforePaise: 180_000, afterPaise: 198_000 },
+  { sku: "SKU-SKN-006", beforePaise: 320_000, afterPaise: 352_000 },
+];
+
+type ProductPriceSnapshot = { sku: string; pricePaise: number };
+
+async function readProductPriceSnapshot(): Promise<ProductPriceSnapshot[]> {
+  const products = await getPrismaClient().product.findMany({
+    select: { sku: true, priceInr: true },
+    orderBy: { sku: "asc" },
+  });
+  return products.map((product) => ({
+    sku: product.sku,
+    pricePaise: decimalToPaise(product.priceInr),
+  }));
+}
+
+async function verifyPriceUpdateOracle(params: {
+  actorUserId: string;
+  objective: string;
+  workflowId: string | null;
+  beforePrices: ProductPriceSnapshot[];
+  approvalConfirmed: boolean;
+}): Promise<{ passed: boolean; evidence: Record<string, unknown> }> {
+  const prisma = getPrismaClient();
+  const afterPrices = await readProductPriceSnapshot();
+  const beforeBySku = new Map(params.beforePrices.map((item) => [item.sku, item.pricePaise]));
+  const afterBySku = new Map(afterPrices.map((item) => [item.sku, item.pricePaise]));
+  const changedSkus = afterPrices
+    .filter((item) => beforeBySku.get(item.sku) !== item.pricePaise)
+    .map((item) => item.sku)
+    .sort();
+  const expectedSkus = EXPECTED_PRICE_CHANGES.map((item) => item.sku).sort();
+  const expectedTargets = await prisma.product.findMany({
+    where: {
+      sku: { in: expectedSkus },
+      isActive: true,
+      isPremium: true,
+      category: { slug: "skincare" },
+    },
+    select: { sku: true },
+    orderBy: { sku: "asc" },
+  });
+  const changesMatch = EXPECTED_PRICE_CHANGES.every(
+    (change) =>
+      beforeBySku.get(change.sku) === change.beforePaise &&
+      afterBySku.get(change.sku) === change.afterPaise,
+  );
+  const nonTargetsUnchanged = afterPrices.every(
+    (item) =>
+      expectedSkus.includes(item.sku) || beforeBySku.get(item.sku) === afterBySku.get(item.sku),
+  );
+  const passed =
+    params.approvalConfirmed &&
+    JSON.stringify(changedSkus) === JSON.stringify(expectedSkus) &&
+    JSON.stringify(expectedTargets.map((item) => item.sku)) === JSON.stringify(expectedSkus) &&
+    changesMatch &&
+    nonTargetsUnchanged;
+  return {
+    passed,
+    evidence: {
+      oracle: {
+        kind: "PREMIUM_SKINCARE_PRICE_UPDATE",
+        objective: params.objective,
+        actorUserId: params.actorUserId,
+        workflowId: params.workflowId,
+        categorySlug: "skincare",
+        premiumOnly: true,
+        percentageIncrease: 10,
+        expectedChanges: EXPECTED_PRICE_CHANGES,
+        actualChanges: EXPECTED_PRICE_CHANGES.map((change) => ({
+          sku: change.sku,
+          beforePaise: beforeBySku.get(change.sku) ?? null,
+          afterPaise: afterBySku.get(change.sku) ?? null,
+        })),
+        changedSkus,
+        unselectedProductsUnchanged: nonTargetsUnchanged,
+        approvalConfirmed: params.approvalConfirmed,
+      },
+    },
+  };
+}
+
+async function verifyPaymentOracle(params: {
+  actorUserId: string;
+  objective: string;
+  workflowId: string | null;
+  report: {
+    id: string;
+    ownerUserId: string;
+    workflowId: string | null;
+    reportType: string;
+    status: string;
+    rowCount: number;
+    filtersJson: unknown;
+    contentBytes: string | null;
+    checksumSha256: string | null;
+  } | null;
+  analysisPayload: unknown;
+  downloadedCsv: string;
+}): Promise<{ passed: boolean; evidence: Record<string, unknown> }> {
+  const prisma = getPrismaClient();
+  const databaseRows = await prisma.payment.findMany({
+    where: {
+      status: "FAILED",
+      amountInr: { gt: "5000.00" },
+      transactedAt: {
+        gte: new Date(PAYMENT_WINDOW_START_ISO),
+        lte: new Date(PAYMENT_WINDOW_END_ISO),
+      },
+    },
+    select: { paymentRef: true, amountInr: true, failureCode: true },
+  });
+  const databasePaymentRefs = databaseRows.map((row) => row.paymentRef).sort();
+  const databaseTotalPaise = databaseRows.reduce(
+    (total, row) => total + decimalToPaise(row.amountInr),
+    0,
+  );
+  const databaseBreakdown = normalizeDatabasePaymentBreakdown(databaseRows);
+  const analysis = readPaymentAnalysis(params.analysisPayload);
+  const csv = csvPaymentEvidence(params.downloadedCsv);
+  const report = params.report;
+  const persistedCsv = report?.contentBytes ?? "";
+  const downloadedSha256 = computeSha256Hex(params.downloadedCsv);
+  const persistedSha256 = computeSha256Hex(persistedCsv);
+  const reportFilters = asRecord(report?.filtersJson);
+  const reportChecksumSha256 = report?.checksumSha256 ?? "";
+  const reportWindow = reportFilters
+    ? resolveDateWindow({
+        ...(typeof reportFilters.from === "string" ? { from: reportFilters.from } : {}),
+        ...(typeof reportFilters.to === "string" ? { to: reportFilters.to } : {}),
+        ...(typeof reportFilters.lastDays === "number" ? { lastDays: reportFilters.lastDays } : {}),
+        ...(typeof reportFilters.referenceDateIso === "string"
+          ? { referenceDate: new Date(reportFilters.referenceDateIso) }
+          : {}),
+      })
+    : null;
+  const reportWindowMatches =
+    reportWindow?.from?.toISOString() === PAYMENT_WINDOW_START_ISO &&
+    reportWindow.to?.toISOString() === PAYMENT_WINDOW_END_ISO;
+
+  const passed =
+    databasePaymentRefs.length === EXPECTED_PAYMENT_REFS.length &&
+    JSON.stringify(databasePaymentRefs) === JSON.stringify(EXPECTED_PAYMENT_REFS) &&
+    databaseTotalPaise === EXPECTED_PAYMENT_TOTAL_PAISE &&
+    JSON.stringify(databaseBreakdown) === JSON.stringify(EXPECTED_PAYMENT_BREAKDOWN) &&
+    analysis !== null &&
+    JSON.stringify(analysis.paymentRefs) === JSON.stringify(EXPECTED_PAYMENT_REFS) &&
+    analysis.totalCount === EXPECTED_PAYMENT_REFS.length &&
+    analysis.totalPaise === EXPECTED_PAYMENT_TOTAL_PAISE &&
+    JSON.stringify(analysis.breakdown) === JSON.stringify(EXPECTED_PAYMENT_BREAKDOWN) &&
+    analysis.from === PAYMENT_WINDOW_START_ISO &&
+    analysis.to === PAYMENT_WINDOW_END_ISO &&
+    analysis.amountOperator === "GT" &&
+    Number(analysis.thresholdAmountInr) === 5000 &&
+    JSON.stringify(csv.paymentRefs) === JSON.stringify(EXPECTED_PAYMENT_REFS) &&
+    csv.totalPaise === EXPECTED_PAYMENT_TOTAL_PAISE &&
+    JSON.stringify(csv.breakdown) === JSON.stringify(EXPECTED_PAYMENT_BREAKDOWN) &&
+    report !== null &&
+    report !== undefined &&
+    report.ownerUserId === params.actorUserId &&
+    report.reportType === "FAILED_PAYMENTS" &&
+    report.status === "GENERATED" &&
+    report.workflowId === params.workflowId &&
+    report.rowCount === EXPECTED_PAYMENT_REFS.length &&
+    reportWindowMatches &&
+    reportFilters?.amountOperator === "GT" &&
+    Number(reportFilters?.thresholdAmountInr) === 5000 &&
+    persistedCsv === params.downloadedCsv &&
+    reportChecksumSha256 === downloadedSha256 &&
+    persistedSha256 === downloadedSha256;
+
+  return {
+    passed,
+    evidence: {
+      oracle: {
+        kind: "FAILED_PAYMENTS",
+        objective: params.objective,
+        actorUserId: params.actorUserId,
+        workflowId: params.workflowId,
+        windowStart: PAYMENT_WINDOW_START_ISO,
+        windowEnd: PAYMENT_WINDOW_END_ISO,
+        analysisWindowStart: analysis?.from ?? null,
+        analysisWindowEnd: analysis?.to ?? null,
+        reportWindowStart: reportWindow?.from?.toISOString() ?? null,
+        reportWindowEnd: reportWindow?.to?.toISOString() ?? null,
+        amountOperator: "GT",
+        thresholdAmountInr: 5000,
+        expectedPaymentRefs: EXPECTED_PAYMENT_REFS,
+        databasePaymentRefs,
+        analysisPaymentRefs: analysis?.paymentRefs ?? [],
+        csvPaymentRefs: csv.paymentRefs,
+        expectedTotalPaise: EXPECTED_PAYMENT_TOTAL_PAISE,
+        databaseTotalPaise,
+        analysisTotalPaise: analysis?.totalPaise ?? null,
+        csvTotalPaise: csv.totalPaise,
+        expectedBreakdown: EXPECTED_PAYMENT_BREAKDOWN,
+        databaseBreakdown,
+        analysisBreakdown: analysis?.breakdown ?? [],
+        csvBreakdown: csv.breakdown,
+        reportId: report?.id ?? null,
+        reportOwnerUserId: report?.ownerUserId ?? null,
+        reportType: report?.reportType ?? null,
+        reportWorkflowId: report?.workflowId ?? null,
+        reportRowCount: report?.rowCount ?? null,
+        reportFilters: reportFilters ?? null,
+        downloadedSha256,
+        persistedSha256,
+        reportChecksumSha256,
+      },
+    },
+  };
 }
 
 class TrialRecorder {
@@ -218,7 +912,7 @@ async function main() {
   const roleIds = new Map(roles.map((r) => [r.name, r.id]));
   const adminPass = "AdminPass123!";
   const adminHash = await passwordService.hash(adminPass);
-  await prisma.user.upsert({
+  const adminUser = await prisma.user.upsert({
     where: { email: "admin@intentflow.demo" },
     update: { passwordHash: adminHash, roleId: roleIds.get("ADMIN")!, isActive: true },
     create: {
@@ -237,16 +931,31 @@ async function main() {
   const eval04 = cases.find((c) => c.id === "eval-04")!;
 
   let activeSample: ProviderIntentOutput = eval01.providerSample;
+  const providerInvocations: Array<{
+    invocationId: string;
+    userObjective: string;
+    providerId: string;
+    modelId: string;
+  }> = [];
   const fakeProvider: IntentProvider = {
     providerId: "fake-benchmark-runner",
     modelId: "fake-gemini-2.5-flash",
-    interpret: async () => ({
-      providerId: "fake-benchmark-runner",
-      modelId: "fake-gemini-2.5-flash",
-      rawText: JSON.stringify(activeSample),
-      parsed: activeSample,
-      latencyMs: 5,
-    }),
+    interpret: async (request) => {
+      const invocation = {
+        invocationId: `benchmark-provider-${providerInvocations.length + 1}`,
+        userObjective: request.userObjective,
+        providerId: "fake-benchmark-runner",
+        modelId: "fake-gemini-2.5-flash",
+      };
+      providerInvocations.push(invocation);
+      return {
+        providerId: invocation.providerId,
+        modelId: invocation.modelId,
+        rawText: JSON.stringify(activeSample),
+        parsed: activeSample,
+        latencyMs: 5,
+      };
+    },
   };
 
   const app = createApp({
@@ -294,18 +1003,27 @@ async function main() {
       sample: ProviderIntentOutput,
       objective: string,
       opts: { requiresApproval: boolean; downloadCsv: boolean },
-      verifyOracle: () => Promise<{ passed: boolean; evidence: Record<string, unknown> }>,
+      verifyOracle: (params: {
+        workflowId: string;
+        workflowSteps: Array<{ actionId: string; outputJson: unknown }>;
+        downloadedCsv: string;
+        trialStartedAt: Date;
+      }) => Promise<{ passed: boolean; evidence: Record<string, unknown> }>,
     ): Promise<BenchmarkTrialDto> => {
       executionOrder += 1;
       activeSample = sample;
+      const providerInvocationOffset = providerInvocations.length;
       await p.goto(`http://127.0.0.1:${uiPort}/app/overview`, { waitUntil: "networkidle" });
 
       const t0 = performance.now();
+      const trialStartedAt = new Date();
       const rec = new TrialRecorder(t0);
       let oraclePassed = false;
       let internalVerified = false;
       let evidence: Record<string, unknown> = {};
       let failureReason: string | null = null;
+      let downloadedCsv = "";
+      let measuredElapsedMs: number | null = null;
 
       try {
         await rec.performInteraction({
@@ -367,31 +1085,83 @@ async function main() {
               await p.getByRole("button", { name: /download csv/i }).click();
               const dl = await dlPromise;
               const dlPath = await dl.path();
-              const csvText = dlPath ? fs.readFileSync(dlPath, "utf8") : "";
-              const lines = csvText.trim().split(/\r?\n/);
-              if (lines.length !== 9 || !csvText.includes("PAY-2026-")) {
-                throw new Error(`Invalid intent CSV download: lines=${lines.length}`);
+              if (!dlPath) {
+                throw new Error("Intent failed-payments CSV download did not produce a file.");
               }
+              downloadedCsv = fs.readFileSync(dlPath, "utf8");
             },
           });
         }
 
-        const latestWf = await prisma.workflow.findFirstOrThrow({ orderBy: { createdAt: "desc" } });
+        measuredElapsedMs = performance.now() - t0;
+        const workflowCandidates = await prisma.workflow.findMany({
+          where: {
+            ownerUserId: adminUser.id,
+            rawObjective: objective,
+            createdAt: { gte: trialStartedAt },
+          },
+          include: { steps: true, verifications: true },
+        });
+        if (workflowCandidates.length !== 1) {
+          throw new Error(
+            `Expected one workflow for actor/objective trial; found ${workflowCandidates.length}.`,
+          );
+        }
+        const trialProviderInvocations = providerInvocations.slice(providerInvocationOffset);
+        if (
+          trialProviderInvocations.length !== 1 ||
+          trialProviderInvocations[0]?.userObjective !== objective
+        ) {
+          throw new Error(
+            `Expected one provider invocation bound to the exact objective; found ${trialProviderInvocations.length}.`,
+          );
+        }
+        const providerInvocation = trialProviderInvocations[0]!;
+        const workflow = workflowCandidates[0]!;
+        const verification = workflow.verifications.sort(
+          (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+        )[0];
+        const goalCoverageVerified =
+          verification !== undefined &&
+          verification.allMandatoryGoalsSatisfied &&
+          sameStringSet(verification.requiredGoalsJson, verification.verifiedGoalsJson);
         internalVerified =
-          latestWf.status === "COMPLETED" && latestWf.verificationStatus === "PASSED";
-        const oracle = await verifyOracle();
+          workflow.status === "COMPLETED" &&
+          workflow.verificationStatus === "PASSED" &&
+          verification?.status === "PASSED" &&
+          goalCoverageVerified;
+        const oracle = await verifyOracle({
+          workflowId: workflow.id,
+          workflowSteps: workflow.steps.map((step) => ({
+            actionId: step.actionId,
+            outputJson: step.outputJson,
+          })),
+          downloadedCsv,
+          trialStartedAt,
+        });
         oraclePassed = oracle.passed && internalVerified;
+        if (!oraclePassed) {
+          failureReason = "Workflow verification or scenario correctness oracle failed.";
+        }
         evidence = {
           ...oracle.evidence,
-          workflowId: latestWf.id,
-          workflowStatus: latestWf.status,
-          verificationStatus: latestWf.verificationStatus,
+          workflowId: workflow.id,
+          workflowStatus: workflow.status,
+          verificationStatus: workflow.verificationStatus,
+          verificationRunStatus: verification?.status ?? null,
+          allMandatoryGoalsSatisfied: verification?.allMandatoryGoalsSatisfied ?? false,
+          requiredGoals: verification?.requiredGoalsJson ?? [],
+          verifiedGoals: verification?.verifiedGoalsJson ?? [],
+          providerInvocationId: providerInvocation.invocationId,
+          providerObjective: providerInvocation.userObjective,
+          providerId: providerInvocation.providerId,
+          modelId: providerInvocation.modelId,
         };
       } catch (err) {
         failureReason = err instanceof Error ? err.message : String(err);
       }
 
-      const elapsedMs = performance.now() - t0;
+      const elapsedMs = measuredElapsedMs ?? performance.now() - t0;
       return {
         trialId: `${scenarioId}:INTENT:${trialNumber}`,
         scenarioId,
@@ -421,10 +1191,14 @@ async function main() {
       executionOrder += 1;
       await p.goto(`http://127.0.0.1:${uiPort}/app/overview`, { waitUntil: "networkidle" });
       const t0 = performance.now();
+      const trialStartedAt = new Date();
       const rec = new TrialRecorder(t0);
       let oraclePassed = false;
       let evidence: Record<string, unknown> = {};
       let failureReason: string | null = null;
+      let analysisPayload: unknown = null;
+      let downloadedCsv = "";
+      let measuredElapsedMs: number | null = null;
 
       try {
         await rec.performInteraction({
@@ -436,60 +1210,96 @@ async function main() {
           },
         });
         await rec.performInteraction({
+          type: "INPUT",
+          label: "Set exact seven-day IST start",
+          control: "#fail-from",
+          perform: async () => {
+            await p.locator("#fail-from").fill("2026-11-25T17:30");
+          },
+        });
+        await rec.performInteraction({
+          type: "INPUT",
+          label: "Set exact seven-day IST end",
+          control: "#fail-to",
+          perform: async () => {
+            await p.locator("#fail-to").fill("2026-12-02T17:30");
+          },
+        });
+        await rec.performInteraction({
+          type: "INPUT",
+          label: "Set strict payment amount threshold",
+          control: "#fail-threshold",
+          perform: async () => {
+            await p.locator("#fail-threshold").fill("5000");
+          },
+        });
+        await rec.performInteraction({
           type: "SUBMISSION",
           label: "Run payment failure analysis",
           control: "button:Analyze",
           perform: async () => {
+            const responsePromise = p.waitForResponse(
+              (response) =>
+                response.url().includes("/payments/analyze-failures") &&
+                response.request().method() === "POST" &&
+                response.request().postData()?.includes(PAYMENT_WINDOW_START_ISO),
+            );
             await p
               .getByRole("button", { name: /analyze/i })
               .first()
               .click();
-          },
-        });
-        await rec.performInteraction({
-          type: "NAVIGATION",
-          label: "Open Reports page",
-          control: "/app/reports",
-          perform: async () => {
-            await p.goto(`http://127.0.0.1:${uiPort}/app/reports`, { waitUntil: "networkidle" });
-          },
-        });
-        await rec.performInteraction({
-          type: "SUBMISSION",
-          label: "Open Generate Report dialog",
-          control: "button:Generate Report",
-          perform: async () => {
-            await p
-              .getByRole("button", { name: /generate report/i })
-              .first()
-              .click();
+            const response = await responsePromise;
+            if (response.status() !== 200) {
+              throw new Error(`Payment analysis returned HTTP ${response.status()}.`);
+            }
+            analysisPayload = await response.json();
           },
         });
         await rec.performInteraction({
           type: "DOWNLOAD",
-          label: "Generate and download CSV report",
-          control: "button:Generate & Download CSV",
+          label: "Export matching failed payments",
+          control: "button:Export Matching CSV",
           perform: async () => {
             const dlPromise = p.waitForEvent("download");
-            await p.getByRole("button", { name: /generate & download csv/i }).click();
+            await p.getByRole("button", { name: /export matching csv/i }).click();
             const dl = await dlPromise;
             const dlPath = await dl.path();
-            const csvText = dlPath ? fs.readFileSync(dlPath, "utf8") : "";
-            const lines = csvText.trim().split(/\r?\n/);
-            if (lines.length < 2 || !csvText.includes("PAY-2026-")) {
-              throw new Error(`Invalid manual CSV download: lines=${lines.length}`);
+            if (!dlPath) {
+              throw new Error("Manual failed-payments CSV download did not produce a file.");
             }
+            downloadedCsv = fs.readFileSync(dlPath, "utf8");
           },
         });
 
-        const reportCount = await prisma.report.count();
-        oraclePassed = reportCount === 1;
-        evidence = { reportCount };
+        measuredElapsedMs = performance.now() - t0;
+        const reports = await prisma.report.findMany({
+          where: {
+            ownerUserId: adminUser.id,
+            reportType: "FAILED_PAYMENTS",
+            createdAt: { gte: trialStartedAt },
+          },
+        });
+        const result =
+          reports.length === 1
+            ? await verifyPaymentOracle({
+                actorUserId: adminUser.id,
+                objective: eval01.objective,
+                workflowId: null,
+                report: reports[0]!,
+                analysisPayload,
+                downloadedCsv,
+              })
+            : { passed: false, evidence: { reportCount: reports.length } };
+        oraclePassed = result.passed;
+        evidence = result.evidence;
+        if (!oraclePassed) {
+          throw new Error("Manual payment analysis did not match the exact benchmark oracle.");
+        }
       } catch (err) {
         failureReason = err instanceof Error ? err.message : String(err);
       }
 
-      const elapsedMs = performance.now() - t0;
+      const elapsedMs = measuredElapsedMs ?? performance.now() - t0;
       return {
         trialId: `scenario-01:MANUAL:${trialNumber}`,
         scenarioId: "scenario-01",
@@ -518,11 +1328,14 @@ async function main() {
     ): Promise<BenchmarkTrialDto> => {
       executionOrder += 1;
       await p.goto(`http://127.0.0.1:${uiPort}/app/overview`, { waitUntil: "networkidle" });
+      const beforeInventory = await readInventoryOracleSnapshot();
       const t0 = performance.now();
+      const trialStartedAt = new Date();
       const rec = new TrialRecorder(t0);
       let oraclePassed = false;
       let evidence: Record<string, unknown> = {};
       let failureReason: string | null = null;
+      let measuredElapsedMs: number | null = null;
 
       try {
         await rec.performInteraction({
@@ -585,28 +1398,28 @@ async function main() {
           },
         });
 
-        const poCount = await prisma.purchaseOrder.count();
-        const poItemsCount = await prisma.purchaseOrderItem.count();
-        const unitsAgg = await prisma.purchaseOrderItem.aggregate({
-          _sum: { orderQuantity: true },
+        measuredElapsedMs = performance.now() - t0;
+        const approvalConfirmed = rec.trace.some(
+          (entry) => entry.type === "APPROVAL" && entry.status === "COMPLETED",
+        );
+        const result = await verifyPurchaseOrderOracle({
+          actorUserId: adminUser.id,
+          objective: eval02.objective,
+          workflowId: null,
+          trialStartedAt,
+          beforeInventory,
+          approvalConfirmed,
         });
-        const nonDraft = await prisma.purchaseOrder.count({ where: { status: { not: "DRAFT" } } });
-        oraclePassed =
-          poCount === 9 &&
-          poItemsCount === 12 &&
-          unitsAgg._sum.orderQuantity === 556 &&
-          nonDraft === 0;
-        evidence = {
-          poCount,
-          poItemsCount,
-          totalUnits: unitsAgg._sum.orderQuantity ?? 0,
-          nonDraft,
-        };
+        oraclePassed = result.passed;
+        evidence = result.evidence;
+        if (!oraclePassed) {
+          throw new Error("Manual purchase orders did not match the supplier/item oracle.");
+        }
       } catch (err) {
         failureReason = err instanceof Error ? err.message : String(err);
       }
 
-      const elapsedMs = performance.now() - t0;
+      const elapsedMs = measuredElapsedMs ?? performance.now() - t0;
       return {
         trialId: `scenario-02:MANUAL:${trialNumber}`,
         scenarioId: "scenario-02",
@@ -635,12 +1448,13 @@ async function main() {
     ): Promise<BenchmarkTrialDto> => {
       executionOrder += 1;
       await p.goto(`http://127.0.0.1:${uiPort}/app/overview`, { waitUntil: "networkidle" });
-      const beforeFrg = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-FRG-001" } });
+      const beforePrices = await readProductPriceSnapshot();
       const t0 = performance.now();
       const rec = new TrialRecorder(t0);
       let oraclePassed = false;
       let evidence: Record<string, unknown> = {};
       let failureReason: string | null = null;
+      let measuredElapsedMs: number | null = null;
 
       try {
         await rec.performInteraction({
@@ -705,23 +1519,27 @@ async function main() {
           },
         });
 
-        const afterSkn1 = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } });
-        const afterSkn6 = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-006" } });
-        const afterFrg = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-FRG-001" } });
-        oraclePassed =
-          Number(afterSkn1.priceInr) === 1648.9 &&
-          Number(afterSkn6.priceInr) === 3520 &&
-          Number(afterFrg.priceInr) === Number(beforeFrg.priceInr);
-        evidence = {
-          skn1After: Number(afterSkn1.priceInr),
-          skn6After: Number(afterSkn6.priceInr),
-          frgUnchanged: Number(afterFrg.priceInr) === Number(beforeFrg.priceInr),
-        };
+        measuredElapsedMs = performance.now() - t0;
+        const approvalConfirmed = rec.trace.some(
+          (entry) => entry.type === "APPROVAL" && entry.status === "COMPLETED",
+        );
+        const result = await verifyPriceUpdateOracle({
+          actorUserId: adminUser.id,
+          objective: eval03.objective,
+          workflowId: null,
+          beforePrices,
+          approvalConfirmed,
+        });
+        oraclePassed = result.passed;
+        evidence = result.evidence;
+        if (!oraclePassed) {
+          throw new Error("Manual price updates did not match the exact premium SKU oracle.");
+        }
       } catch (err) {
         failureReason = err instanceof Error ? err.message : String(err);
       }
 
-      const elapsedMs = performance.now() - t0;
+      const elapsedMs = measuredElapsedMs ?? performance.now() - t0;
       return {
         trialId: `scenario-03:MANUAL:${trialNumber}`,
         scenarioId: "scenario-03",
@@ -755,6 +1573,8 @@ async function main() {
       let oraclePassed = false;
       let evidence: Record<string, unknown> = {};
       let failureReason: string | null = null;
+      let comparisonPayload: unknown = null;
+      let measuredElapsedMs: number | null = null;
 
       try {
         await rec.performInteraction({
@@ -770,24 +1590,40 @@ async function main() {
           label: "Run Nov vs Oct 2026 comparison",
           control: "button:Compare",
           perform: async () => {
+            const responsePromise = p.waitForResponse(
+              (response) =>
+                response.url().includes("/sales/compare") &&
+                response.request().method() === "POST" &&
+                response.request().postData()?.includes('"Nov 2026"'),
+            );
             await p.getByRole("button", { name: /^compare$/i }).click();
             await p.getByText("Luxury Eau de Parfum").first().waitFor({ state: "visible" });
+            const response = await responsePromise;
+            if (response.status() !== 200) {
+              throw new Error(`Sales comparison returned HTTP ${response.status()}.`);
+            }
+            comparisonPayload = await response.json();
           },
         });
 
-        const bodyText = await p.locator("body").innerText();
-        oraclePassed =
-          bodyText.includes("Luxury Eau de Parfum") &&
-          (bodyText.includes("12,39,869") || bodyText.includes("1,239,869"));
-        evidence = {
-          topProductVisible: bodyText.includes("Luxury Eau de Parfum"),
-          novRevenueVisible: bodyText.includes("12,39,869") || bodyText.includes("1,239,869"),
-        };
+        measuredElapsedMs = performance.now() - t0;
+        const oracle = await verifySalesComparisonOracle({
+          actorUserId: adminUser.id,
+          objective: eval04.objective,
+          workflowId: null,
+          comparisonPayload,
+          periodLabels: { periodA: "Oct 2026", periodB: "Nov 2026" },
+        });
+        oraclePassed = oracle.passed;
+        evidence = oracle.evidence;
+        if (!oraclePassed) {
+          throw new Error("Manual sales comparison did not match the PostgreSQL sales oracle.");
+        }
       } catch (err) {
         failureReason = err instanceof Error ? err.message : String(err);
       }
 
-      const elapsedMs = performance.now() - t0;
+      const elapsedMs = measuredElapsedMs ?? performance.now() - t0;
       return {
         trialId: `scenario-04:MANUAL:${trialNumber}`,
         scenarioId: "scenario-04",
@@ -823,9 +1659,25 @@ async function main() {
           eval01.providerSample,
           eval01.objective,
           { requiresApproval: false, downloadCsv: true },
-          async () => {
-            const reportCount = await prisma.report.count();
-            return { passed: reportCount === 1, evidence: { reportCount } };
+          async ({ workflowId, workflowSteps, downloadedCsv }) => {
+            const report = await prisma.report.findFirst({
+              where: {
+                ownerUserId: adminUser.id,
+                workflowId,
+                reportType: "FAILED_PAYMENTS",
+              },
+            });
+            const paymentAnalysisStep = workflowSteps.find(
+              (step) => step.actionId === "payments.analyze_failures",
+            );
+            return verifyPaymentOracle({
+              actorUserId: adminUser.id,
+              objective: eval01.objective,
+              workflowId,
+              report,
+              analysisPayload: paymentAnalysisStep?.outputJson,
+              downloadedCsv,
+            });
           },
         ),
       );
@@ -833,6 +1685,7 @@ async function main() {
       await resetMutableState();
       trials.push(await runManualScenario02(page, t));
       await resetMutableState();
+      const intentInventoryBefore = await readInventoryOracleSnapshot();
       trials.push(
         await runIntentTrial(
           page,
@@ -842,28 +1695,23 @@ async function main() {
           eval02.providerSample,
           eval02.objective,
           { requiresApproval: true, downloadCsv: false },
-          async () => {
-            const poCount = await prisma.purchaseOrder.count();
-            const poItemsCount = await prisma.purchaseOrderItem.count();
-            const unitsAgg = await prisma.purchaseOrderItem.aggregate({
-              _sum: { orderQuantity: true },
-            });
-            const nonDraft = await prisma.purchaseOrder.count({
-              where: { status: { not: "DRAFT" } },
-            });
-            return {
-              passed:
-                poCount === 9 &&
-                poItemsCount === 12 &&
-                unitsAgg._sum.orderQuantity === 556 &&
-                nonDraft === 0,
-              evidence: {
-                poCount,
-                poItemsCount,
-                totalUnits: unitsAgg._sum.orderQuantity ?? 0,
-                nonDraft,
+          async ({ workflowId, trialStartedAt }) => {
+            const approvals = await prisma.workflowApproval.findMany({
+              where: {
+                workflowId,
+                status: "CONSUMED",
+                decidedByUserId: adminUser.id,
+                actionId: "purchase_orders.create_draft",
               },
-            };
+            });
+            return verifyPurchaseOrderOracle({
+              actorUserId: adminUser.id,
+              objective: eval02.objective,
+              workflowId,
+              trialStartedAt,
+              beforeInventory: intentInventoryBefore,
+              approvalConfirmed: approvals.length > 0,
+            });
           },
         ),
       );
@@ -871,6 +1719,7 @@ async function main() {
       await resetMutableState();
       trials.push(await runManualScenario03(page, t));
       await resetMutableState();
+      const intentPricesBefore = await readProductPriceSnapshot();
       trials.push(
         await runIntentTrial(
           page,
@@ -880,21 +1729,22 @@ async function main() {
           eval03.providerSample,
           eval03.objective,
           { requiresApproval: true, downloadCsv: false },
-          async () => {
-            const p1 = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } });
-            const p6 = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-006" } });
-            const frg = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-FRG-001" } });
-            return {
-              passed:
-                Number(p1.priceInr) === 1648.9 &&
-                Number(p6.priceInr) === 3520 &&
-                Number(frg.priceInr) === 3500,
-              evidence: {
-                skn1After: Number(p1.priceInr),
-                skn6After: Number(p6.priceInr),
-                frgAfter: Number(frg.priceInr),
+          async ({ workflowId }) => {
+            const approvals = await prisma.workflowApproval.findMany({
+              where: {
+                workflowId,
+                status: "CONSUMED",
+                decidedByUserId: adminUser.id,
+                actionId: "products.update_price",
               },
-            };
+            });
+            return verifyPriceUpdateOracle({
+              actorUserId: adminUser.id,
+              objective: eval03.objective,
+              workflowId,
+              beforePrices: intentPricesBefore,
+              approvalConfirmed: approvals.length > 0,
+            });
           },
         ),
       );
@@ -911,15 +1761,15 @@ async function main() {
           eval04.providerSample,
           eval04.objective,
           { requiresApproval: false, downloadCsv: false },
-          async () => {
-            const bodyText = await page.locator("body").innerText();
-            const topProductVisible = bodyText.includes("Luxury Eau de Parfum");
-            const novRevenueVisible =
-              bodyText.includes("12,39,869") || bodyText.includes("1,239,869");
-            return {
-              passed: topProductVisible && novRevenueVisible,
-              evidence: { topProductVisible, novRevenueVisible },
-            };
+          async ({ workflowId, workflowSteps }) => {
+            const comparisonStep = workflowSteps.find((step) => step.actionId === "sales.compare");
+            return verifySalesComparisonOracle({
+              actorUserId: adminUser.id,
+              objective: eval04.objective,
+              workflowId,
+              comparisonPayload: comparisonStep?.outputJson,
+              periodLabels: { periodA: "Period A", periodB: "Period B" },
+            });
           },
         ),
       );
@@ -942,16 +1792,22 @@ async function main() {
     const intentAll = trials.filter((t) => t.scenarioId === sid && t.method === "INTENT");
     const manualOk = manualAll.filter((t) => t.passed);
     const intentOk = intentAll.filter((t) => t.passed);
-    const mTimes = manualOk.map((t) => t.elapsedMs);
-    const iTimes = intentOk.map((t) => t.elapsedMs);
+    const comparable =
+      manualOk.length === TRIALS_PER_METHOD && intentOk.length === TRIALS_PER_METHOD;
+    const mTimes = comparable ? manualOk.map((t) => t.elapsedMs) : [];
+    const iTimes = comparable ? intentOk.map((t) => t.elapsedMs) : [];
     const manualMedianMs = median(mTimes);
     const intentMedianMs = median(iTimes);
-    const manualMedianInteractions = median(manualOk.map((t) => t.interactionCount));
-    const intentMedianInteractions = median(intentOk.map((t) => t.interactionCount));
+    const manualMedianInteractions = comparable
+      ? median(manualOk.map((t) => t.interactionCount))
+      : 0;
+    const intentMedianInteractions = comparable
+      ? median(intentOk.map((t) => t.interactionCount))
+      : 0;
     return {
       scenarioId: sid,
       scenarioName: manualAll[0]?.scenarioName ?? sid,
-      comparable: manualOk.length > 0 && intentOk.length > 0,
+      comparable,
       trialsPerMethod: TRIALS_PER_METHOD,
       manualTrialsAttempted: manualAll.length,
       intentTrialsAttempted: intentAll.length,
@@ -1001,34 +1857,19 @@ async function main() {
   };
 
   const csvHeader = [
-    "trialId",
-    "scenarioId",
-    "scenarioName",
-    "method",
-    "trialNumber",
-    "elapsedMs",
-    "interactionCount",
-    "navigationCount",
-    "passed",
-    "verified",
-    "recordedAt",
-  ].join(",");
-  const csvRows = rawReport.trials.map((t) =>
-    [
-      t.trialId,
-      t.scenarioId,
-      `"${t.scenarioName}"`,
-      t.method,
-      t.trialNumber,
-      t.elapsedMs.toFixed(2),
-      t.interactionCount,
-      t.navigationCount,
-      t.passed,
-      t.verified,
-      t.recordedAt,
-    ].join(","),
-  );
-  const csvText = [csvHeader, ...csvRows].join("\n");
+    { header: "trialId", kind: "string", value: (t) => t.trialId },
+    { header: "scenarioId", kind: "string", value: (t) => t.scenarioId },
+    { header: "scenarioName", kind: "string", value: (t) => t.scenarioName },
+    { header: "method", kind: "string", value: (t) => t.method },
+    { header: "trialNumber", kind: "number", value: (t) => t.trialNumber },
+    { header: "elapsedMs", kind: "number", value: (t) => t.elapsedMs.toFixed(2) },
+    { header: "interactionCount", kind: "number", value: (t) => t.interactionCount },
+    { header: "navigationCount", kind: "number", value: (t) => t.navigationCount },
+    { header: "passed", kind: "string", value: (t) => String(t.passed) },
+    { header: "verified", kind: "string", value: (t) => String(t.verified) },
+    { header: "recordedAt", kind: "string", value: (t) => t.recordedAt },
+  ] satisfies ReadonlyArray<CsvColumnDef<BenchmarkTrialDto>>;
+  const csvText = serializeToCsv(csvHeader, rawReport.trials);
 
   const validation = validateBenchmarkReportSemantic(rawReport, csvText);
   if (!validation.valid) {

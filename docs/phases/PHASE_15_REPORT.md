@@ -1,12 +1,22 @@
 # Phase 15 Report — Testing, Security & Benchmarking
 
 ## Scope
-- Root/backend test & benchmark automation scripts (`test:browser`, `test:security`, `benchmark:run`, `benchmark:verify`).
-- Adversarial prompt-injection, forged-header, unregistered-action, and latency integration suite (`backend/tests/phase15-security.integration.test.ts`).
-- Real Playwright manual-vs-intent benchmark execution (`backend/tests/benchmark-runner.ts`) and verification (`backend/tests/verify-benchmarks.ts`).
-- Bounded live Gemini smoke check (`npm run ai:smoke`).
 
-## Results Summary
-- **Playwright Benchmarks**: `24/24` trials verified (`100%` pass rate) across Scenarios 01–04 (`docs/benchmarks/benchmark-results.json`).
-- **Security Suite**: `npm run test:security` (`12/12` unit security tests) and `phase15-security.integration.test.ts` passed.
-- **Live Gemini Smoke Check (`npm run ai:smoke`)**: `BLOCKED / NOT RUN` (`AI_ENABLED=true and a configured GEMINI_API_KEY are required (0 provider calls)` in `backend/.env`).
+- Unit, PostgreSQL integration, browser acceptance, security regressions, and manual-versus-intent benchmark automation.
+- Final remediation and re-verification of findings `IF-092`–`IF-101`, including historical workflow authorization (`IF-100`) and production artifact packaging (`IF-096`).
+- A bounded, genuine live Gemini browser workflow with persisted state and independent sales-result verification.
+
+## Final Verified Results
+
+- **Unit tests**: Shared `10/10`, backend `161/161`, frontend `25/25` passed.
+- **PostgreSQL integration**: `14/14` suites and `60/60` tests passed against guarded `intentflow_test`.
+- **Browser acceptance**: Seven canonical scenarios and the rejection scenario passed; no page/console errors, server 5xx responses, or overflow issues.
+- **Benchmarks**: `24/24` trials passed and were semantically verified across four scenarios, with exactly three trials per method and scenario.
+- **Live Gemini**: One real `gemini-2.5-flash` workflow completed with persisted `PASSED` verification, full mandatory-goal coverage, and a passing independent database oracle.
+- **Quality/security gates**: Typecheck, lint, formatting, build, seed verification, and `npm audit --audit-level=moderate` passed; audit reported zero vulnerabilities.
+
+## Acceptance Limitation
+
+The benchmark found `9.5%` aggregate interaction reduction, not the documented `NFR-012` target of `70%`, and Intent was slower in all four measured scenarios. One live Gemini call passed, but multi-call quota resilience remains unverified. Phase 15 remediation gates pass; overall release acceptance is **CONDITIONAL GO**, not an unconditional release GO.
+
+See [PHASE_15_VERIFICATION_REPORT.md](./PHASE_15_VERIFICATION_REPORT.md) for commands and detailed outcomes, [BENCHMARK_RESULTS.md](../benchmarks/BENCHMARK_RESULTS.md) for measurements, and [PHASE_15_FINAL_REMEDIATION_REPORT.md](./PHASE_15_FINAL_REMEDIATION_REPORT.md) for the remediation record. Phase 16 remains not started and requires explicit user authorization.

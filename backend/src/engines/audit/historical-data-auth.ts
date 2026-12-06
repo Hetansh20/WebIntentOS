@@ -1,12 +1,13 @@
+import { ACTION_IDS, type ActionId } from "@intentflow/shared";
 import type { AuthenticatedUser } from "../permissions/permission.types.js";
 import type { PermissionCode } from "@intentflow/shared";
 
-const ACTION_READ_PERMISSIONS: Record<string, readonly PermissionCode[]> = {
+const ACTION_READ_PERMISSIONS: Record<ActionId, readonly PermissionCode[]> = {
   "payments.search": ["payments:read"],
   "payments.analyze_failures": ["payments:read"],
   "products.search": ["products:read"],
   "products.compare": ["products:read"],
-  "products.update_price": ["products:read"],
+  "products.update_price": ["products:read", "products:update_price"],
   "inventory.search": ["inventory:read"],
   "inventory.calculate_reorder": ["inventory:read"],
   "suppliers.resolve": ["suppliers:read"],
@@ -15,8 +16,19 @@ const ACTION_READ_PERMISSIONS: Record<string, readonly PermissionCode[]> = {
   "sales.compare": ["sales:read"],
   "purchase_orders.create_draft": ["purchase_orders:create", "inventory:read", "suppliers:read"],
   "reports.generate": ["reports:generate"],
-  "reports.export": ["reports:generate"],
+  "reports.export": ["reports:export"],
 };
+
+const KNOWN_ACTION_IDS = new Set<string>(ACTION_IDS);
+const MAX_PROJECTION_DEPTH = 20;
+const MAX_ARRAY_LENGTH = 500;
+const MAX_OBJECT_KEYS = 200;
+const MAX_STRING_LENGTH = 8_192;
+const MAX_PROJECTION_NODES = 10_000;
+const MAX_SERIALIZED_CHARACTERS = 65_536;
+const UNKNOWN_ACTION_PERMISSION = "UNKNOWN_ACTION_HISTORICAL_RESTRICTED";
+const PROJECTION_LIMIT_PERMISSION = "HISTORICAL_PROJECTION_LIMIT_EXCEEDED";
+const PROJECTION_LIMIT_REACHED = Symbol("HISTORICAL_PROJECTION_LIMIT_REACHED");
 
 const NESTED_OBJECT_RESTRICTIONS: ReadonlyArray<{
   permission: PermissionCode;
@@ -31,33 +43,64 @@ const NESTED_OBJECT_RESTRICTIONS: ReadonlyArray<{
   {
     permission: "payments:read",
     objectKeys: ["payments", "payment", "failureBreakdown", "failedPayments"],
-    scalarKeys: ["paymentId", "gatewayReference", "failureCode", "failureReason", "paymentStatus"],
+    scalarKeys: [
+      "paymentId",
+      "gatewayReference",
+      "failureCode",
+      "failureReason",
+      "paymentStatus",
+      "amountInr",
+      "transactedAt",
+    ],
   },
   {
     permission: "products:read",
     objectKeys: ["products", "product", "comparisons"],
-    scalarKeys: ["sku", "productName", "unitPriceInr", "oldPriceInr", "newPriceInr", "priceInr"],
+    scalarKeys: [
+      "productId",
+      "sku",
+      "productName",
+      "unitPriceInr",
+      "oldPriceInr",
+      "newPriceInr",
+      "priceInr",
+    ],
   },
   {
     permission: "inventory:read",
     objectKeys: ["inventory", "lowStockItems", "reorderItems"],
-    scalarKeys: ["stockOnHand", "reorderLevel", "reorderQuantity", "recommendedQty"],
+    scalarKeys: [
+      "stockOnHand",
+      "quantityOnHand",
+      "reservedQuantity",
+      "availableQuantity",
+      "availableStock",
+      "reorderLevel",
+      "reorderQuantity",
+      "recommendedQty",
+    ],
   },
   {
     permission: "orders:read",
     objectKeys: ["orders", "order", "orderItems"],
-    scalarKeys: ["orderNumber", "orderTotalInr"],
+    scalarKeys: ["orderId", "orderNumber", "orderTotalInr"],
   },
   {
     permission: "sales:read",
     objectKeys: ["salesSummary", "topProducts", "dailySeries", "comparison"],
-    scalarKeys: ["totalRevenueInr", "revenueInr", "orderCount", "averageOrderValueInr"],
+    scalarKeys: [
+      "totalRevenueInr",
+      "revenueInr",
+      "orderCount",
+      "averageOrderValueInr",
+      "netRevenueInr",
+    ],
   },
 ];
 
 export function isKnownHistoricalAction(actionId: string | null | undefined): boolean {
-  if (!actionId) return false;
-  return Object.prototype.hasOwnProperty.call(ACTION_READ_PERMISSIONS, actionId);
+  const normalized = actionId?.trim();
+  return normalized !== undefined && normalized.length > 0 && KNOWN_ACTION_IDS.has(normalized);
 }
 
 export function getMissingPermissionsForAction(
@@ -66,17 +109,12 @@ export function getMissingPermissionsForAction(
   extraPermissions: readonly string[] = [],
 ): string[] {
   const required = new Set<string>(extraPermissions);
-  if (actionId) {
-    const perms = Object.prototype.hasOwnProperty.call(ACTION_READ_PERMISSIONS, actionId)
-      ? ACTION_READ_PERMISSIONS[actionId]
-      : undefined;
-    if (perms) {
-      for (const p of perms) {
-        required.add(p);
-      }
-    } else {
-      // Fail closed for unrecognized or unmapped action IDs
-      required.add("UNKNOWN_ACTION_HISTORICAL_RESTRICTED");
+  const normalized = actionId?.trim();
+  if (!normalized || !KNOWN_ACTION_IDS.has(normalized)) {
+    required.add(UNKNOWN_ACTION_PERMISSION);
+  } else {
+    for (const permission of ACTION_READ_PERMISSIONS[normalized as ActionId]) {
+      required.add(permission);
     }
   }
   const actorPerms = new Set<string>(actor.permissions);
@@ -96,36 +134,77 @@ export function projectHistoricalBusinessData(
   value: unknown,
   depth = 0,
 ): unknown {
-  if (value === null || value === undefined || depth > 20) return value;
-  if (Array.isArray(value)) {
-    return value.map((item) => projectHistoricalBusinessData(actor, item, depth + 1));
-  }
-  if (typeof value !== "object") return value;
-
   const actorPerms = new Set<string>(actor.permissions);
-  const input = value as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
+  const state = { nodes: 0, serializedCharacters: 0 };
 
-  for (const [key, rawVal] of Object.entries(input)) {
-    let restricted = false;
-    for (const rule of NESTED_OBJECT_RESTRICTIONS) {
-      if (actorPerms.has(rule.permission)) continue;
-      if (rule.objectKeys.includes(key)) {
-        out[key] = restrictedPlaceholder([rule.permission]);
-        restricted = true;
-        break;
-      }
-      if (rule.scalarKeys.includes(key)) {
-        out[key] = "[RESTRICTED]";
-        restricted = true;
-        break;
+  const accountCharacters = (characters: number) => {
+    state.serializedCharacters += characters;
+    if (state.serializedCharacters > MAX_SERIALIZED_CHARACTERS) {
+      throw PROJECTION_LIMIT_REACHED;
+    }
+  };
+
+  const project = (current: unknown, currentDepth: number): unknown => {
+    if (current === null || current === undefined) return current;
+    if (currentDepth > MAX_PROJECTION_DEPTH || ++state.nodes > MAX_PROJECTION_NODES) {
+      throw PROJECTION_LIMIT_REACHED;
+    }
+
+    if (typeof current === "string") {
+      if (current.length > MAX_STRING_LENGTH) throw PROJECTION_LIMIT_REACHED;
+      accountCharacters(JSON.stringify(current).length);
+      return current;
+    }
+    if (typeof current !== "object") {
+      accountCharacters(String(current).length);
+      return current;
+    }
+
+    if (Array.isArray(current)) {
+      if (current.length > MAX_ARRAY_LENGTH) throw PROJECTION_LIMIT_REACHED;
+      accountCharacters(2);
+      return current.map((item) => project(item, currentDepth + 1));
+    }
+
+    const keys = Object.keys(current);
+    if (keys.length > MAX_OBJECT_KEYS) throw PROJECTION_LIMIT_REACHED;
+    accountCharacters(2);
+    const input = current as Record<string, unknown>;
+    const output: Record<string, unknown> = {};
+
+    for (const key of keys) {
+      accountCharacters(JSON.stringify(key).length + 1);
+      const normalizedKey = key.toLowerCase();
+      const restriction = NESTED_OBJECT_RESTRICTIONS.find((rule) => {
+        if (actorPerms.has(rule.permission)) return false;
+        return (
+          rule.objectKeys.some((candidate) => candidate.toLowerCase() === normalizedKey) ||
+          rule.scalarKeys.some((candidate) => candidate.toLowerCase() === normalizedKey)
+        );
+      });
+
+      if (restriction) {
+        output[key] = restriction.objectKeys.some(
+          (candidate) => candidate.toLowerCase() === normalizedKey,
+        )
+          ? restrictedPlaceholder([restriction.permission])
+          : "[RESTRICTED]";
+      } else {
+        output[key] = project(input[key], currentDepth + 1);
       }
     }
-    if (!restricted) {
-      out[key] = projectHistoricalBusinessData(actor, rawVal, depth + 1);
+
+    return output;
+  };
+
+  try {
+    return project(value, depth);
+  } catch (error) {
+    if (error === PROJECTION_LIMIT_REACHED) {
+      return restrictedPlaceholder([PROJECTION_LIMIT_PERMISSION]);
     }
+    throw error;
   }
-  return out;
 }
 
 export function sanitizeHistoricalActionPayload(params: {

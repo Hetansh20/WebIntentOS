@@ -106,6 +106,25 @@ export class WorkflowHistoryService {
     if (wf.ownerUserId !== params.actor.userId && !canReadAll) {
       throw new AppError(403, "PERMISSION_DENIED", "You cannot inspect this workflow.");
     }
+    const workflowMissing = new Set<string>();
+    for (const step of wf.steps) {
+      for (const missing of getMissingPermissionsForAction(params.actor, step.actionId)) {
+        workflowMissing.add(missing);
+      }
+    }
+    for (const report of wf.reports) {
+      for (const missing of getMissingPermissionsForAction(
+        params.actor,
+        "reports.generate",
+        report.requiredPermissions,
+      )) {
+        workflowMissing.add(missing);
+      }
+      if (report.requiredPermissions.length === 0) {
+        workflowMissing.add("REPORT_PERMISSIONS_UNAVAILABLE");
+      }
+    }
+    const workflowRestrictions = [...workflowMissing];
     const summary: WorkflowSummaryDto = {
       id: wf.id,
       ownerUserId: wf.ownerUserId,
@@ -145,8 +164,24 @@ export class WorkflowHistoryService {
     });
     return {
       workflow: summary,
-      interpretedGoal: wf.interpretedGoalJson as Record<string, unknown> | null,
-      plan: wf.planJson as Record<string, unknown> | null,
+      interpretedGoal:
+        wf.interpretedGoalJson === null
+          ? null
+          : workflowRestrictions.length > 0
+            ? restrictedPlaceholder(workflowRestrictions)
+            : (projectHistoricalBusinessData(
+                params.actor,
+                redactAuditValue(wf.interpretedGoalJson),
+              ) as Record<string, unknown>),
+      plan:
+        wf.planJson === null
+          ? null
+          : workflowRestrictions.length > 0
+            ? restrictedPlaceholder(workflowRestrictions)
+            : (projectHistoricalBusinessData(params.actor, redactAuditValue(wf.planJson)) as Record<
+                string,
+                unknown
+              >),
       planHash: wf.executions[0]?.planHash ?? null,
       planVersion: wf.executions[0]?.planVersion ?? null,
       optimizationExplanation: buildOptimizationExplanation({
@@ -176,6 +211,16 @@ export class WorkflowHistoryService {
             actionId: step.actionId,
             payload: step.outputJson,
           }),
+          checkpointJson: sanitizeHistoricalActionPayload({
+            actor: params.actor,
+            actionId: step.actionId,
+            payload: step.checkpointJson,
+          }),
+          verificationMetaJson: sanitizeHistoricalActionPayload({
+            actor: params.actor,
+            actionId: step.actionId,
+            payload: step.verificationMetaJson,
+          }),
         };
       }),
       executions: wf.executions.map((execution) => {
@@ -194,6 +239,11 @@ export class WorkflowHistoryService {
               actionId: att.actionId,
               payload: att.outputJson,
             }),
+            operationRefJson: sanitizeHistoricalActionPayload({
+              actor: params.actor,
+              actionId: att.actionId,
+              payload: att.operationRefJson,
+            }),
           })),
         };
       }),
@@ -209,14 +259,31 @@ export class WorkflowHistoryService {
           actionId: approval.actionId,
           payload: approval.resultJson,
         }),
+        payloadJson: sanitizeHistoricalActionPayload({
+          actor: params.actor,
+          actionId: approval.actionId,
+          payload: approval.payloadJson,
+        }),
+        expectedVersionsJson: sanitizeHistoricalActionPayload({
+          actor: params.actor,
+          actionId: approval.actionId,
+          payload: approval.expectedVersionsJson,
+        }),
       })),
-      clarifications: wf.clarifications.map(
-        (item) =>
-          projectHistoricalBusinessData(params.actor, redactAuditValue(item)) as Record<
-            string,
-            unknown
-          >,
-      ),
+      clarifications: wf.clarifications.map((item) => {
+        const redacted = redactAuditValue(item) as Record<string, unknown>;
+        const projectIntent = (value: unknown) =>
+          workflowRestrictions.length > 0
+            ? restrictedPlaceholder(workflowRestrictions)
+            : projectHistoricalBusinessData(params.actor, value);
+        return {
+          ...redacted,
+          partialIntentJson: projectIntent(item.partialIntentJson),
+          questionsJson: projectIntent(item.questionsJson),
+          answersJson: projectIntent(item.answersJson),
+          resolvedIntentJson: projectIntent(item.resolvedIntentJson),
+        };
+      }),
       recoveryAttempts: wf.recoveryAttempts.map((item) => ({
         ...(redactAuditValue(item) as Record<string, unknown>),
         reconciliationEvidenceJson: sanitizeHistoricalActionPayload({
@@ -227,26 +294,59 @@ export class WorkflowHistoryService {
       })),
       verifications: wf.verifications.map((item) => {
         const redacted = redactAuditValue(item) as Record<string, unknown>;
-        const stepMissing = new Set<string>();
-        for (const step of wf.steps) {
-          for (const m of getMissingPermissionsForAction(params.actor, step.actionId)) {
-            stepMissing.add(m);
-          }
-        }
+        const checks = item.checks.map((check) => {
+          const checkRedacted = redactAuditValue(check) as Record<string, unknown>;
+          return {
+            ...checkRedacted,
+            expectedStateJson: sanitizeHistoricalActionPayload({
+              actor: params.actor,
+              actionId: check.actionId,
+              payload: check.expectedStateJson,
+            }),
+            observedStateJson: sanitizeHistoricalActionPayload({
+              actor: params.actor,
+              actionId: check.actionId,
+              payload: check.observedStateJson,
+            }),
+            operationRefJson: sanitizeHistoricalActionPayload({
+              actor: params.actor,
+              actionId: check.actionId,
+              payload: check.operationRefJson,
+            }),
+          };
+        });
         return {
           ...redacted,
-          checksJson:
-            stepMissing.size > 0
-              ? restrictedPlaceholder([...stepMissing])
-              : projectHistoricalBusinessData(params.actor, redacted.checksJson),
+          checks,
+          requiredGoalsJson:
+            workflowRestrictions.length > 0
+              ? restrictedPlaceholder(workflowRestrictions)
+              : projectHistoricalBusinessData(params.actor, redacted.requiredGoalsJson),
+          verifiedGoalsJson:
+            workflowRestrictions.length > 0
+              ? restrictedPlaceholder(workflowRestrictions)
+              : projectHistoricalBusinessData(params.actor, redacted.verifiedGoalsJson),
+          mismatchedGoalsJson:
+            workflowRestrictions.length > 0
+              ? restrictedPlaceholder(workflowRestrictions)
+              : projectHistoricalBusinessData(params.actor, redacted.mismatchedGoalsJson),
+          inconclusiveChecksJson:
+            workflowRestrictions.length > 0
+              ? restrictedPlaceholder(workflowRestrictions)
+              : projectHistoricalBusinessData(params.actor, redacted.inconclusiveChecksJson),
         };
       }),
       reports: wf.reports.map((report) => {
-        const missing = getMissingPermissionsForAction(
-          params.actor,
-          "reports.generate",
-          report.requiredPermissions,
+        const missing = new Set(
+          getMissingPermissionsForAction(
+            params.actor,
+            "reports.generate",
+            report.requiredPermissions,
+          ),
         );
+        if (report.requiredPermissions.length === 0) {
+          missing.add("REPORT_PERMISSIONS_UNAVAILABLE");
+        }
         return {
           id: report.id,
           reportType: report.reportType,
@@ -257,8 +357,8 @@ export class WorkflowHistoryService {
           checksumSha256: report.checksumSha256,
           expiresAt: report.expiresAt?.toISOString() ?? null,
           createdAt: report.createdAt.toISOString(),
-          restricted: missing.length > 0,
-          missingPermissions: missing,
+          restricted: missing.size > 0,
+          missingPermissions: [...missing],
         };
       }),
       timeline,

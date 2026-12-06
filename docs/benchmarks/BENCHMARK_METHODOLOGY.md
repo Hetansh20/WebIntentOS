@@ -1,4 +1,4 @@
-# Benchmark Methodology (IF-092–IF-096 Corrected)
+# Benchmark Methodology (Final IF-092–IF-101 Remediation)
 
 - **Harness**: `backend/tests/benchmark-runner.ts` driving headless Microsoft Edge (`msedge.exe`) via Playwright against isolated `intentflow_test` (PostgreSQL 16) and production-built `frontend/dist`.
 - **Provider Mode**: Deterministic Replay Provider (`5 ms` fixed latency). These automated timings do NOT represent live Gemini inference latency.
@@ -6,3 +6,5 @@
 - **Actual Interaction Counting (`IF-092`)**: Every user-level action (navigation, input, filter selection, submission, execution, approval, download) is recorded via `TrialRecorder.performInteraction()` into `interactionTrace`. `interactionCount` strictly equals `interactionTrace.length` with zero unmeasured additions.
 - **Independent Correctness & Equivalent Tasks (`IF-093`, `IF-094`)**: Both `MANUAL` and `INTENT` start from `/app/overview`, wait for full asynchronous commit/download completion, download actual CSV bytes in Scenario 01, use `threshold=10` in Scenario 02, select `skincare` + `Premium` (`true`) + `10%` in Scenario 03, and validate against independent PostgreSQL/UI/CSV oracles (`appBenchmarkOraclePassed` vs `appInternalVerified`).
 - **Semantic Verification (`IF-095`, `IF-096`)**: `backend/src/modules/benchmarks/benchmark-validator.ts` recomputes all medians, mins, maxes, reductions, speedups, pass rates, trace lengths, and JSON/CSV parity. `backend/package.json` copies `benchmark-results.json` into `dist/assets/benchmark-results.json` for CWD-independent production loading.
+- **Sales Oracle Contract**: The manual sales endpoint labels its periods `Oct 2026` / `Nov 2026`; the workflow action labels them `Period A` / `Period B`. The oracle verifies those mode-specific labels plus the same exact UTC ranges, metrics, delta, ranking metric, and ordered top-five result. JSON object property order is ignored; ranked array order remains significant.
+- **Final Run**: All `24/24` trials passed, with `3` trials per method for each of four scenarios. Intent reduced interactions overall by `9.5%`, but was slower in every scenario and did not meet the `NFR-012` target of `70%` step reduction. See [BENCHMARK_RESULTS.md](./BENCHMARK_RESULTS.md) for measured values and the acceptance limitation.

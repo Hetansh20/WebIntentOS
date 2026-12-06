@@ -76,6 +76,12 @@ async function cleanWorkflowState() {
   await prisma.operationConfirmation.deleteMany();
 }
 
+function historicalValueBeyondLimit(depth: number, marker: string): unknown {
+  let value: unknown = { paymentId: marker };
+  for (let index = 0; index < depth; index += 1) value = { data: value };
+  return value;
+}
+
 describe("Phase 12-V Real PostgreSQL History Authorization, Filtering & SSE Security Suite (IF-079, IF-080, IF-086)", () => {
   const passwords = {
     admin: "AdminPass123!",
@@ -470,7 +476,84 @@ describe("Phase 12-V Real PostgreSQL History Authorization, Filtering & SSE Secu
       .send({})
       .expect(200);
 
-    // Insert an audit log with an unknown actionId for this workflow
+    const managerUser = await prisma.user.findUniqueOrThrow({
+      where: { email: "manager@intentflow.demo" },
+    });
+    const paymentStep = await prisma.workflowStep.findFirstOrThrow({
+      where: { workflowId: wfId, actionId: "payments.analyze_failures" },
+    });
+    await prisma.workflowStep.update({
+      where: { id: paymentStep.id },
+      data: {
+        outputJson: historicalValueBeyondLimit(22, "IF100_DEEP_PAYMENT_MARKER"),
+        checkpointJson: {
+          results: {
+            observedState: {
+              items: [{ failureCode: "IF100_GENERIC_PAYMENT_MARKER" }],
+            },
+          },
+        },
+      },
+    });
+    await prisma.workflow.update({
+      where: { id: wfId },
+      data: {
+        interpretedGoalJson: {
+          data: { observedState: [{ paymentId: "IF100_GOAL_MARKER" }] },
+        },
+        planJson: {
+          results: { items: [{ failureReason: "IF100_PLAN_MARKER" }] },
+        },
+      },
+    });
+    await prisma.workflowVerification.updateMany({
+      where: { workflowId: wfId },
+      data: {
+        verifiedGoalsJson: { observedState: [{ paymentId: "IF100_VERIFIED_GOAL_MARKER" }] },
+        inconclusiveChecksJson: {
+          details: [{ failureCode: "IF100_INCONCLUSIVE_MARKER" }],
+        },
+      },
+    });
+    await prisma.workflowStepVerification.updateMany({
+      where: { workflowId: wfId },
+      data: {
+        expectedStateJson: {
+          data: { paymentId: "IF100_EXPECTED_STATE_MARKER" },
+        },
+        observedStateJson: {
+          items: [{ failureReason: "IF100_OBSERVED_STATE_MARKER" }],
+        },
+      },
+    });
+    await prisma.workflowClarification.create({
+      data: {
+        workflowId: wfId,
+        ownerUserId: managerUser.id,
+        originalObjective: "Historical clarification",
+        referenceTimestampIso: "2026-12-02T12:00:00.000Z",
+        partialIntentJson: { data: { paymentId: "IF100_CLARIFICATION_MARKER" } },
+        questionsJson: [],
+        answersJson: [],
+        missingFields: [],
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await prisma.workflowApproval.create({
+      data: {
+        workflowId: wfId,
+        requestedByUserId: managerUser.id,
+        actionId: "products.update_price",
+        payloadJson: { items: [{ productId: "IF100_APPROVAL_MARKER" }] },
+        payloadHash: "if100-payload-hash",
+        snapshotHash: "if100-snapshot-hash",
+        expectedVersionsJson: {},
+        previewJson: { data: [{ sku: "IF100_PREVIEW_MARKER" }] },
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    // Missing and unknown action identities must not expose untyped audit payloads.
     await prisma.auditLog.create({
       data: {
         workflowId: wfId,
@@ -479,6 +562,18 @@ describe("Phase 12-V Real PostgreSQL History Authorization, Filtering & SSE Secu
         actionId: "custom.unmapped_action",
         outcome: "INFO",
         detailsJson: { sensitiveData: "hidden" },
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        workflowId: wfId,
+        correlationId: "if100-missing-action",
+        eventType: "CUSTOM_HISTORICAL_EVENT",
+        actionId: null,
+        outcome: "INFO",
+        detailsJson: {
+          metadata: { items: [{ paymentId: "IF100_MISSING_ACTION_MARKER" }] },
+        },
       },
     });
 
@@ -500,11 +595,33 @@ describe("Phase 12-V Real PostgreSQL History Authorization, Filtering & SSE Secu
           };
         }
       ).data;
+      const serialized = JSON.stringify(data);
+      for (const marker of [
+        "IF100_DEEP_PAYMENT_MARKER",
+        "IF100_GENERIC_PAYMENT_MARKER",
+        "IF100_GOAL_MARKER",
+        "IF100_PLAN_MARKER",
+        "IF100_VERIFIED_GOAL_MARKER",
+        "IF100_INCONCLUSIVE_MARKER",
+        "IF100_EXPECTED_STATE_MARKER",
+        "IF100_OBSERVED_STATE_MARKER",
+        "IF100_CLARIFICATION_MARKER",
+        "IF100_APPROVAL_MARKER",
+        "IF100_PREVIEW_MARKER",
+        "IF100_MISSING_ACTION_MARKER",
+      ]) {
+        expect(serialized).not.toContain(marker);
+      }
+      expect(data.workflow.status).toBe("COMPLETED");
       expect(data.verifications.length).toBeGreaterThan(0);
-      expect(data.verifications[0]?.checksJson?.restricted).toBe(true);
+      expect(data.verifications[0]?.verifiedGoalsJson).toMatchObject({ restricted: true });
       const unknownEvent = data.timeline.find((e) => e.actionId === "custom.unmapped_action");
       expect(unknownEvent?.details?.restricted).toBe(true);
       expect(unknownEvent?.details?.missingPermissions).toContain(
+        "UNKNOWN_ACTION_HISTORICAL_RESTRICTED",
+      );
+      const missingIdentityEvent = data.timeline.find((e) => e.actionId === null);
+      expect(missingIdentityEvent?.details?.missingPermissions).toContain(
         "UNKNOWN_ACTION_HISTORICAL_RESTRICTED",
       );
     } finally {

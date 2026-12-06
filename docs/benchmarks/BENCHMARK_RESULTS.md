@@ -1,20 +1,22 @@
-# Benchmark Results (Regenerated Under IF-092–IF-096)
+# Benchmark Results (Final IF-092–IF-101 Run)
 
-> **Supersedes Provisional Report**: Earlier provisional benchmark results (`2026-12-06T08:08:27.905Z`) were superseded due to unmeasured interaction additions and asymmetric Scenario 01 CSV downloads. All figures below are freshly measured and semantically verified (`npm run benchmark:verify`).
+Generated: `2026-12-06T12:23:31.787Z`
 
-Generated: `2026-12-06T10:08:29.774Z`  
-Environment: Microsoft Edge (Playwright headless), PostgreSQL 16 (`intentflow_test`), Deterministic Replay Provider (`5ms` fixed latency), `3` trials per method (`24` total attempted trials, `23` passed, `1` retained manual failure in S04).
+Environment: Microsoft Edge (Playwright headless), PostgreSQL 16 (`intentflow_test`), Deterministic Replay Provider (`5 ms` fixed latency), `3` trials per method (`24/24` passed).
 
 | Scenario | Comparable | Manual Interactions | Intent Interactions | Interaction Reduction | Manual Median (ms) | Intent Median (ms) | Time Reduction | Speedup | Pass Rate (M / I) |
 | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S01: Failed Payments Analysis & CSV | Yes | 5 | 5 | 0.0% | 2439.5 | 1741.0 | +28.6% | 1.40x | 100% / 100% |
-| S02: Low-Stock Restock Draft POs | Yes | 6 | 5 | +16.7% | 1426.0 | 1927.3 | -35.1% | 0.74x | 100% / 100% |
-| S03: Premium Skincare +10% Price Update | Yes | 7 | 5 | +28.6% | 1451.4 | 1737.0 | -19.7% | 0.84x | 100% / 100% |
-| S04: Nov vs Oct 2026 Sales Comparison | Yes | 2 | 4 | -100.0% | 1223.5 | 1619.2 | -32.3% | 0.76x | 66.7% / 100% |
+| S01: Failed Payments Analysis & CSV | Yes | 6 | 5 | +16.7% | 1216.1 | 1585.2 | -30.3% | 0.77x | 100% / 100% |
+| S02: Low-Stock Restock Draft POs | Yes | 6 | 5 | +16.7% | 1177.0 | 1697.4 | -44.2% | 0.69x | 100% / 100% |
+| S03: Premium Skincare +10% Price Update | Yes | 7 | 5 | +28.6% | 1200.4 | 1553.5 | -29.4% | 0.77x | 100% / 100% |
+| S04: Nov vs Oct 2026 Sales Comparison | Yes | 2 | 4 | -100.0% | 1070.7 | 1475.1 | -37.8% | 0.73x | 100% / 100% |
 
-## Honest Interpretation
-- On multi-page investigation + CSV export (S01), IntentFlow achieved a **1.40x speedup** (`28.6%` faster) with equal interaction count (`5` vs `5`).
-- On governed consequential mutations (S02, S03), IntentFlow reduced user interactions (`16.7%` and `28.6%` fewer interactions) while trading `~285–501 ms` of wall-clock latency for deterministic DAG planning, human-in-the-loop exact preview approval, and independent PostgreSQL verification.
-- On S04, `/app/sales` opens pre-populated with Nov vs Oct defaults (`2` manual interactions vs `4` intent interactions); `1` manual trial failed to match the oracle and was retained honestly (`manualPassRate: 0.667`).
+## Interpretation and Limitations
 
-Raw artifacts: `docs/benchmarks/benchmark-results.json` and `docs/benchmarks/benchmark-results.csv`.
+- Every scenario passed all three manual and all three intent trials against its independent database/UI/CSV oracle. The semantic verifier confirmed `24` unique trials, `3` trials per method per scenario, exact CSV/JSON parity, and four comparable scenarios.
+- Across the `12` trials per mode, manual required `63` interactions and intent required `57` (`9.5%` fewer overall). S04 is a counterexample: its pre-populated manual form takes `2` interactions while intent takes `4`.
+- Intent was slower in all four measured scenarios (`0.69x`–`0.77x` speedup); this benchmark does not establish a time-saving claim.
+- These interaction results do **not** meet the documented `NFR-012` target of at least `70%` step reduction; measured interactions are the benchmark's proxy for user steps. Treat the results as an honest functional comparison, not proof that the benchmark target was achieved.
+- Deterministic Replay timings use a fixed `5 ms` provider latency and do not represent live Gemini inference latency.
+
+Raw artifacts: [benchmark-results.json](./benchmark-results.json) and [benchmark-results.csv](./benchmark-results.csv). Method details: [BENCHMARK_METHODOLOGY.md](./BENCHMARK_METHODOLOGY.md).

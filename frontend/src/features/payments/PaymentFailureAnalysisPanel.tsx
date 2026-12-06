@@ -26,6 +26,7 @@ import { useToast } from "../../components/ui/toast-context";
 import { formatApiErrorMessage, formatInrString } from "../../lib/format";
 import { useAuth } from "../auth/useAuth";
 import { downloadReportCsv, generateReport } from "../reports/reports.api";
+import { istDateTimeInputToIso } from "./payment-date";
 import { analyzeFailedPayments } from "./payments.api";
 
 type AmountOperator = (typeof AMOUNT_OPERATOR_VALUES)[number];
@@ -44,6 +45,11 @@ export function PaymentFailureAnalysisPanel() {
   const [method, setMethod] = React.useState<"" | PaymentMethod>("");
   const [failureCode, setFailureCode] = React.useState("");
 
+  const dateFilters = () => ({
+    ...(fromDate ? { from: istDateTimeInputToIso(fromDate) } : {}),
+    ...(toDate ? { to: istDateTimeInputToIso(toDate) } : {}),
+  });
+
   const analyzeMutation = useMutation({
     mutationFn: (payload: PaymentFailureAnalysisRequest) => analyzeFailedPayments(payload),
   });
@@ -55,8 +61,7 @@ export function PaymentFailureAnalysisPanel() {
         format: "CSV",
         title: "Failed Payments Analysis Export",
         filters: {
-          ...(fromDate ? { from: fromDate } : {}),
-          ...(toDate ? { to: toDate } : {}),
+          ...dateFilters(),
           ...(!fromDate && !toDate && lastDays ? { lastDays: Number(lastDays) } : {}),
           amountOperator,
           thresholdAmountInr: Number(thresholdAmountInr) || 0,
@@ -97,8 +102,7 @@ export function PaymentFailureAnalysisPanel() {
   const handleAnalyze = (e: React.FormEvent) => {
     e.preventDefault();
     analyzeMutation.mutate({
-      ...(fromDate ? { from: fromDate } : {}),
-      ...(toDate ? { to: toDate } : {}),
+      ...dateFilters(),
       ...(!fromDate && !toDate && lastDays ? { lastDays: Number(lastDays) || 30 } : {}),
       amountOperator,
       thresholdAmountInr: Number(thresholdAmountInr) || 0,
@@ -164,22 +168,22 @@ export function PaymentFailureAnalysisPanel() {
           </div>
           <div className="space-y-1">
             <label htmlFor="fail-from" className="block text-[11px] font-medium text-muted">
-              From (Optional)
+              From (IST, optional)
             </label>
             <Input
               id="fail-from"
-              type="date"
+              type="datetime-local"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
             />
           </div>
           <div className="space-y-1">
             <label htmlFor="fail-to" className="block text-[11px] font-medium text-muted">
-              To (Optional)
+              To (IST, optional)
             </label>
             <Input
               id="fail-to"
-              type="date"
+              type="datetime-local"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
             />
