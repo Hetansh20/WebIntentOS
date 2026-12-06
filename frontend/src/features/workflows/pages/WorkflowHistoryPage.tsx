@@ -1,65 +1,83 @@
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../auth/useAuth";
 import { Card, CardContent } from "../../../components/ui/card";
 import { Button } from "../../../components/ui/button";
+import { StatusBadge } from "../../../components/business/StatusBadge";
+import { PaginationControls } from "../../../components/business/PaginationControls";
+import { formatIstDateTime } from "../../../lib/format";
 import { fetchWorkflowHistory } from "../workflow.api";
-import type { WorkflowSummaryDto } from "@intentflow/shared";
 
 export function WorkflowHistoryPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const [items, setItems] = React.useState<WorkflowSummaryDto[]>([]);
+  const { user, hasPermission } = useAuth();
+  const [page, setPage] = React.useState(1);
   const [search, setSearch] = React.useState("");
   const [status, setStatus] = React.useState("");
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState("");
+  const [from, setFrom] = React.useState("");
+  const [to, setTo] = React.useState("");
+  const [ownerFilter, setOwnerFilter] = React.useState("");
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const result = await fetchWorkflowHistory({
-        page: 1,
-        limit: 50,
+  const canReadAll = hasPermission("workflows:read_all");
+  const dateRangeInvalid = Boolean(from && to && from > to);
+
+  const historyQuery = useQuery({
+    queryKey: [
+      "workflows",
+      "history",
+      user?.id ?? "anon",
+      { page, search, status, from, to, ownerFilter: canReadAll ? ownerFilter : "" },
+    ],
+    enabled: Boolean(user) && !dateRangeInvalid,
+    queryFn: () =>
+      fetchWorkflowHistory({
+        page,
+        limit: 20,
         status: status || undefined,
-        search: search || undefined,
-      });
-      setItems(result.items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load workflow history.");
-    } finally {
-      setLoading(false);
-    }
-  }, [search, status]);
+        search: search.trim() || undefined,
+        from: from ? `${from}T00:00:00.000Z` : undefined,
+        to: to ? `${to}T23:59:59.999Z` : undefined,
+        ownerUserId: canReadAll && ownerFilter.trim() ? ownerFilter.trim() : undefined,
+      }),
+  });
 
-  React.useEffect(() => {
-    void load();
-  }, [load]);
+  const items = historyQuery.data?.items ?? [];
+  const pagination = historyQuery.data?.pagination ?? {
+    page,
+    limit: 20,
+    totalItems: 0,
+    totalPages: 1,
+  };
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-semibold text-slate-100">Workflow History</h1>
         <p className="mt-1 text-sm text-slate-400">
-          Authorized workflows created by{" "}
-          {user?.role === "ADMIN" ? "all accessible users" : "your account"}.
+          Authorized workflows created by {canReadAll ? "all accessible users" : "your account"}.
         </p>
       </div>
       <Card>
         <CardContent className="pt-5">
-          <div className="flex flex-wrap gap-3">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             <input
               aria-label="Search workflows"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="min-w-[220px] flex-1 rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
               placeholder="Search objective"
             />
             <select
               aria-label="Filter workflow status"
               value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              onChange={(event) => {
+                setStatus(event.target.value);
+                setPage(1);
+              }}
               className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
             >
               <option value="">All statuses</option>
@@ -71,20 +89,59 @@ export function WorkflowHistoryPage() {
               <option value="BLOCKED">Blocked</option>
               <option value="CANCELLED">Cancelled</option>
             </select>
+            <input
+              aria-label="From date"
+              type="date"
+              value={from}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                setPage(1);
+              }}
+              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+            />
+            <input
+              aria-label="To date"
+              type="date"
+              value={to}
+              onChange={(event) => {
+                setTo(event.target.value);
+                setPage(1);
+              }}
+              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+            />
+            {canReadAll ? (
+              <input
+                aria-label="Filter by owner user ID"
+                value={ownerFilter}
+                onChange={(event) => {
+                  setOwnerFilter(event.target.value);
+                  setPage(1);
+                }}
+                className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                placeholder="Owner user UUID (optional)"
+              />
+            ) : null}
           </div>
+          {dateRangeInvalid ? (
+            <div role="alert" className="mt-2 text-xs text-red-400">
+              Start date must be on or before end date.
+            </div>
+          ) : null}
         </CardContent>
       </Card>
-      {loading ? (
+      {historyQuery.isLoading ? (
         <div role="status" className="text-sm text-slate-400">
           Loading workflows...
         </div>
       ) : null}
-      {error ? (
+      {historyQuery.error ? (
         <div role="alert" className="text-sm text-red-400">
-          {error}
+          {historyQuery.error instanceof Error
+            ? historyQuery.error.message
+            : "Unable to load workflow history."}
         </div>
       ) : null}
-      {!loading && items.length === 0 ? (
+      {!historyQuery.isLoading && items.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-slate-400">
             No authorized workflows match these filters.
@@ -95,13 +152,17 @@ export function WorkflowHistoryPage() {
           {items.map((workflow) => (
             <Card key={workflow.id}>
               <CardContent className="flex flex-col gap-3 py-4 md:flex-row md:items-center md:justify-between">
-                <div className="min-w-0">
+                <div className="min-w-0 space-y-1">
                   <div className="truncate text-sm font-medium text-slate-100">
                     {workflow.rawObjective}
                   </div>
-                  <div className="mt-1 text-xs text-slate-500">
-                    {workflow.status} · {workflow.completedStepCount}/{workflow.stepCount} steps ·
-                    Verification {workflow.verificationStatus}
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                    <StatusBadge status={workflow.status} />
+                    <span>
+                      {workflow.completedStepCount}/{workflow.stepCount} steps
+                    </span>
+                    <span>Verification: {workflow.verificationStatus}</span>
+                    <span>Created: {formatIstDateTime(workflow.createdAt)}</span>
                   </div>
                 </div>
                 <Button variant="ghost" onClick={() => navigate(`/app/workflows/${workflow.id}`)}>
@@ -110,6 +171,7 @@ export function WorkflowHistoryPage() {
               </CardContent>
             </Card>
           ))}
+          <PaginationControls pagination={pagination} onPageChange={setPage} />
         </div>
       )}
     </div>

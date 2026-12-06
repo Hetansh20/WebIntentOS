@@ -14,6 +14,8 @@ import {
   type ApprovalDecisionResponse,
   type WorkflowRecoveryResponseDto,
   type WorkflowVerificationRunDto,
+  type WorkflowClarificationDto,
+  type SubmitClarificationRequest,
 } from "@intentflow/shared";
 import { z } from "zod";
 import { API_BASE_URL, mutateJsonAndValidate, requestAndValidate } from "../../services/api-client";
@@ -130,12 +132,44 @@ export async function fetchClarifications(
 
 export async function submitClarification(
   workflowId: string,
-  answers: Record<string, unknown>,
+  payload: SubmitClarificationRequest,
 ): Promise<Record<string, unknown>> {
   const response = await mutateJsonAndValidate(
     `${API_BASE_URL}/workflows/${workflowId}/clarify`,
     createApiSuccessSchema(z.record(z.string(), z.unknown())),
-    { method: "POST", body: { answers } },
+    { method: "POST", body: payload },
   );
   return response.data.data;
+}
+
+export async function fetchClarificationsTyped(
+  workflowId: string,
+): Promise<WorkflowClarificationDto[]> {
+  return fetchClarifications(workflowId) as unknown as WorkflowClarificationDto[];
+}
+
+export async function downloadReportBlob(
+  reportId: string,
+  fallbackFileName: string,
+): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/reports/${encodeURIComponent(reportId)}/download`, {
+    method: "GET",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(`Report download failed (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  const safeName = fallbackFileName.replace(/[^a-zA-Z0-9._-]/g, "_") || "intentflow-report.csv";
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = safeName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

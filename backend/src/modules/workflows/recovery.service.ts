@@ -16,6 +16,7 @@ import { reconcileUnknownStepOutcome } from "../../engines/recovery/unknown-outc
 import { computeCanonicalPlanHash } from "../../engines/planner/plan-hash.js";
 import { validateWorkflowPlan } from "../../engines/planner/plan-validator.js";
 import { computeActionRegistryVersion } from "../../engines/planner/planner.engine.js";
+import { computeReportRequestHash } from "../reports/reports.service.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import type { ExecutionService } from "./execution.service.js";
 import { RecoveryRepository } from "./recovery.repository.js";
@@ -337,6 +338,18 @@ export class RecoveryService {
         idempotencyKey: targetAttempt.idempotencyKey,
         resolvedInput,
         operationRef: targetAttempt.operationRefJson as Record<string, unknown> | null,
+        expectedRequestHash:
+          targetAttempt.actionId === "reports.generate" &&
+          typeof resolvedInput.reportType === "string"
+            ? computeReportRequestHash({
+                reportType: resolvedInput.reportType as
+                  "FAILED_PAYMENTS" | "INVENTORY_REPLENISHMENT" | "SALES_SUMMARY",
+                format: "CSV",
+                title: typeof resolvedInput.title === "string" ? resolvedInput.title : undefined,
+                filters: ((resolvedInput.filters as Record<string, unknown> | undefined) ??
+                  {}) as never,
+              })
+            : undefined,
         expectedReportType:
           targetAttempt.actionId === "reports.generate"
             ? (resolvedInput.reportType as string | undefined)

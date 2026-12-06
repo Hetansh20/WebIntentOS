@@ -26,6 +26,9 @@ export async function fetchWorkflowHistory(params: {
   status?: string;
   intentType?: string;
   search?: string;
+  from?: string;
+  to?: string;
+  ownerUserId?: string;
 }): Promise<{ items: WorkflowSummaryDto[]; pagination: PaginationMeta }> {
   const query = buildQueryString({
     page: params.page,
@@ -33,6 +36,9 @@ export async function fetchWorkflowHistory(params: {
     status: params.status,
     intentType: params.intentType,
     search: params.search,
+    from: params.from,
+    to: params.to,
+    ownerUserId: params.ownerUserId,
   });
   const response = await requestAndValidate(`${API_BASE_URL}/workflows${query}`, historySchema);
   return response.data.data;

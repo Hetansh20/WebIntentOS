@@ -54,17 +54,18 @@ export class WorkflowHistoryRepository {
     return this.prisma.workflow.findUnique({
       where: { id: workflowId },
       include: {
-        steps: { orderBy: { stepIndex: "asc" } },
+        steps: { orderBy: { stepIndex: "asc" }, take: 50 },
         executions: {
           orderBy: [{ createdAt: "desc" }],
-          include: { stepAttempts: { orderBy: [{ attemptNumber: "desc" }] } },
+          take: 20,
+          include: { stepAttempts: { orderBy: [{ attemptNumber: "desc" }], take: 50 } },
         },
-        approvals: { orderBy: [{ createdAt: "desc" }] },
-        clarifications: { orderBy: [{ createdAt: "desc" }] },
-        recoveryAttempts: { orderBy: [{ createdAt: "desc" }] },
-        verifications: { orderBy: [{ createdAt: "desc" }] },
-        reports: { orderBy: [{ createdAt: "desc" }] },
-        auditLogs: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+        approvals: { orderBy: [{ createdAt: "desc" }], take: 50 },
+        clarifications: { orderBy: [{ createdAt: "desc" }], take: 50 },
+        recoveryAttempts: { orderBy: [{ createdAt: "desc" }], take: 50 },
+        verifications: { orderBy: [{ createdAt: "desc" }], take: 20 },
+        reports: { orderBy: [{ createdAt: "desc" }], take: 50 },
+        auditLogs: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 200 },
       },
     });
   }

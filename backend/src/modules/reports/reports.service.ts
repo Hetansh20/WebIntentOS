@@ -70,7 +70,7 @@ function canonicalizeJsonValue(value: unknown): unknown {
   return value;
 }
 
-function computeReportRequestHash(input: ReportGenerateRequest): string {
+export function computeReportRequestHash(input: ReportGenerateRequest): string {
   return computeSha256Hex(
     JSON.stringify(
       canonicalizeJsonValue({

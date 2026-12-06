@@ -3,6 +3,10 @@ import type { AuthenticatedUser } from "../../engines/permissions/permission.typ
 import type { PermissionEngine } from "../../engines/permissions/permission.engine.js";
 import { AppError } from "../../errors/app-error.js";
 import { redactAuditValue } from "../../engines/audit/audit-redaction.js";
+import {
+  getMissingPermissionsForAction,
+  restrictedPlaceholder,
+} from "../../engines/audit/historical-data-auth.js";
 import { AuditRepository } from "./audit.repository.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 
@@ -36,20 +40,25 @@ export class AuditService {
   }): Promise<{ items: AuditEventDto[]; pagination: PaginationMeta }> {
     this.requireGlobalAudit(params.actor);
     const result = await this.repository.list(params);
-    const items = result.items.map((item) => ({
-      id: item.id,
-      workflowId: item.workflowId,
-      actorUserId: item.actorUserId,
-      actorRole: item.actorRole,
-      correlationId: item.correlationId,
-      eventType: item.eventType,
-      actionId: item.actionId,
-      targetEntity: item.targetEntity,
-      targetId: item.targetId,
-      outcome: item.outcome,
-      details: redactAuditValue(item.detailsJson) as Record<string, unknown>,
-      createdAt: item.createdAt.toISOString(),
-    }));
+    const items = result.items.map((item) => {
+      const missing = getMissingPermissionsForAction(params.actor, item.actionId);
+      return {
+        id: item.id,
+        workflowId: item.workflowId,
+        actorUserId: item.actorUserId,
+        actorRole: item.actorRole,
+        correlationId: item.correlationId,
+        eventType: item.eventType,
+        actionId: item.actionId,
+        targetEntity: item.targetEntity,
+        targetId: item.targetId,
+        outcome: item.outcome,
+        details: (missing.length > 0
+          ? restrictedPlaceholder(missing)
+          : redactAuditValue(item.detailsJson)) as Record<string, unknown>,
+        createdAt: item.createdAt.toISOString(),
+      };
+    });
     return {
       items,
       pagination: {
@@ -65,6 +74,7 @@ export class AuditService {
     this.requireGlobalAudit(params.actor);
     const item = await this.repository.getById(params.auditId);
     if (!item) throw new AppError(404, "NOT_FOUND", "Audit event was not found.");
+    const missing = getMissingPermissionsForAction(params.actor, item.actionId);
     return {
       id: item.id,
       workflowId: item.workflowId,
@@ -76,7 +86,9 @@ export class AuditService {
       targetEntity: item.targetEntity,
       targetId: item.targetId,
       outcome: item.outcome,
-      details: redactAuditValue(item.detailsJson) as Record<string, unknown>,
+      details: (missing.length > 0
+        ? restrictedPlaceholder(missing)
+        : redactAuditValue(item.detailsJson)) as Record<string, unknown>,
       createdAt: item.createdAt.toISOString(),
     };
   }

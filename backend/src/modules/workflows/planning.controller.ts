@@ -45,7 +45,7 @@ export class PlanningController {
         signal: controller.signal,
       });
 
-      res.status(200).json({ data });
+      res.status(200).json({ ok: true, correlationId: req.correlationId, data });
     } catch (error) {
       next(error);
     }

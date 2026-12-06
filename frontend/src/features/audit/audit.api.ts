@@ -23,6 +23,7 @@ export async function fetchAuditEvents(params: {
   workflowId?: string;
   eventType?: string;
   outcome?: string;
+  correlationId?: string;
 }): Promise<{ items: AuditEventDto[]; pagination: PaginationMeta }> {
   const query = buildQueryString({
     page: params.page,
@@ -30,6 +31,7 @@ export async function fetchAuditEvents(params: {
     workflowId: params.workflowId,
     eventType: params.eventType,
     outcome: params.outcome,
+    correlationId: params.correlationId,
   });
   const response = await requestAndValidate(`${API_BASE_URL}/audit-logs${query}`, auditListSchema);
   return response.data.data;
