@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { uuidSchema } from "../schemas/common.schema.js";
+import { optimizationExplanationSchema } from "../schemas/phase14.schema.js";
 
 export const auditOutcomeSchema = z.enum([
   "INFO",
@@ -56,6 +57,7 @@ export const workflowDetailDtoSchema = z
     plan: z.record(z.string(), z.unknown()).nullable(),
     planHash: z.string().nullable(),
     planVersion: z.number().int().nullable(),
+    optimizationExplanation: optimizationExplanationSchema.nullable().optional(),
     steps: z.array(z.record(z.string(), z.unknown())),
     executions: z.array(z.record(z.string(), z.unknown())),
     approvals: z.array(z.record(z.string(), z.unknown())),

@@ -4,8 +4,8 @@
 
 An intent-native business operating platform built for **SpectoV National Hackathon 2026 (SNH'26)** — Web Development Track, Problem Statement **SNH-WD-05 (`WebIntentOS: Intent-Based Web Navigation`)**.
 
-> **Current Status — Phases 00–11 Complete (`GO` for Phase 12)**
-> Phases 00–13 now include trusted verification/recovery corrections, audit and workflow history APIs, authenticated workflow SSE with polling fallback, and the React/React Flow Intent Workspace. Verification baseline: `141` backend/frontend/shared unit tests, `52/52` real PostgreSQL tests, live health/readiness, and authenticated Edge browser smoke. See the phase reports under [docs/phases](docs/phases).
+> **Current Status — Phases 00–15 Complete (Pre-Deployment Acceptance Ready for Phase 16)**
+> Phases 00–15 include fail-closed historical authorization (`IF-089`), non-overlapping SSE with backpressure (`IF-090`), explainable workflow optimization, saved reusable objectives, `/app/benchmarks` Benchmark Lab, `Ctrl+K` demo scenario launcher, and measured Playwright manual-vs-intent benchmarks (`24/24` verified trials). See [docs/phases](docs/phases) and [docs/benchmarks/BENCHMARK_RESULTS.md](docs/benchmarks/BENCHMARK_RESULTS.md).
 
 ---
 

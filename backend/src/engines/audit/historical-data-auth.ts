@@ -13,10 +13,52 @@ const ACTION_READ_PERMISSIONS: Record<string, readonly PermissionCode[]> = {
   "orders.search": ["orders:read"],
   "sales.get_summary": ["sales:read"],
   "sales.compare": ["sales:read"],
-  "purchase_orders.create_draft": ["purchase_orders:create", "inventory:read"],
+  "purchase_orders.create_draft": ["purchase_orders:create", "inventory:read", "suppliers:read"],
   "reports.generate": ["reports:generate"],
   "reports.export": ["reports:generate"],
 };
+
+const NESTED_OBJECT_RESTRICTIONS: ReadonlyArray<{
+  permission: PermissionCode;
+  objectKeys: readonly string[];
+  scalarKeys: readonly string[];
+}> = [
+  {
+    permission: "suppliers:read",
+    objectKeys: ["supplierGroups", "suppliers", "supplier", "supplierSummary"],
+    scalarKeys: ["supplierId", "supplierName", "supplierCode", "supplierEmail", "contactEmail"],
+  },
+  {
+    permission: "payments:read",
+    objectKeys: ["payments", "payment", "failureBreakdown", "failedPayments"],
+    scalarKeys: ["paymentId", "gatewayReference", "failureCode", "failureReason", "paymentStatus"],
+  },
+  {
+    permission: "products:read",
+    objectKeys: ["products", "product", "comparisons"],
+    scalarKeys: ["sku", "productName", "unitPriceInr", "oldPriceInr", "newPriceInr", "priceInr"],
+  },
+  {
+    permission: "inventory:read",
+    objectKeys: ["inventory", "lowStockItems", "reorderItems"],
+    scalarKeys: ["stockOnHand", "reorderLevel", "reorderQuantity", "recommendedQty"],
+  },
+  {
+    permission: "orders:read",
+    objectKeys: ["orders", "order", "orderItems"],
+    scalarKeys: ["orderNumber", "orderTotalInr"],
+  },
+  {
+    permission: "sales:read",
+    objectKeys: ["salesSummary", "topProducts", "dailySeries", "comparison"],
+    scalarKeys: ["totalRevenueInr", "revenueInr", "orderCount", "averageOrderValueInr"],
+  },
+];
+
+export function isKnownHistoricalAction(actionId: string | null | undefined): boolean {
+  if (!actionId) return false;
+  return Object.prototype.hasOwnProperty.call(ACTION_READ_PERMISSIONS, actionId);
+}
 
 export function getMissingPermissionsForAction(
   actor: AuthenticatedUser,
@@ -24,9 +66,17 @@ export function getMissingPermissionsForAction(
   extraPermissions: readonly string[] = [],
 ): string[] {
   const required = new Set<string>(extraPermissions);
-  if (actionId && ACTION_READ_PERMISSIONS[actionId]) {
-    for (const p of ACTION_READ_PERMISSIONS[actionId]) {
-      required.add(p);
+  if (actionId) {
+    const perms = Object.prototype.hasOwnProperty.call(ACTION_READ_PERMISSIONS, actionId)
+      ? ACTION_READ_PERMISSIONS[actionId]
+      : undefined;
+    if (perms) {
+      for (const p of perms) {
+        required.add(p);
+      }
+    } else {
+      // Fail closed for unrecognized or unmapped action IDs
+      required.add("UNKNOWN_ACTION_HISTORICAL_RESTRICTED");
     }
   }
   const actorPerms = new Set<string>(actor.permissions);
@@ -39,6 +89,43 @@ export function restrictedPlaceholder(missingPermissions: string[]): Record<stri
     reason: "RESTRICTED_BY_CURRENT_PERMISSIONS",
     missingPermissions,
   };
+}
+
+export function projectHistoricalBusinessData(
+  actor: AuthenticatedUser,
+  value: unknown,
+  depth = 0,
+): unknown {
+  if (value === null || value === undefined || depth > 20) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => projectHistoricalBusinessData(actor, item, depth + 1));
+  }
+  if (typeof value !== "object") return value;
+
+  const actorPerms = new Set<string>(actor.permissions);
+  const input = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+
+  for (const [key, rawVal] of Object.entries(input)) {
+    let restricted = false;
+    for (const rule of NESTED_OBJECT_RESTRICTIONS) {
+      if (actorPerms.has(rule.permission)) continue;
+      if (rule.objectKeys.includes(key)) {
+        out[key] = restrictedPlaceholder([rule.permission]);
+        restricted = true;
+        break;
+      }
+      if (rule.scalarKeys.includes(key)) {
+        out[key] = "[RESTRICTED]";
+        restricted = true;
+        break;
+      }
+    }
+    if (!restricted) {
+      out[key] = projectHistoricalBusinessData(actor, rawVal, depth + 1);
+    }
+  }
+  return out;
 }
 
 export function sanitizeHistoricalActionPayload(params: {
@@ -57,20 +144,8 @@ export function sanitizeHistoricalActionPayload(params: {
     return restrictedPlaceholder(missing);
   }
   if (typeof params.payload !== "object" || Array.isArray(params.payload)) {
-    return { value: params.payload };
+    const projected = projectHistoricalBusinessData(params.actor, params.payload);
+    return { value: projected };
   }
-  const obj = { ...(params.payload as Record<string, unknown>) };
-  // Enforce supplier sensitivity on inventory outputs when actor lacks suppliers:read
-  if (
-    (params.actionId === "inventory.calculate_reorder" || params.actionId === "inventory.search") &&
-    !params.actor.permissions.includes("suppliers:read")
-  ) {
-    if ("supplierGroups" in obj) {
-      obj.supplierGroups = restrictedPlaceholder(["suppliers:read"]);
-    }
-    if ("supplierName" in obj) {
-      obj.supplierName = "[RESTRICTED]";
-    }
-  }
-  return obj;
+  return projectHistoricalBusinessData(params.actor, params.payload) as Record<string, unknown>;
 }

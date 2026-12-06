@@ -52,7 +52,11 @@
     "ai:smoke": "npm run build:shared && npm run ai:smoke --workspace=@intentflow/backend",
     "ai:smoke:e2e": "npm run build:shared && npm run ai:smoke:e2e --workspace=@intentflow/backend",
     "db:studio": "npm run db:studio --workspace=@intentflow/backend",
-    "test:db": "npm run build:shared && npm run test:db --workspace=@intentflow/backend"
+    "test:db": "npm run build:shared && npm run test:db --workspace=@intentflow/backend",
+    "test:browser": "npm run build && npm run test:browser --workspace=@intentflow/backend",
+    "test:security": "npm run build:shared && npm run test:security --workspace=@intentflow/backend",
+    "benchmark:run": "npm run build && npm run benchmark:run --workspace=@intentflow/backend",
+    "benchmark:verify": "npm run build:shared && npm run benchmark:verify --workspace=@intentflow/backend"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

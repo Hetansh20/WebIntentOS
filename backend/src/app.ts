@@ -56,6 +56,12 @@ import { WorkflowHistoryService } from "./modules/workflows/history.service.js";
 import { createHistoryRoutes } from "./modules/workflows/history.routes.js";
 import { WorkflowEventsController } from "./modules/workflows/workflow-events.controller.js";
 import { WorkflowEventsService } from "./modules/workflows/workflow-events.service.js";
+import { SavedObjectivesController } from "./modules/saved-objectives/saved-objectives.controller.js";
+import { SavedObjectivesService } from "./modules/saved-objectives/saved-objectives.service.js";
+import { createSavedObjectivesRouter } from "./modules/saved-objectives/saved-objectives.routes.js";
+import { BenchmarksController } from "./modules/benchmarks/benchmarks.controller.js";
+import { BenchmarksService } from "./modules/benchmarks/benchmarks.service.js";
+import { createBenchmarksRouter } from "./modules/benchmarks/benchmarks.routes.js";
 import { SystemController } from "./modules/system/system.controller.js";
 import { createSystemRouter } from "./modules/system/system.routes.js";
 import { SystemService, type DatabaseReadinessProbe } from "./modules/system/system.service.js";
@@ -291,6 +297,22 @@ export function createApp(options: CreateAppOptions = {}): Express {
       app.use(
         "/api/v1/audit-logs",
         createAuditRouter(new AuditController(auditService), authRuntime),
+      );
+      const savedObjectivesService = new SavedObjectivesService(
+        options.prisma,
+        authRuntime.permissionEngine,
+      );
+      app.use(
+        "/api/v1/saved-objectives",
+        createSavedObjectivesRouter(
+          new SavedObjectivesController(savedObjectivesService),
+          authRuntime,
+        ),
+      );
+      const benchmarksService = new BenchmarksService(authRuntime.permissionEngine);
+      app.use(
+        "/api/v1/benchmarks",
+        createBenchmarksRouter(new BenchmarksController(benchmarksService), authRuntime),
       );
       const eventsService = new WorkflowEventsService(options.prisma, authRuntime.permissionEngine);
       const eventsController = new WorkflowEventsController(eventsService);

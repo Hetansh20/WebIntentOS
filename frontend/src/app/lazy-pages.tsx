@@ -67,6 +67,11 @@ const WorkflowHistoryLazy = React.lazy(() =>
     default: m.WorkflowHistoryPage,
   })),
 );
+const BenchmarkLabLazy = React.lazy(() =>
+  import("../features/benchmarks/BenchmarkLabPage").then((m) => ({
+    default: m.BenchmarkLabPage,
+  })),
+);
 const WorkflowDetailLazy = React.lazy(() =>
   import("../features/workflows/pages/WorkflowDetailPage").then((m) => ({
     default: m.WorkflowDetailPage,
@@ -225,6 +230,14 @@ export function WorkflowHistoryRoute() {
   return (
     <RouteSuspense>
       <WorkflowHistoryLazy />
+    </RouteSuspense>
+  );
+}
+
+export function BenchmarkLabRoute() {
+  return (
+    <RouteSuspense>
+      <BenchmarkLabLazy />
     </RouteSuspense>
   );
 }

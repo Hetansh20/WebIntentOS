@@ -5,6 +5,7 @@ import { AppError } from "../../errors/app-error.js";
 import { redactAuditValue } from "../../engines/audit/audit-redaction.js";
 import {
   getMissingPermissionsForAction,
+  projectHistoricalBusinessData,
   restrictedPlaceholder,
 } from "../../engines/audit/historical-data-auth.js";
 import { AuditRepository } from "./audit.repository.js";
@@ -55,7 +56,10 @@ export class AuditService {
         outcome: item.outcome,
         details: (missing.length > 0
           ? restrictedPlaceholder(missing)
-          : redactAuditValue(item.detailsJson)) as Record<string, unknown>,
+          : projectHistoricalBusinessData(
+              params.actor,
+              redactAuditValue(item.detailsJson),
+            )) as Record<string, unknown>,
         createdAt: item.createdAt.toISOString(),
       };
     });
@@ -88,7 +92,10 @@ export class AuditService {
       outcome: item.outcome,
       details: (missing.length > 0
         ? restrictedPlaceholder(missing)
-        : redactAuditValue(item.detailsJson)) as Record<string, unknown>,
+        : projectHistoricalBusinessData(
+            params.actor,
+            redactAuditValue(item.detailsJson),
+          )) as Record<string, unknown>,
       createdAt: item.createdAt.toISOString(),
     };
   }

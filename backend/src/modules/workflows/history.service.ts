@@ -6,9 +6,11 @@ import { AppError } from "../../errors/app-error.js";
 import { redactAuditValue } from "../../engines/audit/audit-redaction.js";
 import {
   getMissingPermissionsForAction,
+  projectHistoricalBusinessData,
   restrictedPlaceholder,
   sanitizeHistoricalActionPayload,
 } from "../../engines/audit/historical-data-auth.js";
+import { buildOptimizationExplanation } from "../../engines/optimization-explanation/explain.js";
 import { WorkflowHistoryRepository } from "./history.repository.js";
 
 export class WorkflowHistoryService {
@@ -135,7 +137,9 @@ export class WorkflowHistoryService {
         targetEntity: event.targetEntity,
         targetId: event.targetId,
         details:
-          missing.length > 0 ? restrictedPlaceholder(missing) : redactAuditValue(event.detailsJson),
+          missing.length > 0
+            ? restrictedPlaceholder(missing)
+            : projectHistoricalBusinessData(params.actor, redactAuditValue(event.detailsJson)),
         timestamp: event.createdAt.toISOString(),
       };
     });
@@ -145,6 +149,19 @@ export class WorkflowHistoryService {
       plan: wf.planJson as Record<string, unknown> | null,
       planHash: wf.executions[0]?.planHash ?? null,
       planVersion: wf.executions[0]?.planVersion ?? null,
+      optimizationExplanation: buildOptimizationExplanation({
+        workflowId: wf.id,
+        planJson: wf.planJson,
+        planHash: wf.executions[0]?.planHash ?? null,
+        planVersion: wf.executions[0]?.planVersion ?? null,
+        executionDurationMs:
+          wf.executions[0]?.startedAt && wf.executions[0]?.completedAt
+            ? Math.max(
+                0,
+                wf.executions[0].completedAt.getTime() - wf.executions[0].startedAt.getTime(),
+              )
+            : null,
+      }),
       steps: wf.steps.map((step) => {
         const redacted = redactAuditValue(step) as Record<string, unknown>;
         return {
@@ -194,7 +211,11 @@ export class WorkflowHistoryService {
         }),
       })),
       clarifications: wf.clarifications.map(
-        (item) => redactAuditValue(item) as Record<string, unknown>,
+        (item) =>
+          projectHistoricalBusinessData(params.actor, redactAuditValue(item)) as Record<
+            string,
+            unknown
+          >,
       ),
       recoveryAttempts: wf.recoveryAttempts.map((item) => ({
         ...(redactAuditValue(item) as Record<string, unknown>),
@@ -204,9 +225,22 @@ export class WorkflowHistoryService {
           payload: item.reconciliationEvidenceJson,
         }),
       })),
-      verifications: wf.verifications.map(
-        (item) => redactAuditValue(item) as Record<string, unknown>,
-      ),
+      verifications: wf.verifications.map((item) => {
+        const redacted = redactAuditValue(item) as Record<string, unknown>;
+        const stepMissing = new Set<string>();
+        for (const step of wf.steps) {
+          for (const m of getMissingPermissionsForAction(params.actor, step.actionId)) {
+            stepMissing.add(m);
+          }
+        }
+        return {
+          ...redacted,
+          checksJson:
+            stepMissing.size > 0
+              ? restrictedPlaceholder([...stepMissing])
+              : projectHistoricalBusinessData(params.actor, redacted.checksJson),
+        };
+      }),
       reports: wf.reports.map((report) => {
         const missing = getMissingPermissionsForAction(
           params.actor,

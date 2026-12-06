@@ -7,6 +7,7 @@ import { SystemStatusPage } from "../features/system/SystemStatusPage";
 import {
   AccountRoute,
   AuditLogsRoute,
+  BenchmarkLabRoute,
   DashboardOverviewRoute,
   IntentWorkspaceRoute,
   InventoryRoute,
@@ -92,6 +93,14 @@ export const appRouter = createBrowserRouter([
         element: (
           <ProtectedRoute requiredPermission="workflows:read_own">
             <WorkflowDetailRoute />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "benchmarks",
+        element: (
+          <ProtectedRoute requiredPermission="workflows:read_own">
+            <BenchmarkLabRoute />
           </ProtectedRoute>
         ),
       },

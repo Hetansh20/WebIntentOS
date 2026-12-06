@@ -1,10 +1,11 @@
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, Search, Sparkles } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../features/auth/useAuth";
 import { cn } from "../../lib/utils";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { DEMO_SCENARIOS } from "../../features/intent/data/demo-scenarios";
 import { APP_NAV_ITEMS } from "./navigation.config";
 
 export interface ModuleSearchPaletteProps {
@@ -26,9 +27,34 @@ function ModuleSearchPaletteContent({ onClose }: { onClose: () => void }) {
 
   const permittedModules = React.useMemo(() => {
     if (!isAuthenticated) return [];
-    return APP_NAV_ITEMS.filter((item) =>
+    const navItems = APP_NAV_ITEMS.filter((item) =>
       item.requiredPermissions.length === 0 ? true : hasAllPermissions(item.requiredPermissions),
-    );
+    ).map((item) => ({
+      id: item.id,
+      to: item.to,
+      label: item.label,
+      shortDesc: item.shortDesc,
+      group: item.group as string,
+      icon: item.icon,
+      keywords: item.keywords,
+    }));
+    const demoItems = DEMO_SCENARIOS.filter((s) =>
+      hasAllPermissions([...s.requiredPermissions]),
+    ).map((s) => ({
+      id: s.id,
+      to: `/app/intent?objective=${encodeURIComponent(s.objective)}`,
+      label: `Demo ${s.code}: ${s.title}`,
+      shortDesc: s.expectedOutcome,
+      group: "Demo Scenarios",
+      icon: Sparkles,
+      keywords: [
+        "demo",
+        s.code.toLowerCase(),
+        s.category.toLowerCase(),
+        ...s.title.toLowerCase().split(" "),
+      ],
+    }));
+    return [...navItems, ...demoItems];
   }, [isAuthenticated, hasAllPermissions]);
 
   const filtered = React.useMemo(() => {

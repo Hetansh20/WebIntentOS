@@ -244,6 +244,7 @@ model User {
   auditLogs              AuditLog[]
   authSessions           AuthSession[]
   operationConfirmations OperationConfirmation[]
+  savedObjectives        SavedObjective[]
 
   @@index([roleId])
   @@map("users")
@@ -853,4 +854,19 @@ model WorkflowStepVerification {
   @@index([verificationRunId])
   @@index([workflowId, executionId])
   @@map("workflow_step_verifications")
+}
+
+model SavedObjective {
+  id            String   @id @default(uuid()) @db.Uuid
+  ownerUserId   String   @map("owner_user_id") @db.Uuid
+  name          String   @db.VarChar(120)
+  description   String?  @db.VarChar(500)
+  objectiveText String   @map("objective_text") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner User @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@index([ownerUserId, createdAt(sort: Desc)])
+  @@map("saved_objectives")
 }

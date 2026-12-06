@@ -401,4 +401,116 @@ describe("Phase 12-V Real PostgreSQL History Authorization, Filtering & SSE Secu
     eventsService.releaseStream(actor.userId);
     expect(eventsService.getActiveStreamCounts()).toEqual({ total: 0, users: 0 });
   });
+
+  it("IF-089: fails closed for unknown actionId, redacts nested supplier/payment fields, and protects verification checksJson", async () => {
+    const prisma = getPrismaClient();
+    const { sanitizeHistoricalActionPayload, projectHistoricalBusinessData } =
+      await import("../src/engines/audit/historical-data-auth.js");
+
+    const limitedActor = {
+      userId: "00000000-0000-4000-8000-000000000099",
+      sessionId: "00000000-0000-4000-8000-000000000098",
+      name: "Limited",
+      email: "limited@intentflow.demo",
+      role: "MANAGER" as const,
+      permissions: ["workflows:read_own", "inventory:read", "audit:read_all"] as never,
+    };
+
+    // Unknown actionId must fail closed
+    const unknownSanitized = sanitizeHistoricalActionPayload({
+      actor: limitedActor,
+      actionId: "unknown.future_action",
+      payload: { secret: "should-not-leak" },
+    });
+    expect(unknownSanitized).toEqual({
+      restricted: true,
+      reason: "RESTRICTED_BY_CURRENT_PERMISSIONS",
+      missingPermissions: ["UNKNOWN_ACTION_HISTORICAL_RESTRICTED"],
+    });
+
+    // Nested supplier fields inside array/object are projected away when lacking suppliers:read
+    const nestedProjected = projectHistoricalBusinessData(limitedActor, {
+      items: [
+        {
+          sku: "SKU-1",
+          supplierId: "sup-1",
+          supplierName: "Acme Supply",
+          supplier: { email: "acme@example.com" },
+        },
+      ],
+    }) as { items: Array<Record<string, unknown>> };
+    expect(nestedProjected.items[0]?.supplierId).toBe("[RESTRICTED]");
+    expect(nestedProjected.items[0]?.supplierName).toBe("[RESTRICTED]");
+    expect((nestedProjected.items[0]?.supplier as Record<string, unknown>)?.restricted).toBe(true);
+    expect(nestedProjected.items[0]?.sku).toBe("[RESTRICTED]");
+
+    // Verification checksJson in workflow detail must be restricted if actor lacks step permission
+    const eval01 = loadEvaluationCases().find((c) => c.id === "eval-01")!;
+    const manager = await loginAgent(app, "manager@intentflow.demo", passwords.manager);
+    nextProviderHandler = async () => eval01.providerSample;
+    const interp = await manager.agent
+      .post("/api/v1/intents")
+      .set("X-CSRF-Token", manager.csrfToken)
+      .send({ objective: eval01.objective })
+      .expect(200);
+    const wfId = (interp.body as { data: { workflowId: string } }).data.workflowId;
+    await manager.agent
+      .post(`/api/v1/workflows/${wfId}/plan`)
+      .set("X-CSRF-Token", manager.csrfToken)
+      .send({})
+      .expect(200);
+    await manager.agent
+      .post(`/api/v1/workflows/${wfId}/execute`)
+      .set("X-CSRF-Token", manager.csrfToken)
+      .send({})
+      .expect(200);
+    await manager.agent
+      .post(`/api/v1/workflows/${wfId}/verify`)
+      .set("X-CSRF-Token", manager.csrfToken)
+      .send({})
+      .expect(200);
+
+    // Insert an audit log with an unknown actionId for this workflow
+    await prisma.auditLog.create({
+      data: {
+        workflowId: wfId,
+        correlationId: "if089-unknown",
+        eventType: "CUSTOM_HISTORICAL_EVENT",
+        actionId: "custom.unmapped_action",
+        outcome: "INFO",
+        detailsJson: { sensitiveData: "hidden" },
+      },
+    });
+
+    const managerRole = await prisma.role.findUniqueOrThrow({ where: { name: "MANAGER" } });
+    const payReadPerm = await prisma.permission.findUniqueOrThrow({
+      where: { code: "payments:read" },
+    });
+    await prisma.rolePermission.deleteMany({
+      where: { roleId: managerRole.id, permissionId: payReadPerm.id },
+    });
+
+    try {
+      const detail = await manager.agent.get(`/api/v1/workflows/${wfId}`).expect(200);
+      const data = (
+        detail.body as {
+          data: {
+            verifications: Array<{ checksJson: Record<string, unknown> }>;
+            timeline: Array<{ actionId: string | null; details: Record<string, unknown> }>;
+          };
+        }
+      ).data;
+      expect(data.verifications.length).toBeGreaterThan(0);
+      expect(data.verifications[0]?.checksJson?.restricted).toBe(true);
+      const unknownEvent = data.timeline.find((e) => e.actionId === "custom.unmapped_action");
+      expect(unknownEvent?.details?.restricted).toBe(true);
+      expect(unknownEvent?.details?.missingPermissions).toContain(
+        "UNKNOWN_ACTION_HISTORICAL_RESTRICTED",
+      );
+    } finally {
+      await prisma.rolePermission.create({
+        data: { roleId: managerRole.id, permissionId: payReadPerm.id },
+      });
+    }
+  });
 });

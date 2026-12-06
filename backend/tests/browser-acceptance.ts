@@ -287,6 +287,16 @@ async function main() {
     const dlPath = await download.path();
     const csvText = dlPath ? fs.readFileSync(dlPath, "utf8") : "";
     if (!csvText.includes("PAY-2026-")) throw new Error("Downloaded CSV missing payment rows");
+    const csvLines = csvText.trim().split(/\r?\n/);
+    if (csvLines.length !== 9) {
+      throw new Error(
+        `Expected 9 CSV lines (1 header + 8 failed payments), got ${csvLines.length}`,
+      );
+    }
+    const reportCountAfter01 = await prisma.report.count();
+    if (reportCountAfter01 !== 1) {
+      throw new Error(`Expected exactly 1 report after Scenario 01, got ${reportCountAfter01}`);
+    }
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "03-scenario01-verified-results.png") });
     results.scenario01 = "PASS";
 
@@ -331,6 +341,22 @@ async function main() {
     results.scenario06 = "PASS";
 
     // Scenario 03: Price Update + Approval
+    const beforeFrg = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-FRG-001" } });
+    const beforeSkn = await prisma.product.findMany({
+      where: {
+        sku: {
+          in: [
+            "SKU-SKN-001",
+            "SKU-SKN-002",
+            "SKU-SKN-003",
+            "SKU-SKN-004",
+            "SKU-SKN-005",
+            "SKU-SKN-006",
+          ],
+        },
+      },
+      orderBy: { sku: "asc" },
+    });
     activeSample = eval03.providerSample;
     await page.getByLabel(/natural-language objective/i).fill(eval03.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
@@ -342,9 +368,40 @@ async function main() {
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "05-scenario03-approval.png") });
     await page.getByRole("button", { name: /approve exact preview/i }).click();
     await page.getByTestId("verification-panel").waitFor({ state: "visible" });
+    const afterSkn = await prisma.product.findMany({
+      where: {
+        sku: {
+          in: [
+            "SKU-SKN-001",
+            "SKU-SKN-002",
+            "SKU-SKN-003",
+            "SKU-SKN-004",
+            "SKU-SKN-005",
+            "SKU-SKN-006",
+          ],
+        },
+      },
+      orderBy: { sku: "asc" },
+    });
+    for (let i = 0; i < beforeSkn.length; i++) {
+      const expected = Number((Number(beforeSkn[i]!.priceInr) * 1.1).toFixed(2));
+      const actual = Number(Number(afterSkn[i]!.priceInr).toFixed(2));
+      if (actual !== expected) {
+        throw new Error(
+          `Scenario 03 price mismatch for ${beforeSkn[i]!.sku}: ${actual} !== ${expected}`,
+        );
+      }
+    }
+    const afterFrg = await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-FRG-001" } });
+    if (Number(afterFrg.priceInr) !== Number(beforeFrg.priceInr)) {
+      throw new Error("Scenario 03 mutated unrelated SKU-FRG-001!");
+    }
     results.scenario03 = "PASS";
 
     // Explicit Rejection Test
+    const beforeRejectPrice = Number(
+      (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } })).priceInr,
+    );
     await page.getByLabel(/natural-language objective/i).fill(eval03.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
     await page
@@ -355,9 +412,21 @@ async function main() {
     await page.getByLabel(/optional rejection reason/i).fill("Not authorized for this batch");
     await page.getByRole("button", { name: /reject operation/i }).click();
     await page.getByText("REJECTED").first().waitFor({ state: "visible" });
+    const afterRejectPrice = Number(
+      (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } })).priceInr,
+    );
+    if (afterRejectPrice !== beforeRejectPrice) {
+      throw new Error("Rejected approval mutated SKU-SKN-001 price!");
+    }
     results.rejection = "PASS";
 
     // Scenario 07: Ambiguous Serum + Partial Clarification
+    const beforeClarifyTarget = Number(
+      (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-003" } })).priceInr,
+    );
+    const beforeClarifyOther = Number(
+      (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } })).priceInr,
+    );
     activeSample = eval06.providerSample;
     await page.getByLabel(/natural-language objective/i).fill(eval06.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
@@ -376,6 +445,20 @@ async function main() {
     await page.getByTestId("approval-panel").waitFor({ state: "visible" });
     await page.getByRole("button", { name: /approve exact preview/i }).click();
     await page.getByTestId("verification-panel").waitFor({ state: "visible" });
+    const afterClarifyTarget = Number(
+      (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-003" } })).priceInr,
+    );
+    const afterClarifyOther = Number(
+      (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } })).priceInr,
+    );
+    if (afterClarifyTarget !== Number((beforeClarifyTarget * 1.1).toFixed(2))) {
+      throw new Error(
+        `Scenario 07 target SKU-SKN-003 mismatch: ${afterClarifyTarget} vs ${beforeClarifyTarget}`,
+      );
+    }
+    if (afterClarifyOther !== beforeClarifyOther) {
+      throw new Error("Scenario 07 mutated non-selected SKU-SKN-001!");
+    }
     results.scenario07 = "PASS";
 
     // Workflow History & Audit Logs
@@ -425,6 +508,14 @@ async function main() {
     if ((await prisma.purchaseOrder.count()) !== 9) {
       throw new Error("Expected 9 draft POs after Manager approval");
     }
+    const poItemsCount = await prisma.purchaseOrderItem.count();
+    const poUnitsAgg = await prisma.purchaseOrderItem.aggregate({ _sum: { orderQuantity: true } });
+    const nonDraftCount = await prisma.purchaseOrder.count({ where: { status: { not: "DRAFT" } } });
+    if (poItemsCount !== 12 || poUnitsAgg._sum.orderQuantity !== 556 || nonDraftCount !== 0) {
+      throw new Error(
+        `Scenario 02 PO assertion failed: items=${poItemsCount}, units=${poUnitsAgg._sum.orderQuantity}, nonDraft=${nonDraftCount}`,
+      );
+    }
     results.scenario02 = "PASS";
     await mgrCtx.close();
 
@@ -458,7 +549,12 @@ async function main() {
         2,
       ),
     );
-    if (pageErrors.length > 0 || server5xx.length > 0 || overflowIssues.length > 0) {
+    if (
+      pageErrors.length > 0 ||
+      consoleErrors.length > 0 ||
+      server5xx.length > 0 ||
+      overflowIssues.length > 0
+    ) {
       process.exitCode = 1;
     }
   } catch (err) {

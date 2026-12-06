@@ -1,8 +1,9 @@
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type {
   ClarificationAnswerInput,
   InterpretIntentData,
+  PermissionCode,
   PlanWorkflowResponseData,
   WorkflowApprovalDto,
   WorkflowClarificationDto,
@@ -10,7 +11,7 @@ import type {
   WorkflowRecoveryResponseDto,
   WorkflowVerificationRunDto,
 } from "@intentflow/shared";
-import { AlertCircle, CheckCircle2, Play, RotateCcw, Send, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, Play, RotateCcw, Send } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import { StatusBadge } from "../../../components/business/StatusBadge";
@@ -33,15 +34,9 @@ import { ApprovalPanel } from "../components/ApprovalPanel";
 import { ClarificationPanel } from "../components/ClarificationPanel";
 import { ResultRenderer, type StepResultEntry } from "../components/ResultRenderer";
 import { WorkflowGraphPanel, type GraphStepInfo } from "../components/WorkflowGraphPanel";
-
-const examples = [
-  "Find failed payments above ₹5,000 from the last seven days, analyze failure reasons and generate a CSV report.",
-  "Find products below 10 units and create purchase order drafts to restock them to 50 units.",
-  "Increase active premium skincare product prices by 10%.",
-  "Compare November 2026 sales with October 2026 and show the top five products.",
-  "Change the price of the serum.",
-  "Compare selected products.",
-];
+import { ExplainableOptimizationPanel } from "../components/ExplainableOptimizationPanel";
+import { SavedObjectivesPanel } from "../components/SavedObjectivesPanel";
+import { COMMAND_SUGGESTIONS, DEMO_SCENARIOS } from "../data/demo-scenarios";
 
 const TERMINAL_STATUSES = new Set(["COMPLETED", "FAILED", "BLOCKED", "CANCELLED"]);
 
@@ -51,10 +46,19 @@ export function IntentWorkspacePage() {
 }
 
 function IntentWorkspaceContent() {
-  const { user } = useAuth();
+  const { user, hasAllPermissions } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const [objective, setObjective] = React.useState("");
+  const checkPermissions = React.useCallback(
+    (perms: readonly PermissionCode[]) =>
+      typeof hasAllPermissions === "function"
+        ? hasAllPermissions(perms)
+        : perms.every((p) => user?.permissions?.includes(p) ?? false),
+    [hasAllPermissions, user],
+  );
+
+  const [objective, setObjective] = React.useState(() => searchParams.get("objective") ?? "");
   const [workflowId, setWorkflowId] = React.useState<string | null>(null);
   const [interpretation, setInterpretation] = React.useState<InterpretIntentData | null>(null);
   const [plan, setPlan] = React.useState<PlanWorkflowResponseData | null>(null);
@@ -117,8 +121,12 @@ function IntentWorkspaceContent() {
     [refreshDetail],
   );
 
-  const submit = async () => {
-    if (objective.trim().length < 3) {
+  const submit = async (overrideObjective?: string) => {
+    const targetObjective = (overrideObjective ?? objective).trim();
+    if (overrideObjective !== undefined) {
+      setObjective(overrideObjective);
+    }
+    if (targetObjective.length < 3) {
       setError("Enter a more descriptive business objective.");
       return;
     }
@@ -126,7 +134,7 @@ function IntentWorkspaceContent() {
     const gen = generationRef.current;
     setBusy(true);
     try {
-      const result = await submitIntent(objective.trim());
+      const result = await submitIntent(targetObjective);
       if (generationRef.current !== gen) return;
       setWorkflowId(result.workflowId);
       setLiveStatus("connecting");
@@ -452,12 +460,26 @@ function IntentWorkspaceContent() {
             className="w-full resize-y rounded-md border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
             placeholder="Example: Find failed payments above ₹5,000 from the last seven days..."
           />
-          <div className="mt-2 flex items-center justify-between">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-slate-500">{objective.length}/2000</span>
             <Button disabled={objective.trim().length < 3} onClick={() => void submit()}>
               <Send className="h-4 w-4" />
               Submit intent
             </Button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Context-sensitive suggestions">
+            {COMMAND_SUGGESTIONS.filter((s) => checkPermissions(s.requiredPermissions)).map(
+              (sug) => (
+                <button
+                  key={sug.id}
+                  type="button"
+                  onClick={() => setObjective(sug.objective)}
+                  className="rounded-full border border-slate-700/80 bg-slate-900/70 px-2.5 py-1 text-xs text-slate-300 transition hover:border-indigo-400/60 hover:text-slate-100"
+                >
+                  {sug.label}
+                </button>
+              ),
+            )}
           </div>
           {error ? (
             <div role="alert" className="mt-3 flex items-center gap-2 text-sm text-red-400">
@@ -469,18 +491,37 @@ function IntentWorkspaceContent() {
       </Card>
 
       {!workflowId ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {examples.map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => setObjective(example)}
-              className="rounded-md border border-slate-800 bg-slate-900/60 p-4 text-left text-sm text-slate-300 transition hover:border-slate-700 hover:bg-slate-900"
-            >
-              <Sparkles className="mb-2 h-4 w-4 text-indigo-400" />
-              {example}
-            </button>
-          ))}
+        <div className="space-y-5">
+          <div>
+            <h2 className="mb-2 text-sm font-medium text-slate-300">
+              Demo Scenario Launcher (Enforces Standard RBAC &amp; Approval Gates)
+            </h2>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {DEMO_SCENARIOS.filter((s) => checkPermissions(s.requiredPermissions)).map(
+                (scenario) => (
+                  <button
+                    key={scenario.id}
+                    type="button"
+                    onClick={() => setObjective(scenario.objective)}
+                    className="rounded-md border border-slate-800 bg-slate-900/60 p-4 text-left text-sm text-slate-300 transition hover:border-slate-700 hover:bg-slate-900"
+                  >
+                    <div className="mb-1.5 flex items-center justify-between text-xs text-indigo-400">
+                      <span className="font-mono font-semibold">{scenario.code}</span>
+                      <span>{scenario.category}</span>
+                    </div>
+                    <div className="font-medium text-slate-100">{scenario.title}</div>
+                    <div className="mt-1 text-xs text-slate-400">{scenario.expectedOutcome}</div>
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+          {checkPermissions(["workflows:create"]) ? (
+            <SavedObjectivesPanel
+              currentObjective={objective}
+              onRunObjective={(obj) => void submit(obj)}
+            />
+          ) : null}
         </div>
       ) : (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -633,6 +674,9 @@ function IntentWorkspaceContent() {
                   </details>
                 </CardContent>
               </Card>
+            ) : null}
+            {detail?.optimizationExplanation ? (
+              <ExplainableOptimizationPanel explanation={detail.optimizationExplanation} />
             ) : null}
           </div>
         </div>
