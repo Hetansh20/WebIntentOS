@@ -1,5 +1,6 @@
-import { Menu, Search, ShieldCheck } from "lucide-react";
+import { Menu, Monitor, Moon, Search, ShieldCheck, Sun } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useTheme } from "../theme/theme-context";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Breadcrumbs } from "./Breadcrumbs";
@@ -12,9 +13,15 @@ export interface HeaderProps {
 }
 
 export function Header({ mobileMenuOpen, onOpenMobileMenu, onOpenSearchPalette }: HeaderProps) {
+  const { mode, cycleTheme } = useTheme();
+
+  const ThemeIcon = mode === "dark" ? Moon : mode === "system" ? Monitor : Sun;
+  const themeLabel =
+    mode === "dark" ? "Dark theme" : mode === "system" ? "System theme" : "Light theme";
+
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-sidebar/95 backdrop-blur">
-      <div className="flex h-16 items-center justify-between gap-2 px-4 sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]">
+      <div className="flex h-14 items-center justify-between gap-2 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Button
             type="button"
@@ -28,12 +35,12 @@ export function Header({ mobileMenuOpen, onOpenMobileMenu, onOpenSearchPalette }
             <Menu className="h-5 w-5" aria-hidden="true" />
           </Button>
 
-          <Link to="/app/overview" className="flex items-center gap-2.5 shrink-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md border border-primary/40 bg-primary/15 text-primary-hover">
+          <Link to="/app/overview" className="flex shrink-0 items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--primary)]">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-base font-semibold tracking-tight text-foreground">
+              <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
                 IntentFlow
               </span>
               <Badge variant="default" className="hidden xl:inline-flex">
@@ -42,7 +49,7 @@ export function Header({ mobileMenuOpen, onOpenMobileMenu, onOpenSearchPalette }
             </div>
           </Link>
 
-          <div className="hidden h-5 w-px bg-border lg:block" aria-hidden="true" />
+          <div className="hidden h-4 w-px bg-[var(--border)] lg:block" aria-hidden="true" />
           <Breadcrumbs />
         </div>
 
@@ -53,13 +60,29 @@ export function Header({ mobileMenuOpen, onOpenMobileMenu, onOpenSearchPalette }
             size="sm"
             onClick={onOpenSearchPalette}
             aria-label="Quick module search"
-            className="gap-2 text-muted hover:text-foreground"
+            className="gap-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <Search className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline text-xs">Modules</span>
-            <kbd className="hidden rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted md:inline">
+            <span className="hidden text-xs sm:inline">Modules</span>
+            <kbd className="hidden rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] md:inline">
               Ctrl+K
             </kbd>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={cycleTheme}
+            aria-label={`Theme: ${themeLabel}. Click to switch`}
+            title={`${themeLabel} (click to switch)`}
+            data-testid="theme-toggle"
+            className="gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <ThemeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden text-xs lg:inline">
+              {mode === "system" ? "Auto" : mode === "dark" ? "Dark" : "Light"}
+            </span>
           </Button>
 
           <UserMenu />

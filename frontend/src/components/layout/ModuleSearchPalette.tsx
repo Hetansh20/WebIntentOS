@@ -1,4 +1,4 @@
-import { ArrowRight, Search, Sparkles } from "lucide-react";
+import { ArrowRight, Compass, Search } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../features/auth/useAuth";
@@ -46,7 +46,7 @@ function ModuleSearchPaletteContent({ onClose }: { onClose: () => void }) {
       label: `Demo ${s.code}: ${s.title}`,
       shortDesc: s.expectedOutcome,
       group: "Demo Scenarios",
-      icon: Sparkles,
+      icon: Compass,
       keywords: [
         "demo",
         s.code.toLowerCase(),

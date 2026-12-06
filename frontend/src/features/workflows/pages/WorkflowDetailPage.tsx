@@ -1,6 +1,8 @@
 import * as React from "react";
 import { useParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
+import { PageHeader } from "../../../components/business/PageHeader";
+import { StatusBadge } from "../../../components/business/StatusBadge";
 import { fetchWorkflowDetail } from "../workflow.api";
 import type { WorkflowDetailDto } from "@intentflow/shared";
 
@@ -20,45 +22,51 @@ export function WorkflowDetailPage() {
 
   if (error)
     return (
-      <div role="alert" className="text-sm text-red-400">
+      <div role="alert" className="text-sm text-[var(--danger)]">
         {error}
       </div>
     );
   if (!detail)
     return (
-      <div role="status" className="text-sm text-slate-400">
+      <div role="status" className="text-sm text-[var(--text-secondary)]">
         Loading workflow details...
       </div>
     );
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-100">Workflow Details</h1>
-        <p className="mt-1 text-sm text-slate-400">{detail.workflow.rawObjective}</p>
-      </div>
+      <PageHeader
+        title="Workflow Details"
+        description={detail.workflow.rawObjective}
+        badge={<StatusBadge status={detail.workflow.status} />}
+      />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Overview</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
+          <CardContent className="space-y-2 text-sm text-[var(--text-secondary)]">
             <div>
-              Status: <span className="text-slate-100">{detail.workflow.status}</span>
+              Status:{" "}
+              <span className="font-medium text-[var(--text-primary)]">
+                {detail.workflow.status}
+              </span>
             </div>
             <div>
               Verification:{" "}
-              <span className="text-slate-100">{detail.workflow.verificationStatus}</span>
+              <span className="font-medium text-[var(--text-primary)]">
+                {detail.workflow.verificationStatus}
+              </span>
             </div>
-            <div>
+            <div className="tabular-nums">
               Steps:{" "}
-              <span className="text-slate-100">
+              <span className="font-medium text-[var(--text-primary)]">
                 {detail.workflow.completedStepCount}/{detail.workflow.stepCount}
               </span>
             </div>
             <div>
               Execution:{" "}
-              <span className="font-mono text-xs text-slate-300">
+              <span className="font-mono text-xs text-[var(--text-primary)]">
                 {detail.workflow.executionId ?? "None"}
               </span>
             </div>
@@ -69,7 +77,7 @@ export function WorkflowDetailPage() {
             <CardTitle>Plan</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="max-h-64 overflow-auto text-xs text-slate-300">
+            <pre className="max-h-64 overflow-auto rounded border border-[var(--border)] bg-[var(--surface-subtle)] p-3 font-mono text-xs text-[var(--text-primary)]">
               {JSON.stringify(detail.plan, null, 2)}
             </pre>
           </CardContent>
@@ -81,15 +89,17 @@ export function WorkflowDetailPage() {
         </CardHeader>
         <CardContent>
           {detail.timeline.length === 0 ? (
-            <div className="text-sm text-slate-500">
+            <div className="text-sm text-[var(--text-muted)]">
               No persisted timeline events are available.
             </div>
           ) : (
             <ol className="space-y-3">
               {detail.timeline.map((event) => (
-                <li key={String(event.id)} className="border-l border-slate-700 pl-4">
-                  <div className="text-sm font-medium text-slate-200">{String(event.type)}</div>
-                  <div className="mt-1 text-xs text-slate-500">
+                <li key={String(event.id)} className="border-l-2 border-[var(--border)] pl-4">
+                  <div className="text-sm font-medium text-[var(--text-primary)]">
+                    {String(event.type)}
+                  </div>
+                  <div className="mt-1 font-mono text-xs tabular-nums text-[var(--text-muted)]">
                     {String(event.timestamp)} · {String(event.outcome)}
                   </div>
                 </li>

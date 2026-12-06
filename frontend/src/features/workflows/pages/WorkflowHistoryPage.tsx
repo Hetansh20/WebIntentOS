@@ -4,6 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../auth/useAuth";
 import { Card, CardContent } from "../../../components/ui/card";
 import { Button } from "../../../components/ui/button";
+import { Input } from "../../../components/ui/input";
+import { Select } from "../../../components/ui/select";
+import { PageHeader } from "../../../components/business/PageHeader";
 import { StatusBadge } from "../../../components/business/StatusBadge";
 import { PaginationControls } from "../../../components/business/PaginationControls";
 import { formatIstDateTime } from "../../../lib/format";
@@ -52,33 +55,29 @@ export function WorkflowHistoryPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-100">Workflow History</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Authorized workflows created by {canReadAll ? "all accessible users" : "your account"}.
-        </p>
-      </div>
+      <PageHeader
+        title="Workflow History"
+        description={`Authorized workflows created by ${canReadAll ? "all accessible users" : "your account"}.`}
+      />
       <Card>
         <CardContent className="pt-5">
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-            <input
+            <Input
               aria-label="Search workflows"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
               placeholder="Search objective"
             />
-            <select
+            <Select
               aria-label="Filter workflow status"
               value={status}
               onChange={(event) => {
                 setStatus(event.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
             >
               <option value="">All statuses</option>
               <option value="COMPLETED">Completed</option>
@@ -88,8 +87,8 @@ export function WorkflowHistoryPage() {
               <option value="FAILED">Failed</option>
               <option value="BLOCKED">Blocked</option>
               <option value="CANCELLED">Cancelled</option>
-            </select>
-            <input
+            </Select>
+            <Input
               aria-label="From date"
               type="date"
               value={from}
@@ -97,9 +96,8 @@ export function WorkflowHistoryPage() {
                 setFrom(event.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
             />
-            <input
+            <Input
               aria-label="To date"
               type="date"
               value={to}
@@ -107,35 +105,33 @@ export function WorkflowHistoryPage() {
                 setTo(event.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
             />
             {canReadAll ? (
-              <input
+              <Input
                 aria-label="Filter by owner user ID"
                 value={ownerFilter}
                 onChange={(event) => {
                   setOwnerFilter(event.target.value);
                   setPage(1);
                 }}
-                className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
                 placeholder="Owner user UUID (optional)"
               />
             ) : null}
           </div>
           {dateRangeInvalid ? (
-            <div role="alert" className="mt-2 text-xs text-red-400">
+            <div role="alert" className="mt-2 text-xs text-[var(--danger)]">
               Start date must be on or before end date.
             </div>
           ) : null}
         </CardContent>
       </Card>
       {historyQuery.isLoading ? (
-        <div role="status" className="text-sm text-slate-400">
+        <div role="status" className="text-sm text-[var(--text-secondary)]">
           Loading workflows...
         </div>
       ) : null}
       {historyQuery.error ? (
-        <div role="alert" className="text-sm text-red-400">
+        <div role="alert" className="text-sm text-[var(--danger)]">
           {historyQuery.error instanceof Error
             ? historyQuery.error.message
             : "Unable to load workflow history."}
@@ -143,7 +139,7 @@ export function WorkflowHistoryPage() {
       ) : null}
       {!historyQuery.isLoading && items.length === 0 ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-slate-400">
+          <CardContent className="py-10 text-center text-sm text-[var(--text-muted)]">
             No authorized workflows match these filters.
           </CardContent>
         </Card>
@@ -153,10 +149,10 @@ export function WorkflowHistoryPage() {
             <Card key={workflow.id}>
               <CardContent className="flex flex-col gap-3 py-4 md:flex-row md:items-center md:justify-between">
                 <div className="min-w-0 space-y-1">
-                  <div className="truncate text-sm font-medium text-slate-100">
+                  <div className="truncate text-sm font-medium text-[var(--text-primary)]">
                     {workflow.rawObjective}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
                     <StatusBadge status={workflow.status} />
                     <span>
                       {workflow.completedStepCount}/{workflow.stepCount} steps
@@ -165,7 +161,11 @@ export function WorkflowHistoryPage() {
                     <span>Created: {formatIstDateTime(workflow.createdAt)}</span>
                   </div>
                 </div>
-                <Button variant="ghost" onClick={() => navigate(`/app/workflows/${workflow.id}`)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate(`/app/workflows/${workflow.id}`)}
+                >
                   Inspect
                 </Button>
               </CardContent>

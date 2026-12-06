@@ -3,6 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../auth/useAuth";
 import { ForbiddenPage } from "../../auth/ForbiddenPage";
 import { Card, CardContent } from "../../../components/ui/card";
+import { Input } from "../../../components/ui/input";
+import { Select } from "../../../components/ui/select";
+import { PageHeader } from "../../../components/business/PageHeader";
 import { StatusBadge } from "../../../components/business/StatusBadge";
 import { PaginationControls } from "../../../components/business/PaginationControls";
 import { formatIstDateTime } from "../../../lib/format";
@@ -49,33 +52,29 @@ export function AuditLogsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-100">Audit Logs</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Append-only application events visible to current administrators.
-        </p>
-      </div>
+      <PageHeader
+        title="Audit Logs"
+        description="Append-only application events visible to current administrators."
+      />
       <Card>
         <CardContent className="pt-5">
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <input
+            <Input
               aria-label="Filter by event type"
               value={eventType}
               onChange={(e) => {
                 setEventType(e.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
               placeholder="Event type (e.g. WORKFLOW_VERIFIED)"
             />
-            <select
+            <Select
               aria-label="Filter by outcome"
               value={outcome}
               onChange={(e) => {
                 setOutcome(e.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
             >
               <option value="">All outcomes</option>
               <option value="INFO">Info</option>
@@ -84,37 +83,35 @@ export function AuditLogsPage() {
               <option value="SUCCEEDED">Succeeded</option>
               <option value="FAILED">Failed</option>
               <option value="VERIFIED">Verified</option>
-            </select>
-            <input
+            </Select>
+            <Input
               aria-label="Filter by workflow ID"
               value={workflowId}
               onChange={(e) => {
                 setWorkflowId(e.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
               placeholder="Workflow UUID"
             />
-            <input
+            <Input
               aria-label="Filter by correlation ID"
               value={correlationId}
               onChange={(e) => {
                 setCorrelationId(e.target.value);
                 setPage(1);
               }}
-              className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
               placeholder="Correlation ID"
             />
           </div>
         </CardContent>
       </Card>
       {auditQuery.isLoading ? (
-        <div role="status" className="text-sm text-slate-400">
+        <div role="status" className="text-sm text-[var(--text-secondary)]">
           Loading audit logs...
         </div>
       ) : null}
       {auditQuery.error ? (
-        <div role="alert" className="text-sm text-red-400">
+        <div role="alert" className="text-sm text-[var(--danger)]">
           {auditQuery.error instanceof Error
             ? auditQuery.error.message
             : "Unable to load audit logs."}
@@ -122,7 +119,7 @@ export function AuditLogsPage() {
       ) : null}
       {!auditQuery.isLoading && items.length === 0 && !auditQuery.error ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-slate-500">
+          <CardContent className="py-10 text-center text-sm text-[var(--text-muted)]">
             No audit events match these filters.
           </CardContent>
         </Card>
@@ -133,12 +130,16 @@ export function AuditLogsPage() {
             <CardContent className="space-y-2 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-slate-200">{event.eventType}</span>
+                  <span className="text-sm font-medium text-[var(--text-primary)]">
+                    {event.eventType}
+                  </span>
                   <StatusBadge status={event.outcome} />
                 </div>
-                <span className="text-xs text-slate-500">{formatIstDateTime(event.createdAt)}</span>
+                <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                  {formatIstDateTime(event.createdAt)}
+                </span>
               </div>
-              <div className="flex flex-wrap gap-3 text-xs text-slate-400">
+              <div className="flex flex-wrap gap-3 font-mono text-xs text-[var(--text-secondary)]">
                 {event.actionId ? <span>Action: {event.actionId}</span> : null}
                 <span>Correlation: {event.correlationId}</span>
                 {event.workflowId ? <span>Workflow: {event.workflowId}</span> : null}
@@ -146,7 +147,7 @@ export function AuditLogsPage() {
               {event.details &&
               typeof event.details === "object" &&
               (event.details as Record<string, unknown>).restricted ? (
-                <div className="rounded bg-slate-900 px-2.5 py-1.5 text-xs text-amber-300">
+                <div className="rounded border border-[var(--warning)]/30 bg-[var(--warning-bg)] px-2.5 py-1.5 text-xs text-[var(--warning)]">
                   Restricted business details (missing source permission)
                 </div>
               ) : null}

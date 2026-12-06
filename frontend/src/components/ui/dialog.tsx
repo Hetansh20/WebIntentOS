@@ -47,7 +47,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -61,7 +61,7 @@ export function Dialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          "flex max-h-[90vh] w-full flex-col rounded-lg border border-border bg-surface text-foreground shadow-xl outline-none",
+          "flex max-h-[90vh] w-full flex-col rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] shadow-lg outline-none",
           maxWidthClass,
         )}
       >

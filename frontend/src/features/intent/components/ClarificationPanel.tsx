@@ -80,6 +80,9 @@ function buildAnswerPayload(
   return null;
 }
 
+const fieldClassName =
+  "w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
+
 export function ClarificationPanel({
   clarification,
   busy,
@@ -120,25 +123,25 @@ export function ClarificationPanel({
     <Card data-testid="clarification-panel">
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 text-base">
-          <HelpCircle className="h-4 w-4 text-indigo-400" />
+          <HelpCircle className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
           Clarification Required
         </CardTitle>
         <StatusBadge status={clarification.status} />
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
-        <div className="text-xs text-slate-400">
+        <div className="text-xs text-[var(--text-secondary)] tabular-nums">
           Revision {clarification.revision} · {remainingQuestions.length} remaining question(s)
         </div>
 
         {clarification.answers.length > 0 ? (
-          <div className="rounded-md border border-slate-800 bg-slate-950 p-2.5 text-xs text-slate-300">
-            <div className="font-medium text-emerald-300">
+          <div className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 text-xs text-[var(--text-secondary)]">
+            <div className="font-medium text-[var(--success)]">
               Recorded answers ({clarification.answers.length})
             </div>
-            <ul className="mt-1 space-y-1 text-slate-400">
+            <ul className="mt-1 space-y-1">
               {clarification.answers.map((ans) => (
                 <li key={ans.questionId}>
-                  {ans.field}:{" "}
+                  <span className="font-medium text-[var(--text-primary)]">{ans.field}:</span>{" "}
                   {ans.productId ??
                     ans.supplierId ??
                     ans.percentage ??
@@ -155,9 +158,9 @@ export function ClarificationPanel({
           return (
             <div
               key={q.id}
-              className="space-y-2 rounded-md border border-slate-800 bg-slate-950 p-3"
+              className="space-y-2 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-3"
             >
-              <div className="text-sm font-medium text-slate-200">{q.message}</div>
+              <div className="text-sm font-medium text-[var(--text-primary)]">{q.message}</div>
 
               {q.options && q.options.length > 0 ? (
                 <fieldset className="space-y-1.5">
@@ -165,7 +168,11 @@ export function ClarificationPanel({
                   {q.options.map((opt) => (
                     <label
                       key={opt.id}
-                      className="flex cursor-pointer items-start gap-2 rounded border border-slate-800 bg-slate-900/60 p-2 text-xs text-slate-200 hover:border-indigo-500/60"
+                      className={`flex cursor-pointer items-start gap-2 rounded border p-2 text-xs transition-colors ${
+                        draft.selectedOptionId === opt.id
+                          ? "border-[var(--primary)] bg-[var(--selected)] text-[var(--text-primary)]"
+                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                      }`}
                     >
                       <input
                         type="radio"
@@ -177,7 +184,9 @@ export function ClarificationPanel({
                       />
                       <div>
                         <div className="font-medium">{opt.label}</div>
-                        {opt.detail ? <div className="text-slate-400">{opt.detail}</div> : null}
+                        {opt.detail ? (
+                          <div className="text-[var(--text-secondary)]">{opt.detail}</div>
+                        ) : null}
                       </div>
                     </label>
                   ))}
@@ -189,14 +198,14 @@ export function ClarificationPanel({
                     type="date"
                     value={draft.from ?? ""}
                     onChange={(e) => updateDraft(q.id, { from: e.target.value })}
-                    className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className={fieldClassName}
                   />
                   <input
                     aria-label={`${q.field} to date`}
                     type="date"
                     value={draft.to ?? ""}
                     onChange={(e) => updateDraft(q.id, { to: e.target.value })}
-                    className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className={fieldClassName}
                   />
                 </div>
               ) : q.field === "stockTarget" || q.field === "threshold" ? (
@@ -208,7 +217,7 @@ export function ClarificationPanel({
                     placeholder="Threshold (e.g. 10)"
                     value={draft.threshold ?? ""}
                     onChange={(e) => updateDraft(q.id, { threshold: e.target.value })}
-                    className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className={fieldClassName}
                   />
                   <input
                     aria-label="Target stock level"
@@ -217,7 +226,7 @@ export function ClarificationPanel({
                     placeholder="Target stock (e.g. 50)"
                     value={draft.targetStock ?? ""}
                     onChange={(e) => updateDraft(q.id, { targetStock: e.target.value })}
-                    className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className={fieldClassName}
                   />
                 </div>
               ) : (
@@ -230,7 +239,7 @@ export function ClarificationPanel({
                         operation: e.target.value as DraftAnswer["operation"],
                       })
                     }
-                    className="w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className={fieldClassName}
                   >
                     <option value="PERCENTAGE_INCREASE">Percentage increase (%)</option>
                     <option value="PERCENTAGE_DECREASE">Percentage decrease (%)</option>
@@ -243,7 +252,7 @@ export function ClarificationPanel({
                       placeholder="e.g. 1499.00"
                       value={draft.targetPriceInr ?? ""}
                       onChange={(e) => updateDraft(q.id, { targetPriceInr: e.target.value })}
-                      className="w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                      className={fieldClassName}
                     />
                   ) : (
                     <input
@@ -255,7 +264,7 @@ export function ClarificationPanel({
                       placeholder="Percentage (e.g. 10)"
                       value={draft.percentage ?? ""}
                       onChange={(e) => updateDraft(q.id, { percentage: e.target.value })}
-                      className="w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                      className={fieldClassName}
                     />
                   )}
                 </div>
@@ -265,7 +274,7 @@ export function ClarificationPanel({
         })}
 
         {validationError ? (
-          <div role="alert" className="text-xs text-red-400">
+          <div role="alert" className="text-xs text-[var(--danger)]">
             {validationError}
           </div>
         ) : null}

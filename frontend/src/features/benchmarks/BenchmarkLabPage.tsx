@@ -17,6 +17,7 @@ import {
 } from "recharts";
 import { z } from "zod";
 import { PageHeader } from "../../components/business/PageHeader";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { API_BASE_URL, requestAndValidate } from "../../services/api-client";
@@ -73,9 +74,22 @@ export function BenchmarkLabPage() {
       report.scenarios.reduce((acc, s) => acc + s.interactionReductionPct, 0) /
       report.scenarios.length;
     const verifiedTrials = report.trials.filter((t) => t.verified).length;
+    const totalManualInteractions = report.scenarios.reduce(
+      (acc, s) => acc + s.manualMedianInteractions,
+      0,
+    );
+    const totalIntentInteractions = report.scenarios.reduce(
+      (acc, s) => acc + s.intentMedianInteractions,
+      0,
+    );
+    const aggregateInteractionReduction =
+      totalManualInteractions > 0
+        ? ((totalManualInteractions - totalIntentInteractions) / totalManualInteractions) * 100
+        : avgInteractionReduction;
     return {
       avgSpeedup,
       avgInteractionReduction,
+      aggregateInteractionReduction,
       totalTrials: report.trials.length,
       verifiedTrials,
     };
@@ -114,15 +128,15 @@ export function BenchmarkLabPage() {
         </Card>
       ) : error ? (
         <Card>
-          <CardContent className="p-6 text-sm text-rose-400">{error}</CardContent>
+          <CardContent className="p-6 text-sm text-[var(--danger)]">{error}</CardContent>
         </Card>
       ) : !report || !aggregate ? (
         <Card data-testid="benchmark-empty-state">
           <CardContent className="space-y-2 p-6">
             <div className="text-base font-medium">No measured benchmark run recorded yet</div>
-            <p className="text-sm text-muted">
+            <p className="text-sm text-[var(--text-secondary)]">
               IntentFlow never displays synthetic or hardcoded benchmark numbers. Run{" "}
-              <code className="rounded bg-background px-1.5 py-0.5 text-xs">
+              <code className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-xs">
                 npm run benchmark:run
               </code>{" "}
               to generate real Playwright comparison measurements.
@@ -132,49 +146,65 @@ export function BenchmarkLabPage() {
       ) : (
         <>
           <Card>
-            <CardContent className="space-y-1 p-4 text-sm">
-              <div className="font-medium text-foreground">
-                Methodology &amp; Provenance ({report.applicationVersion})
+            <CardContent className="space-y-1.5 p-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-medium text-[var(--text-primary)]">
+                  Methodology &amp; Provenance ({report.applicationVersion})
+                </div>
+                <Badge
+                  variant={aggregate.aggregateInteractionReduction >= 70 ? "success" : "warning"}
+                >
+                  NFR-012 (70% target):{" "}
+                  {aggregate.aggregateInteractionReduction >= 70 ? "MET" : "NOT MET"} (
+                  {aggregate.aggregateInteractionReduction.toFixed(1)}%)
+                </Badge>
               </div>
-              <p className="text-muted">
-                Provider: <span className="text-foreground">{report.environment.providerMode}</span>{" "}
-                · Browser: <span className="text-foreground">{report.environment.browser}</span> ·
-                Measured: <span className="text-foreground">{report.generatedAt}</span>
+              <p className="text-[var(--text-secondary)]">
+                Provider:{" "}
+                <span className="text-[var(--text-primary)]">
+                  {report.environment.providerMode}
+                </span>{" "}
+                · Browser:{" "}
+                <span className="text-[var(--text-primary)]">{report.environment.browser}</span> ·
+                Measured:{" "}
+                <span className="font-mono text-xs text-[var(--text-primary)]">
+                  {report.generatedAt}
+                </span>
               </p>
-              <p className="text-xs text-muted">{report.supersededNotice}</p>
+              <p className="text-xs text-[var(--text-muted)]">{report.supersededNotice}</p>
             </CardContent>
           </Card>
           <div className="grid gap-4 md:grid-cols-3">
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm text-muted">
-                  <Timer className="h-4 w-4 text-sky-400" />
+                <CardTitle className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                  <Timer className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
                   Mean Median Speedup
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-2xl font-semibold">
+              <CardContent className="font-mono text-2xl font-semibold tabular-nums">
                 {aggregate.avgSpeedup.toFixed(2)}x
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm text-muted">
-                  <MousePointerClick className="h-4 w-4 text-emerald-400" />
-                  Interaction Reduction
+                <CardTitle className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                  <MousePointerClick className="h-4 w-4 text-[var(--success)]" aria-hidden="true" />
+                  Aggregate Interaction Reduction
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-2xl font-semibold">
-                {aggregate.avgInteractionReduction.toFixed(1)}%
+              <CardContent className="font-mono text-2xl font-semibold tabular-nums">
+                {aggregate.aggregateInteractionReduction.toFixed(1)}%
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm text-muted">
-                  <ShieldCheck className="h-4 w-4 text-amber-400" />
+                <CardTitle className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+                  <ShieldCheck className="h-4 w-4 text-[var(--warning)]" aria-hidden="true" />
                   Verified Trials
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-2xl font-semibold">
+              <CardContent className="font-mono text-2xl font-semibold tabular-nums">
                 {aggregate.verifiedTrials} / {aggregate.totalTrials}
               </CardContent>
             </Card>
@@ -183,20 +213,38 @@ export function BenchmarkLabPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <Gauge className="h-4 w-4 text-sky-400" />
+                <Gauge className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
                 Median Elapsed Time: Manual UI vs IntentFlow (ms)
               </CardTitle>
             </CardHeader>
             <CardContent className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-                  <XAxis dataKey="name" stroke="#a1a1aa" />
-                  <YAxis stroke="#a1a1aa" />
-                  <Tooltip />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={12} />
+                  <YAxis stroke="var(--text-secondary)" fontSize={12} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--surface)",
+                      borderColor: "var(--border)",
+                      borderRadius: "6px",
+                      color: "var(--text-primary)",
+                      fontSize: "12px",
+                    }}
+                  />
                   <Legend />
-                  <Bar dataKey="ManualMs" name="Manual UI (ms)" fill="#f59e0b" />
-                  <Bar dataKey="IntentMs" name="IntentFlow (ms)" fill="#38bdf8" />
+                  <Bar
+                    dataKey="ManualMs"
+                    name="Manual UI (ms)"
+                    fill="var(--warning)"
+                    radius={[3, 3, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="IntentMs"
+                    name="IntentFlow (ms)"
+                    fill="var(--primary)"
+                    radius={[3, 3, 0, 0]}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>
@@ -208,36 +256,48 @@ export function BenchmarkLabPage() {
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="border-b border-border/60 text-xs text-muted">
+                <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-xs text-[var(--text-secondary)]">
                   <tr>
-                    <th className="py-2 pr-4">Scenario</th>
-                    <th className="py-2 pr-4">Comparable</th>
-                    <th className="py-2 pr-4">Manual Median (ms)</th>
-                    <th className="py-2 pr-4">Intent Median (ms)</th>
-                    <th className="py-2 pr-4">Time Delta</th>
-                    <th className="py-2 pr-4">Manual Interactions</th>
-                    <th className="py-2 pr-4">Intent Interactions</th>
-                    <th className="py-2 pr-4">Interaction Reduction</th>
+                    <th className="px-3 py-2 font-semibold">Scenario</th>
+                    <th className="px-3 py-2 font-semibold">Comparable</th>
+                    <th className="px-3 py-2 text-right font-semibold">Manual Median (ms)</th>
+                    <th className="px-3 py-2 text-right font-semibold">Intent Median (ms)</th>
+                    <th className="px-3 py-2 text-right font-semibold">Time Delta</th>
+                    <th className="px-3 py-2 text-right font-semibold">Manual Steps</th>
+                    <th className="px-3 py-2 text-right font-semibold">Intent Steps</th>
+                    <th className="px-3 py-2 text-right font-semibold">Reduction</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/40">
+                <tbody className="divide-y divide-[var(--border)]">
                   {report.scenarios.map((s) => (
-                    <tr key={s.scenarioId}>
-                      <td className="py-2 pr-4 font-medium">{s.scenarioName}</td>
-                      <td className="py-2 pr-4 text-xs">
+                    <tr key={s.scenarioId} className="hover:bg-[var(--surface-subtle)]">
+                      <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">
+                        {s.scenarioName}
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-[var(--text-secondary)]">
                         {s.comparable ? "Comparable" : "Non-Comparable"}
                       </td>
-                      <td className="py-2 pr-4 font-mono">{s.manualMedianMs.toFixed(0)}</td>
-                      <td className="py-2 pr-4 font-mono">{s.intentMedianMs.toFixed(0)}</td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {s.manualMedianMs.toFixed(0)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {s.intentMedianMs.toFixed(0)}
+                      </td>
                       <td
-                        className={`py-2 pr-4 font-mono ${s.timeReductionPct >= 0 ? "text-emerald-400" : "text-amber-400"}`}
+                        className={`px-3 py-2.5 text-right font-mono tabular-nums ${s.timeReductionPct >= 0 ? "text-[var(--success)]" : "text-[var(--warning)]"}`}
                       >
                         {s.timeReductionPct >= 0 ? "-" : "+"}
                         {Math.abs(s.timeReductionPct).toFixed(1)}%
                       </td>
-                      <td className="py-2 pr-4 font-mono">{s.manualMedianInteractions}</td>
-                      <td className="py-2 pr-4 font-mono">{s.intentMedianInteractions}</td>
-                      <td className="py-2 pr-4 font-mono text-emerald-400">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {s.manualMedianInteractions}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                        {s.intentMedianInteractions}
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 text-right font-mono tabular-nums font-medium ${s.interactionReductionPct >= 0 ? "text-[var(--success)]" : "text-[var(--danger)]"}`}
+                      >
                         {s.interactionReductionPct.toFixed(1)}%
                       </td>
                     </tr>

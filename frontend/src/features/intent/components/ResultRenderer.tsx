@@ -18,8 +18,8 @@ export interface StepResultEntry {
 
 function RestrictedNotice({ missing }: { missing?: unknown }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-      <Lock className="h-4 w-4 shrink-0" />
+    <div className="flex items-center gap-2 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-bg)] p-3 text-xs text-[var(--warning)]">
+      <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span>
         Restricted by current role permissions
         {Array.isArray(missing) && missing.length > 0 ? ` (${missing.join(", ")})` : ""}.
@@ -55,28 +55,30 @@ function ReportArtifactCard({ output }: { output: Record<string, unknown> }) {
   };
 
   return (
-    <div className="space-y-3 rounded-md border border-slate-800 bg-slate-950 p-3">
+    <div className="space-y-3 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <FileSpreadsheet className="h-4 w-4 text-emerald-400" />
+        <div className="flex items-center gap-2.5">
+          <FileSpreadsheet className="h-4 w-4 shrink-0 text-[var(--success)]" aria-hidden="true" />
           <div>
-            <div className="text-sm font-medium text-slate-100">{fileName}</div>
-            <div className="text-xs text-slate-400">
+            <div className="text-sm font-medium text-[var(--text-primary)]">{fileName}</div>
+            <div className="text-xs text-[var(--text-secondary)] tabular-nums">
               {reportType} · {rowCount} row(s)
               {report.createdAt ? ` · ${formatIstDateTime(String(report.createdAt))}` : ""}
             </div>
           </div>
         </div>
         <Button size="sm" disabled={!reportId || downloading} onClick={() => void handleDownload()}>
-          <Download className="h-4 w-4" />
+          <Download className="h-4 w-4" aria-hidden="true" />
           {downloading ? "Downloading..." : "Download CSV"}
         </Button>
       </div>
       {downloaded ? (
-        <div className="text-xs text-emerald-400">CSV report downloaded cleanly.</div>
+        <div className="text-xs font-medium text-[var(--success)]">
+          CSV report downloaded cleanly.
+        </div>
       ) : null}
       {downloadError ? (
-        <div role="alert" className="text-xs text-red-400">
+        <div role="alert" className="text-xs text-[var(--danger)]">
           {downloadError}
         </div>
       ) : null}
@@ -118,38 +120,46 @@ function PaymentAnalysisView({ output }: { output: Record<string, unknown> }) {
         <MetricCard label="Failure Categories" value={String(distinctCodes)} />
       </div>
       {breakdown.length > 0 ? (
-        <div className="h-48 w-full rounded-md border border-slate-800 bg-slate-950 p-2">
+        <div className="h-48 w-full rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={breakdown}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-              <XAxis dataKey="failureCode" tick={{ fill: "#94a3b8", fontSize: 10 }} />
-              <YAxis tick={{ fill: "#94a3b8", fontSize: 10 }} />
-              <Tooltip />
-              <Bar dataKey="count" fill="#6366f1" radius={[4, 4, 0, 0]} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+              <XAxis dataKey="failureCode" stroke="var(--text-secondary)" fontSize={10} />
+              <YAxis stroke="var(--text-secondary)" fontSize={10} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: "var(--surface)",
+                  borderColor: "var(--border)",
+                  borderRadius: "6px",
+                  color: "var(--text-primary)",
+                  fontSize: "12px",
+                }}
+              />
+              <Bar dataKey="count" fill="var(--primary)" radius={[3, 3, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       ) : null}
       {items.length > 0 ? (
-        <div className="max-h-56 overflow-auto rounded-md border border-slate-800">
+        <div className="max-h-56 overflow-auto rounded-md border border-[var(--border)] bg-[var(--surface)]">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900 text-slate-400">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
               <tr>
-                <th className="px-2.5 py-2">Payment</th>
-                <th className="px-2.5 py-2">Amount</th>
-                <th className="px-2.5 py-2">Reason</th>
+                <th className="px-2.5 py-2 font-semibold">Payment</th>
+                <th className="px-2.5 py-2 text-right font-semibold">Amount</th>
+                <th className="px-2.5 py-2 font-semibold">Reason</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800 bg-slate-950">
+            <tbody className="divide-y divide-[var(--border)]">
               {items.slice(0, 20).map((p, idx) => (
                 <tr key={String(p.id ?? idx)}>
-                  <td className="px-2.5 py-2 font-mono text-slate-200">
+                  <td className="px-2.5 py-2 font-mono text-[var(--text-primary)]">
                     {String(p.paymentNumber ?? p.id)}
                   </td>
-                  <td className="px-2.5 py-2 font-mono text-slate-200">
+                  <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[var(--text-primary)]">
                     {formatInrString(String(p.amountInr ?? "0"))}
                   </td>
-                  <td className="px-2.5 py-2 text-slate-400">
+                  <td className="px-2.5 py-2 text-[var(--text-secondary)]">
                     {String(p.failureCode ?? p.status)}
                   </td>
                 </tr>
@@ -198,39 +208,49 @@ function SalesComparisonView({ output }: { output: Record<string, unknown> }) {
           }
         />
       </div>
-      <div className="h-44 w-full rounded-md border border-slate-800 bg-slate-950 p-2">
+      <div className="h-44 w-full rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-2">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-            <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 11 }} />
-            <YAxis tick={{ fill: "#94a3b8", fontSize: 10 }} />
-            <Tooltip />
-            <Bar dataKey="revenue" fill="#818cf8" radius={[4, 4, 0, 0]} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+            <XAxis dataKey="name" stroke="var(--text-secondary)" fontSize={11} />
+            <YAxis stroke="var(--text-secondary)" fontSize={10} />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: "var(--surface)",
+                borderColor: "var(--border)",
+                borderRadius: "6px",
+                color: "var(--text-primary)",
+                fontSize: "12px",
+              }}
+            />
+            <Bar dataKey="revenue" fill="var(--primary)" radius={[3, 3, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
       {topProducts.length > 0 ? (
-        <div className="overflow-auto rounded-md border border-slate-800">
+        <div className="overflow-auto rounded-md border border-[var(--border)] bg-[var(--surface)]">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900 text-slate-400">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
               <tr>
-                <th className="px-2.5 py-2">Rank</th>
-                <th className="px-2.5 py-2">Product</th>
-                <th className="px-2.5 py-2">Units</th>
-                <th className="px-2.5 py-2">Revenue</th>
+                <th className="px-2.5 py-2 font-semibold">Rank</th>
+                <th className="px-2.5 py-2 font-semibold">Product</th>
+                <th className="px-2.5 py-2 text-right font-semibold">Units</th>
+                <th className="px-2.5 py-2 text-right font-semibold">Revenue</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800 bg-slate-950">
+            <tbody className="divide-y divide-[var(--border)]">
               {topProducts.map((tp, idx) => (
                 <tr key={String(tp.sku ?? idx)}>
-                  <td className="px-2.5 py-2 font-mono text-slate-400">#{idx + 1}</td>
-                  <td className="px-2.5 py-2 text-slate-200">
+                  <td className="px-2.5 py-2 font-mono tabular-nums text-[var(--text-muted)]">
+                    #{idx + 1}
+                  </td>
+                  <td className="px-2.5 py-2 text-[var(--text-primary)]">
                     {String(tp.name ?? tp.productName ?? tp.sku)}
                   </td>
-                  <td className="px-2.5 py-2 font-mono text-slate-300">
+                  <td className="px-2.5 py-2 text-right font-mono tabular-nums text-[var(--text-secondary)]">
                     {String(tp.unitsSold ?? 0)}
                   </td>
-                  <td className="px-2.5 py-2 font-mono text-emerald-300">
+                  <td className="px-2.5 py-2 text-right font-mono tabular-nums font-medium text-[var(--success)]">
                     {formatInrString(String(tp.revenueInr ?? "0"))}
                   </td>
                 </tr>
@@ -273,7 +293,7 @@ function PoCreatedView({ output }: { output: Record<string, unknown> }) {
     : [];
   return (
     <div className="space-y-2">
-      <div className="text-xs text-slate-400">
+      <div className="text-xs text-[var(--text-secondary)]">
         Created {pos.length} DRAFT purchase order(s). Inventory remains unchanged until supplier
         receipt.
       </div>
@@ -281,15 +301,19 @@ function PoCreatedView({ output }: { output: Record<string, unknown> }) {
         {pos.map((po) => (
           <div
             key={String(po.id)}
-            className="flex items-center justify-between rounded border border-slate-800 bg-slate-950 px-3 py-2 text-xs"
+            className="flex items-center justify-between rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs"
           >
             <div>
-              <span className="font-mono text-slate-200">{String(po.poNumber ?? po.id)}</span>
-              <span className="ml-2 text-slate-400">{String(po.status ?? "DRAFT")}</span>
+              <span className="font-mono text-[var(--text-primary)]">
+                {String(po.poNumber ?? po.id)}
+              </span>
+              <span className="ml-2 text-[var(--text-secondary)]">
+                {String(po.status ?? "DRAFT")}
+              </span>
             </div>
             <Link
               to={`/app/purchase-orders/${String(po.id)}`}
-              className="text-indigo-400 hover:underline"
+              className="font-medium text-[var(--primary)] hover:underline"
             >
               Open PO detail
             </Link>
@@ -306,25 +330,25 @@ function PriceUpdatedView({ output }: { output: Record<string, unknown> }) {
     : [];
   return (
     <div className="space-y-2">
-      <div className="text-xs text-emerald-300">
+      <div className="text-xs font-medium text-[var(--success)]">
         Committed price updates for {updated.length} product(s).
       </div>
       {updated.length > 0 ? (
-        <div className="max-h-48 overflow-auto rounded-md border border-slate-800">
+        <div className="max-h-48 overflow-auto rounded-md border border-[var(--border)] bg-[var(--surface)]">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900 text-slate-400">
+            <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
               <tr>
-                <th className="px-2.5 py-2">SKU</th>
-                <th className="px-2.5 py-2">New Price</th>
+                <th className="px-2.5 py-2 font-semibold">SKU</th>
+                <th className="px-2.5 py-2 text-right font-semibold">New Price</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800 bg-slate-950">
+            <tbody className="divide-y divide-[var(--border)]">
               {updated.map((p, idx) => (
                 <tr key={String(p.productId ?? p.id ?? idx)}>
-                  <td className="px-2.5 py-2 font-mono text-slate-200">
+                  <td className="px-2.5 py-2 font-mono text-[var(--text-primary)]">
                     {String(p.sku ?? p.productId)}
                   </td>
-                  <td className="px-2.5 py-2 font-mono text-emerald-300">
+                  <td className="px-2.5 py-2 text-right font-mono tabular-nums font-medium text-[var(--success)]">
                     {formatInrString(String(p.newPriceInr ?? p.priceInr ?? "0"))}
                   </td>
                 </tr>
@@ -354,9 +378,9 @@ export function ResultRenderer({ steps }: { steps: StepResultEntry[] }) {
           return (
             <div
               key={step.logicalStepId}
-              className="space-y-2 border-b border-slate-800 pb-4 last:border-b-0 last:pb-0"
+              className="space-y-2 border-b border-[var(--border)] pb-4 last:border-b-0 last:pb-0"
             >
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span className="font-mono">{step.actionId}</span>
                 <span>{step.status}</span>
               </div>
@@ -378,14 +402,14 @@ export function ResultRenderer({ steps }: { steps: StepResultEntry[] }) {
               ) : step.actionId === "products.update_price" && step.actionMode === "EXECUTE" ? (
                 <PriceUpdatedView output={out} />
               ) : (
-                <div className="rounded-md border border-slate-800 bg-slate-950 p-3 text-xs text-slate-300">
+                <div className="rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--text-secondary)]">
                   Step completed ({step.actionId}).
                 </div>
               )}
 
-              <details className="text-xs text-slate-500">
+              <details className="text-xs text-[var(--text-muted)]">
                 <summary className="cursor-pointer">Technical details</summary>
-                <pre className="mt-1 max-h-40 overflow-auto rounded bg-slate-950 p-2 text-[11px] text-slate-300">
+                <pre className="mt-1 max-h-40 overflow-auto rounded border border-[var(--border)] bg-[var(--surface-subtle)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
                   {JSON.stringify(out, null, 2)}
                 </pre>
               </details>

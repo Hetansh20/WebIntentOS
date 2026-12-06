@@ -4,7 +4,6 @@ import * as React from "react";
 import { useForm } from "react-hook-form";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
-import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
   Card,
@@ -116,14 +115,15 @@ export function LoginPage() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center space-y-2 text-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-primary/40 bg-primary/15 text-primary-hover">
-            <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight text-foreground">IntentFlow</h1>
-            <Badge variant="accent">Phase 03 Auth</Badge>
-          </div>
-          <p className="text-sm text-muted">From human intent to verified action.</p>
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+            IntentFlow
+          </h1>
+          <p className="text-sm text-[var(--text-secondary)]">
+            From human intent to verified action.
+          </p>
         </div>
 
         <Card>
@@ -162,7 +162,7 @@ export function LoginPage() {
                   placeholder="name@intentflow.demo"
                   aria-invalid={errors.email ? "true" : "false"}
                   aria-describedby={errors.email ? "login-email-error" : undefined}
-                  className="w-full rounded-md border border-border bg-sidebar px-3 py-2 text-sm text-foreground placeholder:text-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-hover"
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                   {...register("email")}
                 />
                 {errors.email ? (
@@ -187,7 +187,7 @@ export function LoginPage() {
                     placeholder="Enter your password"
                     aria-invalid={errors.password ? "true" : "false"}
                     aria-describedby={errors.password ? "login-password-error" : undefined}
-                    className="w-full rounded-md border border-border bg-sidebar px-3 py-2 pr-10 text-sm text-foreground placeholder:text-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-hover"
+                    className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 pr-10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
                     {...register("password")}
                   />
                   <button

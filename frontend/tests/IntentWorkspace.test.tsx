@@ -347,4 +347,111 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
       expect(mockVerifyWorkflow).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("allows retrying verification after a failed verify request when backend status is VERIFYING", async () => {
+    mockSubmitIntent.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000dddd",
+      workflowStatus: "PLANNING",
+      planningReady: true,
+      intent: {
+        objectiveType: "SALES_COMPARISON",
+        requestedOutputs: ["SALES_PERIOD_COMPARISON"],
+      },
+    });
+    mockPlanWorkflow.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000dddd",
+      workflowStatus: "VALIDATING",
+      planningOutcome: "PLANNED",
+      plan: { steps: [], totalCost: 3 },
+    });
+    mockExecuteWorkflow.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000dddd",
+      executionId: "00000000-0000-4000-8000-00000000eeee",
+      requiresApproval: false,
+      readyForVerification: true,
+    });
+    mockVerifyWorkflow.mockRejectedValueOnce(new Error("Transient verification timeout"));
+    mockVerifyWorkflow.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000dddd",
+      status: "PASSED",
+      workflowStatus: "COMPLETED",
+      summary: "All checks passed on retry",
+    });
+    mockFetchWorkflowDetail
+      .mockResolvedValueOnce({
+        workflow: {
+          id: "00000000-0000-4000-8000-00000000dddd",
+          status: "VERIFYING",
+          executionId: "00000000-0000-4000-8000-00000000eeee",
+        },
+        steps: [],
+      })
+      .mockResolvedValue({
+        workflow: {
+          id: "00000000-0000-4000-8000-00000000dddd",
+          status: "COMPLETED",
+          executionId: "00000000-0000-4000-8000-00000000eeee",
+        },
+        steps: [],
+      });
+
+    renderWithProviders(<IntentWorkspacePage />);
+    const input = screen.getByLabelText(/natural-language objective/i);
+    fireEvent.change(input, { target: { value: "Compare November 2026 sales with October 2026" } });
+    fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /retry verification/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /retry verification/i }));
+
+    await waitFor(() => {
+      expect(mockVerifyWorkflow).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("All checks passed on retry")).toBeInTheDocument();
+    });
+  });
+
+  it("uses newly created workflowId on plan failure instead of stale previous workflowId", async () => {
+    const wfA = "00000000-0000-4000-8000-00000000aaaa";
+    const wfB = "00000000-0000-4000-8000-00000000bbbb";
+
+    mockSubmitIntent
+      .mockResolvedValueOnce({
+        workflowId: wfA,
+        workflowStatus: "PLANNING",
+        planningReady: false,
+        intent: { objectiveType: "SALES_COMPARISON", requestedOutputs: [] },
+      })
+      .mockResolvedValueOnce({
+        workflowId: wfB,
+        workflowStatus: "PLANNING",
+        planningReady: true,
+        intent: { objectiveType: "PAYMENT_FAILURE_ANALYSIS", requestedOutputs: [] },
+      });
+
+    mockPlanWorkflow.mockRejectedValueOnce(new Error("Planner failure for B"));
+    mockFetchWorkflowDetail.mockImplementation(async (id: string) => ({
+      workflow: { id, status: id === wfB ? "FAILED" : "PLANNING" },
+      steps: [],
+    }));
+
+    renderWithProviders(<IntentWorkspacePage />);
+    const input = screen.getByLabelText(/natural-language objective/i);
+
+    fireEvent.change(input, { target: { value: "First objective" } });
+    fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+    await waitFor(() => expect(mockFetchWorkflowDetail).toHaveBeenCalledWith(wfA));
+
+    mockFetchWorkflowDetail.mockClear();
+
+    fireEvent.change(input, { target: { value: "Second objective" } });
+    fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Planner failure for B/i)).toBeInTheDocument();
+      expect(mockFetchWorkflowDetail).toHaveBeenCalledWith(wfB);
+      expect(mockFetchWorkflowDetail).not.toHaveBeenCalledWith(wfA);
+    });
+  });
 });

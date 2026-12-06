@@ -245,26 +245,25 @@ export function DashboardOverviewPage() {
             >
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={chartData} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="overviewRevenueFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6366F1" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#6366F1" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="#263244" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="bucket" stroke="#94A3B8" fontSize={12} tickLine={false} />
+                  <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis
+                    dataKey="bucket"
+                    stroke="var(--text-secondary)"
+                    fontSize={12}
+                    tickLine={false}
+                  />
                   <YAxis
-                    stroke="#94A3B8"
+                    stroke="var(--text-secondary)"
                     fontSize={12}
                     tickLine={false}
                     tickFormatter={(v: number) => formatChartInrCompact(v)}
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#172033",
-                      borderColor: "#263244",
-                      borderRadius: "8px",
-                      color: "#F1F5F9",
+                      backgroundColor: "var(--surface)",
+                      borderColor: "var(--border)",
+                      borderRadius: "6px",
+                      color: "var(--text-primary)",
                       fontSize: "12px",
                     }}
                     formatter={(value) => [
@@ -277,10 +276,10 @@ export function DashboardOverviewPage() {
                   <Area
                     type="monotone"
                     dataKey="revenue"
-                    stroke="#818CF8"
+                    stroke="var(--primary)"
                     strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#overviewRevenueFill)"
+                    fillOpacity={0.12}
+                    fill="var(--primary)"
                   />
                 </AreaChart>
               </ResponsiveContainer>

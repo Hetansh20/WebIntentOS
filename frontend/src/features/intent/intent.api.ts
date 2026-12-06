@@ -111,11 +111,14 @@ export async function recoverWorkflow(workflowId: string): Promise<WorkflowRecov
   return response.data.data;
 }
 
-export async function verifyWorkflow(workflowId: string): Promise<WorkflowVerificationRunDto> {
+export async function verifyWorkflow(
+  workflowId: string,
+  options?: { executionId?: string; expectedPlanVersion?: number },
+): Promise<WorkflowVerificationRunDto> {
   const response = await mutateJsonAndValidate(
     `${API_BASE_URL}/workflows/${workflowId}/verify`,
     verificationResponse,
-    { method: "POST", body: {} },
+    { method: "POST", body: options ?? {} },
   );
   return response.data.data;
 }

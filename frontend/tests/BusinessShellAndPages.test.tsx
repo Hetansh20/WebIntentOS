@@ -153,7 +153,7 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
     expect(screen.getAllByText("Products & Pricing").length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "Payments" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Purchase Orders" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Phase 13/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /collapse sidebar/i })).toBeInTheDocument();
 
     // Ctrl+K opens Module Quick Navigation and hides Viewer-restricted items
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
