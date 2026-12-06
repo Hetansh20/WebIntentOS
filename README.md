@@ -4,8 +4,8 @@
 
 An intent-native business operating platform built for **SpectoV National Hackathon 2026 (SNH'26)** — Web Development Track, Problem Statement **SNH-WD-05 (`WebIntentOS: Intent-Based Web Navigation`)**.
 
-> **Current Status — Phase 15 remediation implemented; product acceptance NOT MET**
-> The latest deterministic benchmark passed `24/24` trials but measured `9.5%` aggregate interaction reduction, below the P0 `NFR-012` target of `70%`. Multi-call live Gemini quota resilience remains unverified. Release acceptance is **NO-GO** pending resolution of these P0 gates; Phase 16 has not started and requires explicit authorization. See the [commit-pinned acceptance report](docs/phases/FINAL_COMMIT_PINNED_ACCEPTANCE.md), [Phase 15 evidence](docs/phases), and [benchmark results](docs/benchmarks/BENCHMARK_RESULTS.md).
+> **Current Status — Phase 15 remediation & optimization implemented; product acceptance NOT MET**
+> The latest deterministic benchmark passed `24/24` trials and improved aggregate interaction reduction from `9.5%` to **`28.6%`** (`45` vs `63` interactions) via safe auto-orchestration, still below the P0 `NFR-012` target of `70%` (mathematically bounded under mandatory approvals). Single-call live Gemini browser acceptance passed (`gemini-2.5-flash`), while multi-call quota resilience remains unverified. Release acceptance is **NO-GO** pending owner decision on `NFR-012`; Phase 16 has not started and requires explicit authorization. See [FINAL_OPTIMIZATION_ACCEPTANCE.md](docs/phases/FINAL_OPTIMIZATION_ACCEPTANCE.md), [ANTIGRAVITY_HANDOVER_REPORT.md](docs/phases/ANTIGRAVITY_HANDOVER_REPORT.md), and [BENCHMARK_RESULTS.md](docs/benchmarks/BENCHMARK_RESULTS.md).
 
 ---
 

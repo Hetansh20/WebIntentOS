@@ -1081,17 +1081,11 @@ async function main() {
           control: "button:Submit intent",
           perform: async () => {
             await p.getByRole("button", { name: /submit intent/i }).click();
-            await p
-              .getByRole("button", { name: /execute workflow/i })
-              .waitFor({ state: "visible" });
-          },
-        });
-        await rec.performInteraction({
-          type: "EXECUTION",
-          label: "Execute workflow",
-          control: "button:Execute workflow",
-          perform: async () => {
-            await p.getByRole("button", { name: /execute workflow/i }).click();
+            if (opts.requiresApproval) {
+              await p.getByTestId("approval-panel").waitFor({ state: "visible" });
+            } else {
+              await p.getByTestId("verification-panel").waitFor({ state: "visible" });
+            }
           },
         });
         if (opts.requiresApproval) {
@@ -1100,7 +1094,6 @@ async function main() {
             label: "Approve exact preview",
             control: "button:Approve exact preview",
             perform: async () => {
-              await p.getByTestId("approval-panel").waitFor({ state: "visible" });
               await p.getByRole("button", { name: /approve exact preview/i }).click();
             },
           });

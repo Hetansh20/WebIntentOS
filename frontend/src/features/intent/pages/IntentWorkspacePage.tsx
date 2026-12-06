@@ -75,11 +75,18 @@ function IntentWorkspaceContent() {
   const [busy, setBusy] = React.useState(false);
 
   const generationRef = React.useRef(0);
+  const executeInFlightRef = React.useRef<string | null>(null);
   const verifyInFlightRef = React.useRef<string | null>(null);
+  const detailInFlightRef = React.useRef<{
+    key: string;
+    promise: Promise<WorkflowDetailDto | null>;
+  } | null>(null);
 
   const clearWorkflowState = React.useCallback(() => {
     generationRef.current += 1;
+    executeInFlightRef.current = null;
     verifyInFlightRef.current = null;
+    detailInFlightRef.current = null;
     setWorkflowId(null);
     setInterpretation(null);
     setPlan(null);
@@ -94,14 +101,26 @@ function IntentWorkspaceContent() {
   }, []);
 
   const refreshDetail = React.useCallback(async (wfId: string, gen: number) => {
-    try {
-      const nextDetail = await fetchWorkflowDetail(wfId);
-      if (generationRef.current !== gen) return null;
-      setDetail(nextDetail);
-      return nextDetail;
-    } catch {
-      return null;
+    const key = `${wfId}:${gen}`;
+    if (detailInFlightRef.current?.key === key) {
+      return detailInFlightRef.current.promise;
     }
+    const promise = (async () => {
+      try {
+        const nextDetail = await fetchWorkflowDetail(wfId);
+        if (generationRef.current !== gen) return null;
+        setDetail(nextDetail);
+        return nextDetail;
+      } catch {
+        return null;
+      } finally {
+        if (detailInFlightRef.current?.key === key) {
+          detailInFlightRef.current = null;
+        }
+      }
+    })();
+    detailInFlightRef.current = { key, promise };
+    return promise;
   }, []);
 
   const triggerVerifyOnce = React.useCallback(
@@ -119,6 +138,32 @@ function IntentWorkspaceContent() {
       }
     },
     [refreshDetail],
+  );
+
+  const runExecutionAndFollowup = React.useCallback(
+    async (wfId: string, gen: number) => {
+      const execKey = `${wfId}:${gen}`;
+      if (executeInFlightRef.current === execKey) return;
+      executeInFlightRef.current = execKey;
+      try {
+        const result = await executeWorkflow(wfId);
+        if (generationRef.current !== gen) return;
+        if (result.requiresApproval) {
+          const [approvals] = await Promise.all([fetchApprovals(wfId), refreshDetail(wfId, gen)]);
+          if (generationRef.current !== gen) return;
+          setApproval(approvals.find((item) => item.status === "PENDING") ?? approvals[0] ?? null);
+        } else if (result.readyForVerification) {
+          await triggerVerifyOnce(wfId, gen);
+        } else {
+          await refreshDetail(wfId, gen);
+        }
+      } finally {
+        if (executeInFlightRef.current === execKey) {
+          executeInFlightRef.current = null;
+        }
+      }
+    },
+    [refreshDetail, triggerVerifyOnce],
   );
 
   const submit = async (overrideObjective?: string) => {
@@ -145,16 +190,23 @@ function IntentWorkspaceContent() {
         if (generationRef.current !== gen) return;
         const open = list.find((c) => c.status === "OPEN" || c.status === "PARTIALLY_ANSWERED");
         setClarification(open ?? list[0] ?? null);
-      }
-      if (result.planningReady) {
+        await refreshDetail(result.workflowId, gen);
+      } else if (result.planningReady) {
         const planned = await planWorkflow(result.workflowId);
         if (generationRef.current !== gen) return;
         setPlan(planned);
+        if (planned.planningOutcome === "PLANNED") {
+          await runExecutionAndFollowup(result.workflowId, gen);
+        } else {
+          await refreshDetail(result.workflowId, gen);
+        }
+      } else {
+        await refreshDetail(result.workflowId, gen);
       }
-      await refreshDetail(result.workflowId, gen);
     } catch (err) {
       if (generationRef.current !== gen) return;
       setError(err instanceof Error ? err.message : "Unable to submit the objective.");
+      if (workflowId) await refreshDetail(workflowId, gen);
     } finally {
       if (generationRef.current === gen) setBusy(false);
     }
@@ -166,16 +218,7 @@ function IntentWorkspaceContent() {
     setBusy(true);
     setError("");
     try {
-      const result = await executeWorkflow(workflowId);
-      if (generationRef.current !== gen) return;
-      await refreshDetail(workflowId, gen);
-      if (result.requiresApproval) {
-        const approvals = await fetchApprovals(workflowId);
-        if (generationRef.current !== gen) return;
-        setApproval(approvals.find((item) => item.status === "PENDING") ?? approvals[0] ?? null);
-      } else if (result.readyForVerification) {
-        await triggerVerifyOnce(workflowId, gen);
-      }
+      await runExecutionAndFollowup(workflowId, gen);
     } catch (err) {
       if (generationRef.current !== gen) return;
       setError(err instanceof Error ? err.message : "Unable to execute the workflow.");
@@ -250,6 +293,7 @@ function IntentWorkspaceContent() {
       }
       if (planningReady || updatedClar?.status === "RESOLVED") {
         const rawPlan = res.plan as Record<string, unknown> | undefined;
+        let readyToExecute = false;
         if (rawPlan && Array.isArray(rawPlan.steps)) {
           setPlan({
             workflowId,
@@ -263,13 +307,21 @@ function IntentWorkspaceContent() {
             autonomousExecutionBlockedByPhase: true,
             diagnostics: null,
           });
+          readyToExecute = true;
         } else {
           const planned = await planWorkflow(workflowId);
           if (generationRef.current !== gen) return;
           setPlan(planned);
+          readyToExecute = planned.planningOutcome === "PLANNED";
         }
+        if (readyToExecute) {
+          await runExecutionAndFollowup(workflowId, gen);
+        } else {
+          await refreshDetail(workflowId, gen);
+        }
+      } else {
+        await refreshDetail(workflowId, gen);
       }
-      await refreshDetail(workflowId, gen);
     } catch (err) {
       if (generationRef.current !== gen) return;
       setError(err instanceof Error ? err.message : "Unable to submit clarification.");
@@ -344,7 +396,6 @@ function IntentWorkspaceContent() {
       if (disposed) return;
       stopPolling();
       setLiveStatus("connected");
-      void refreshDetail(workflowId, gen);
     };
 
     eventSource.addEventListener("workflow.snapshot", () => {

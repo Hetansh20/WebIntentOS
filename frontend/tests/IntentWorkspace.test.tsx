@@ -26,6 +26,8 @@ vi.mock("../src/features/auth/useAuth", () => ({
 
 const mockSubmitIntent = vi.fn();
 const mockPlanWorkflow = vi.fn();
+const mockExecuteWorkflow = vi.fn();
+const mockVerifyWorkflow = vi.fn();
 const mockFetchWorkflowDetail = vi.fn();
 
 vi.mock("../src/features/intent/intent.api", async (importOriginal) => {
@@ -34,6 +36,8 @@ vi.mock("../src/features/intent/intent.api", async (importOriginal) => {
     ...actual,
     submitIntent: (...args: unknown[]) => mockSubmitIntent(...args),
     planWorkflow: (...args: unknown[]) => mockPlanWorkflow(...args),
+    executeWorkflow: (...args: unknown[]) => mockExecuteWorkflow(...args),
+    verifyWorkflow: (...args: unknown[]) => mockVerifyWorkflow(...args),
     fetchClarificationsTyped: vi.fn().mockResolvedValue([]),
   };
 });
@@ -298,6 +302,49 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
     await waitFor(() => {
       expect(screen.getByText("SALES_COMPARISON")).toBeInTheDocument();
       expect(screen.queryByText("PAYMENT_FAILURE_ANALYSIS")).not.toBeInTheDocument();
+    });
+  });
+
+  it("automatically orchestrates interpret -> plan -> execute -> verify for read-only workflows without duplicate requests", async () => {
+    mockSubmitIntent.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000cccc",
+      workflowStatus: "PLANNING",
+      planningReady: true,
+      intent: {
+        objectiveType: "SALES_COMPARISON",
+        requestedOutputs: ["SALES_PERIOD_COMPARISON"],
+      },
+    });
+    mockPlanWorkflow.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000cccc",
+      workflowStatus: "VALIDATING",
+      planningOutcome: "PLANNED",
+      plan: { steps: [], totalCost: 3 },
+    });
+    mockExecuteWorkflow.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000cccc",
+      requiresApproval: false,
+      readyForVerification: true,
+    });
+    mockVerifyWorkflow.mockResolvedValueOnce({
+      workflowId: "00000000-0000-4000-8000-00000000cccc",
+      status: "PASSED",
+      workflowStatus: "COMPLETED",
+      summary: "All checks passed",
+    });
+    mockFetchWorkflowDetail.mockResolvedValue({
+      workflow: { id: "00000000-0000-4000-8000-00000000cccc", status: "COMPLETED" },
+      steps: [],
+    });
+
+    renderWithProviders(<IntentWorkspacePage />);
+    const input = screen.getByLabelText(/natural-language objective/i);
+    fireEvent.change(input, { target: { value: "Compare November 2026 sales with October 2026" } });
+    fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+
+    await waitFor(() => {
+      expect(mockExecuteWorkflow).toHaveBeenCalledTimes(1);
+      expect(mockVerifyWorkflow).toHaveBeenCalledTimes(1);
     });
   });
 });

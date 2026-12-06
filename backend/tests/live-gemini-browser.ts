@@ -355,11 +355,7 @@ async function main() {
     await page.getByLabel(/natural-language objective/i).fill(objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
 
-    await page
-      .getByRole("button", { name: /execute workflow/i })
-      .waitFor({ state: "visible", timeout: 25_000 });
-    await page.getByRole("button", { name: /execute workflow/i }).click();
-    await page.getByTestId("verification-panel").waitFor({ state: "visible", timeout: 15_000 });
+    await page.getByTestId("verification-panel").waitFor({ state: "visible", timeout: 30_000 });
     await page.getByText("PASSED").first().waitFor({ state: "visible", timeout: 10_000 });
 
     const workflows = await prisma.workflow.findMany({

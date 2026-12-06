@@ -277,12 +277,8 @@ async function main() {
     activeSample = eval01.providerSample;
     await page.getByLabel(/natural-language objective/i).fill(eval01.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
-    await page
-      .getByRole("button", { name: /execute workflow/i })
-      .waitFor({ state: "visible", timeout: 10_000 });
+    await page.getByTestId("verification-panel").waitFor({ state: "visible", timeout: 15_000 });
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "02-scenario01-plan-graph.png") });
-    await page.getByRole("button", { name: /execute workflow/i }).click();
-    await page.getByTestId("verification-panel").waitFor({ state: "visible" });
     await page.getByText("PASSED").first().waitFor({ state: "visible" });
     await page.getByText("73,794.00").waitFor({ state: "visible" });
 
@@ -309,11 +305,7 @@ async function main() {
     activeSample = eval04.providerSample;
     await page.getByLabel(/natural-language objective/i).fill(eval04.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
-    await page
-      .getByRole("button", { name: /execute workflow/i })
-      .waitFor({ state: "visible", timeout: 10_000 });
-    await page.getByRole("button", { name: /execute workflow/i }).click();
-    await page.getByTestId("verification-panel").waitFor({ state: "visible" });
+    await page.getByTestId("verification-panel").waitFor({ state: "visible", timeout: 15_000 });
     await page.getByRole("cell", { name: "Luxury Eau de Parfum" }).waitFor({ state: "visible" });
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "04-scenario04-sales.png") });
     results.scenario04 = "PASS";
@@ -365,11 +357,7 @@ async function main() {
     activeSample = eval03.providerSample;
     await page.getByLabel(/natural-language objective/i).fill(eval03.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
-    await page
-      .getByRole("button", { name: /execute workflow/i })
-      .waitFor({ state: "visible", timeout: 10_000 });
-    await page.getByRole("button", { name: /execute workflow/i }).click();
-    await page.getByTestId("approval-panel").waitFor({ state: "visible" });
+    await page.getByTestId("approval-panel").waitFor({ state: "visible", timeout: 15_000 });
     await page.screenshot({ path: path.join(EVIDENCE_DIR, "05-scenario03-approval.png") });
     await page.getByRole("button", { name: /approve exact preview/i }).click();
     await page.getByTestId("verification-panel").waitFor({ state: "visible" });
@@ -409,11 +397,7 @@ async function main() {
     );
     await page.getByLabel(/natural-language objective/i).fill(eval03.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
-    await page
-      .getByRole("button", { name: /execute workflow/i })
-      .waitFor({ state: "visible", timeout: 10_000 });
-    await page.getByRole("button", { name: /execute workflow/i }).click();
-    await page.getByTestId("approval-panel").waitFor({ state: "visible" });
+    await page.getByTestId("approval-panel").waitFor({ state: "visible", timeout: 15_000 });
     await page.getByLabel(/optional rejection reason/i).fill("Not authorized for this batch");
     await page.getByRole("button", { name: /reject operation/i }).click();
     await page.getByText("REJECTED").first().waitFor({ state: "visible" });
@@ -443,11 +427,7 @@ async function main() {
     await page.getByLabel(/percentage adjustment/i).waitFor({ state: "visible" });
     await page.getByLabel(/percentage adjustment/i).fill("10");
     await page.getByRole("button", { name: /submit clarification answers/i }).click();
-    await page
-      .getByRole("button", { name: /execute workflow/i })
-      .waitFor({ state: "visible", timeout: 10_000 });
-    await page.getByRole("button", { name: /execute workflow/i }).click();
-    await page.getByTestId("approval-panel").waitFor({ state: "visible" });
+    await page.getByTestId("approval-panel").waitFor({ state: "visible", timeout: 15_000 });
     await page.getByRole("button", { name: /approve exact preview/i }).click();
     await page.getByTestId("verification-panel").waitFor({ state: "visible" });
     const afterClarifyTarget = Number(
@@ -504,9 +484,7 @@ async function main() {
     await mgrPage.goto(`http://127.0.0.1:${uiPort}/app/intent`, { waitUntil: "networkidle" });
     await mgrPage.getByLabel(/natural-language objective/i).fill(eval02.objective);
     await mgrPage.getByRole("button", { name: /submit intent/i }).click();
-    await mgrPage.getByRole("button", { name: /execute workflow/i }).waitFor({ state: "visible" });
-    await mgrPage.getByRole("button", { name: /execute workflow/i }).click();
-    await mgrPage.getByTestId("approval-panel").waitFor({ state: "visible" });
+    await mgrPage.getByTestId("approval-panel").waitFor({ state: "visible", timeout: 15_000 });
     if ((await prisma.purchaseOrder.count()) !== 0) {
       throw new Error("PO created before approval!");
     }
