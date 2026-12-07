@@ -1,10 +1,8 @@
 import * as React from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { GlobalIntentComposerModal } from "../../features/intent/components/GlobalIntentComposerModal";
-import {
-  useOptionalWorkflowCoordinator,
-  WorkflowCoordinatorProvider,
-} from "../../features/intent/WorkflowCoordinatorContext";
+import { useOptionalWorkflowCoordinator } from "../../features/intent/useWorkflowCoordinator";
+import { WorkflowCoordinatorProvider } from "../../features/intent/WorkflowCoordinatorContext";
 import { getPageTitleForPath } from "./navigation.config";
 import { Header } from "./Header";
 import { ModuleSearchPalette } from "./ModuleSearchPalette";

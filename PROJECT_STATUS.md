@@ -11,10 +11,10 @@ Last Updated: 2026-12-07
 | **Project Name** | IntentFlow (*From human intent to verified action*) |
 | **Hackathon** | SpectoV National Hackathon 2026 (SNH'26) — Web Development (`SNH-WD-05`) |
 | **Submission Deadline** | 2026-12-08 (end of day IST) |
-| **Current Phase** | `15-F` — Final Performance, Global Intent Access & Reliability Optimization |
-| **Phase Status** | `PHASE 15-F IMPLEMENTED & VERIFIED; PRODUCT ACCEPTANCE NOT MET (NFR-012 47.62% VS 70%; MULTI-CALL GEMINI QUOTA UNVERIFIED)` |
-| **Application Implementation** | `Phases 01–15-F implemented; 211/211 non-DB tests (10 shared + 171 backend + 30 frontend), 12/12 security unit tests, 60/60 PostgreSQL integration tests (14 files), 9/9 CLI verifiers, test:browser, accessibility-and-visual-audit (0 critical), 24/24 benchmark trials (47.62% reduction), 1 bounded live Gemini browser check, 0 npm vulnerabilities.` |
-| **Next Phase** | `16` — Deployment and DevOps (awaiting explicit authorization) |
+| **Current Phase** | `16` — Deployment and DevOps |
+| **Phase Status** | `PHASE 16 ARTIFACTS IMPLEMENTED & VERIFIED; PUBLIC CLOUD DEPLOYMENT PENDING HOSTING CREDENTIALS` |
+| **Application Implementation** | `Phases 01–16 implemented; 211/211 non-DB tests, 12/12 security unit tests, 60/60 PostgreSQL integration tests (14 files), 9/9 CLI verifiers, test:browser, 0 lint warnings, Docker image build & /health smoke pass, 0 npm vulnerabilities.` |
+| **Next Phase** | `17` — Documentation and Final Submission (after live cloud URL smoke check) |
 | **Ready for Phase 01** | `COMPLETE` |
 | **Ready for Phase 02** | `COMPLETE` |
 | **Ready for Phase 03** | `COMPLETE` |
@@ -29,7 +29,7 @@ Last Updated: 2026-12-07
 | **Ready for Phase 13** | `COMPLETE — GO` |
 | **Ready for Phase 14** | `COMPLETE` |
 | **Ready for Phase 15** | `REMEDIATION IMPLEMENTED; acceptance exit criteria not met` |
-| **Ready for Phase 16** | `NO-GO — NFR-012 target is unmet and multi-call Gemini quota resilience is unverified; explicit user authorization is also required` |
+| **Ready for Phase 16** | `COMPLETE (Owner accepted 47.62% NFR-012 & single-call Gemini scope)` |
 
 ---
 
@@ -53,7 +53,7 @@ Last Updated: 2026-12-07
 | 13 | Intent Workspace and visualization | P0 | `COMPLETE` | [PHASE_13_REPORT.md](docs/phases/PHASE_13_REPORT.md) / [PHASE_13_FINAL_CORRECTIONS.md](docs/phases/PHASE_13_FINAL_CORRECTIONS.md) |
 | 14 | Advanced competitive features | P1 | `COMPLETE` | [PHASE_14_REPORT.md](docs/phases/PHASE_14_REPORT.md) / [PHASE_14_VERIFICATION_REPORT.md](docs/phases/PHASE_14_VERIFICATION_REPORT.md) |
 | 15 | Testing, security and benchmarking | P0 | `REMEDIATION IMPLEMENTED; PRODUCT ACCEPTANCE NOT MET` | [FINAL_COMMIT_PINNED_ACCEPTANCE.md](docs/phases/FINAL_COMMIT_PINNED_ACCEPTANCE.md) / [PHASE_15_REPORT.md](docs/phases/PHASE_15_REPORT.md) / [PHASE_15_VERIFICATION_REPORT.md](docs/phases/PHASE_15_VERIFICATION_REPORT.md) |
-| 16 | Deployment and DevOps | P0 | `NOT STARTED` | — |
+| 16 | Deployment and DevOps | P0 | `IN PROGRESS (DOCKER/CI/VERCEL VERIFIED; CLOUD DEPLOY PENDING)` | [PHASE_16_REPORT.md](docs/phases/PHASE_16_REPORT.md) |
 | 17 | Documentation and final submission | P0 | `NOT STARTED` | — |
 
 ---

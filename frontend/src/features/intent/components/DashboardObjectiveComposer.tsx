@@ -6,7 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import { useAuth } from "../../auth/useAuth";
 import { COMMAND_SUGGESTIONS } from "../data/demo-scenarios";
-import { useOptionalWorkflowCoordinator } from "../WorkflowCoordinatorContext";
+import { useOptionalWorkflowCoordinator } from "../useWorkflowCoordinator";
 
 export function DashboardObjectiveComposer() {
   const coordinator = useOptionalWorkflowCoordinator();

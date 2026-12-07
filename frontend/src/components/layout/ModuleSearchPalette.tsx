@@ -2,7 +2,7 @@ import { ArrowRight, Compass, Search, Send } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../features/auth/useAuth";
-import { useOptionalWorkflowCoordinator } from "../../features/intent/WorkflowCoordinatorContext";
+import { useOptionalWorkflowCoordinator } from "../../features/intent/useWorkflowCoordinator";
 import { cn } from "../../lib/utils";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";

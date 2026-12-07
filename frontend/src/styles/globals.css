@@ -99,6 +99,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.react-flow__attribution {
+  background-color: var(--surface) !important;
+  color: var(--text-primary) !important;
+  border-top-left-radius: 4px;
+  padding: 2px 6px !important;
+}
+
+.react-flow__attribution a {
+  color: var(--text-primary) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -13,7 +13,7 @@ import { Dialog } from "../../../components/ui/dialog";
 import { API_BASE_URL, requestAndValidate } from "../../../services/api-client";
 import { useAuth } from "../../auth/useAuth";
 import { COMMAND_SUGGESTIONS } from "../data/demo-scenarios";
-import { useOptionalWorkflowCoordinator } from "../WorkflowCoordinatorContext";
+import { useOptionalWorkflowCoordinator } from "../useWorkflowCoordinator";
 
 const savedObjectivesResponseSchema = createApiSuccessSchema(savedObjectivesListDataSchema);
 

@@ -107,6 +107,9 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   const app = express();
   app.disable("x-powered-by");
+  if (isProduction) {
+    app.set("trust proxy", 1);
+  }
 
   app.use(requestIdMiddleware);
 

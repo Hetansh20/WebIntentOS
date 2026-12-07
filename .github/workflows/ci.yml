@@ -1,0 +1,82 @@
+name: IntentFlow CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: intentflow_test
+          POSTGRES_USER: intentflow_app
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U intentflow_app -d intentflow_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      PORT: 4000
+      APP_ORIGIN: http://localhost:5173
+      DATABASE_URL: postgresql://intentflow_app:ci_test_password@127.0.0.1:5433/intentflow_test
+      TEST_DATABASE_URL: postgresql://intentflow_app:ci_test_password@127.0.0.1:5433/intentflow_test
+      JWT_SECRET: ci-only-jwt-secret-key-at-least-32-chars
+      CSRF_SECRET: ci-only-csrf-secret-key-at-least-32-chars
+      AI_ENABLED: "false"
+      DEMO_FAILURE_INJECTION_ENABLED: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting, types, and lint
+        run: |
+          npm run format:check
+          npm run typecheck
+          npm run lint
+
+      - name: Run unit and security tests
+        run: |
+          npm run test
+          npm run test:security
+
+      - name: Build all workspaces
+        run: npm run build
+
+      - name: Run engine CLI verifiers
+        run: |
+          npm run actions:verify
+          npm run intents:verify
+          npm run planner:verify
+          npm run execution:verify
+          npm run approvals:verify
+          npm run clarifications:verify
+          npm run recovery:verify
+          npm run verification:verify
+          npm run audit:verify
+
+      - name: Validate Prisma schema and run PostgreSQL integration tests
+        run: |
+          npx prisma validate --schema=backend/prisma/schema.prisma
+          npm run test:db

@@ -18,7 +18,7 @@ import {
   useOptionalWorkflowCoordinator,
   useWorkflowCoordinatorState,
   type WorkflowCoordinatorState,
-} from "../WorkflowCoordinatorContext";
+} from "../useWorkflowCoordinator";
 
 const LazyWorkflowGraphPanel = React.lazy(() =>
   import("../components/WorkflowGraphPanel").then((m) => ({ default: m.WorkflowGraphPanel })),

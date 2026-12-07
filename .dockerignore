@@ -1,0 +1,11 @@
+node_modules
+*/node_modules
+*/*/node_modules
+.git
+.env
+backend/.env
+backend/.demo-credentials.local.json
+frontend/dist
+docs/evidence
+*.log
+npm-debug.log*
