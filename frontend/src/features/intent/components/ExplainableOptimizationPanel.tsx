@@ -15,7 +15,7 @@ export function ExplainableOptimizationPanel({
             <Scale className="h-4 w-4 text-sky-400" />
             Explainable Plan Optimization
           </span>
-          <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-medium text-sky-300">
+          <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-primary)]">
             {explanation.optimality}
           </span>
         </CardTitle>

@@ -16,12 +16,14 @@ Updated muted, warning, danger, and success foreground tokens to meet WCAG 2.2 A
 ## 2. Automated Axe-Core Scan Results (`10` Route/State Audits)
 
 - **`totalCritical`**: **`0`**
-- **`totalSerious`**: **`2`** (`1` node each in `intent-verified-light` and `price-approval-light`, both from the third-party React Flow attribution link `color-contrast` check).
-- **Zero-violation routes (`0` critical, `0` serious, `0` moderate, `0` minor)**:
+- **`totalSerious`**: **`0`** (resolved the `2` serious `color-contrast` violations on `.rounded-full` in `ExplainableOptimizationPanel.tsx` by using `--surface-subtle` + `--text-primary` tokens).
+- **Zero-violation routes (`0` critical, `0` serious, `0` moderate, `0` minor) — all `10/10` routes**:
   - `login-light`
   - `dashboard-light`
   - `products-table-light`
   - `global-composer-light`
+  - `intent-verified-light`
+  - `price-approval-light`
   - `workflow-history-light`
   - `benchmark-lab-light`
   - `dashboard-dark`

@@ -183,7 +183,7 @@ function IntentWorkspaceView({ coordinator }: { coordinator: WorkflowCoordinator
             <span className="text-xs text-[var(--text-muted)] tabular-nums">
               {objective.length}/2000 · Enter to submit, Shift+Enter for new line
             </span>
-            <Button disabled={objective.trim().length < 3} onClick={() => void submit()}>
+            <Button disabled={busy || objective.trim().length < 3} onClick={() => void submit()}>
               <Send className="h-4 w-4" aria-hidden="true" />
               Submit intent
             </Button>

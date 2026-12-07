@@ -1,8 +1,8 @@
-# IntentFlow Backend — Production Multi-Stage Dockerfile
-FROM node:22-alpine AS builder
+# IntentFlow Backend — Multi-Stage Production & Migration Dockerfile
+FROM node:24-alpine AS builder
 WORKDIR /app
 
-# Copy workspace manifests first for layer caching
+# Copy workspace manifests first for deterministic layer caching
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
 COPY backend/package.json backend/tsconfig.json backend/prisma.config.ts ./backend/
@@ -16,7 +16,16 @@ COPY docs/benchmarks/benchmark-results.json ./docs/benchmarks/benchmark-results.
 
 RUN npm run build --workspace=@intentflow/shared && npm run build --workspace=@intentflow/backend
 
-FROM node:22-alpine AS runner
+# IF-116: Dedicated release/migration target containing Prisma CLI, tsx, and seed/verify scripts
+FROM builder AS migrator
+WORKDIR /app
+ENV NODE_ENV=production
+RUN chown -R node:node /app/backend
+USER node
+CMD ["npm", "run", "db:migrate", "--workspace=@intentflow/backend"]
+
+# Minimal production runtime target (production dependencies only, non-root)
+FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=4000

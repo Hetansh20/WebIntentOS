@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowApprovalDto, WorkflowClarificationDto } from "@intentflow/shared";
 import { ApprovalPanel } from "../src/features/intent/components/ApprovalPanel";
 import { ClarificationPanel } from "../src/features/intent/components/ClarificationPanel";
 import { ResultRenderer } from "../src/features/intent/components/ResultRenderer";
 import { WorkflowGraphPanel } from "../src/features/intent/components/WorkflowGraphPanel";
 import { IntentWorkspacePage } from "../src/features/intent/pages/IntentWorkspacePage";
+import { WorkflowCoordinatorProvider } from "../src/features/intent/WorkflowCoordinatorContext";
+import { useOptionalWorkflowCoordinator } from "../src/features/intent/useWorkflowCoordinator";
 
 const mockAuthState = {
   user: {
@@ -28,6 +30,7 @@ const mockSubmitIntent = vi.fn();
 const mockPlanWorkflow = vi.fn();
 const mockExecuteWorkflow = vi.fn();
 const mockVerifyWorkflow = vi.fn();
+const mockFetchApprovals = vi.fn().mockResolvedValue([]);
 const mockFetchWorkflowDetail = vi.fn();
 
 vi.mock("../src/features/intent/intent.api", async (importOriginal) => {
@@ -38,6 +41,7 @@ vi.mock("../src/features/intent/intent.api", async (importOriginal) => {
     planWorkflow: (...args: unknown[]) => mockPlanWorkflow(...args),
     executeWorkflow: (...args: unknown[]) => mockExecuteWorkflow(...args),
     verifyWorkflow: (...args: unknown[]) => mockVerifyWorkflow(...args),
+    fetchApprovals: (...args: unknown[]) => mockFetchApprovals(...args),
     fetchClarificationsTyped: vi.fn().mockResolvedValue([]),
   };
 });
@@ -72,6 +76,14 @@ function renderWithProviders(ui: React.ReactNode) {
 }
 
 describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", () => {
+  beforeEach(() => {
+    mockSubmitIntent.mockReset();
+    mockPlanWorkflow.mockReset();
+    mockExecuteWorkflow.mockReset();
+    mockVerifyWorkflow.mockReset();
+    mockFetchApprovals.mockReset().mockResolvedValue([]);
+    mockFetchWorkflowDetail.mockReset();
+  });
   it("IF-082: renders human-readable price approval preview and triggers explicit approve/reject", () => {
     const onApprove = vi.fn();
     const onReject = vi.fn();
@@ -249,7 +261,7 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
     expect(screen.getByTestId("graph-node-inspector")).toHaveTextContent("42 ms");
   });
 
-  it("IF-087: ignores late response from Workflow A after Workflow B is submitted", async () => {
+  it("IF-087: ignores late response from Workflow A after reset and Workflow B submission", async () => {
     let resolveA!: (val: unknown) => void;
     mockSubmitIntent.mockImplementationOnce(
       () =>
@@ -276,17 +288,31 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
       steps: [],
     });
 
-    renderWithProviders(<IntentWorkspacePage />);
-    const input = screen.getByLabelText(/natural-language objective/i);
+    let latestCtx: ReturnType<typeof useOptionalWorkflowCoordinator> = null;
+    function Harness() {
+      latestCtx = useOptionalWorkflowCoordinator();
+      return (
+        <div>
+          <span data-testid="intent-type">
+            {latestCtx?.interpretation?.intent.objectiveType ?? "none"}
+          </span>
+        </div>
+      );
+    }
 
-    fireEvent.change(input, { target: { value: "Workflow A objective" } });
-    fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+    renderWithProviders(
+      <WorkflowCoordinatorProvider>
+        <Harness />
+      </WorkflowCoordinatorProvider>,
+    );
 
-    fireEvent.change(input, { target: { value: "Workflow B objective" } });
-    fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+    const pA = latestCtx!.submit("Workflow A objective");
+    // Explicit reset clears state and advances generation so Workflow B can run
+    latestCtx!.clearWorkflowState();
+    await latestCtx!.submit("Workflow B objective");
 
     await waitFor(() => {
-      expect(screen.getByText("SALES_COMPARISON")).toBeInTheDocument();
+      expect(screen.getByTestId("intent-type")).toHaveTextContent("SALES_COMPARISON");
     });
 
     resolveA({
@@ -298,10 +324,10 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
         requestedOutputs: ["FAILURE_ANALYSIS"],
       },
     });
+    await pA;
 
     await waitFor(() => {
-      expect(screen.getByText("SALES_COMPARISON")).toBeInTheDocument();
-      expect(screen.queryByText("PAYMENT_FAILURE_ANALYSIS")).not.toBeInTheDocument();
+      expect(screen.getByTestId("intent-type")).toHaveTextContent("SALES_COMPARISON");
     });
   });
 
@@ -579,6 +605,255 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
 
       await waitFor(() => {
         expect(mockFetchWorkflowDetail).toHaveBeenCalledWith(wfId);
+      });
+    } finally {
+      globalThis.EventSource = OriginalEventSource;
+    }
+  });
+
+  it("IF-111: prevents concurrent duplicate submissions via shared coordinator guard", async () => {
+    const wfId = "00000000-0000-4000-8000-00000000111a";
+    let resolveSubmit!: (val: unknown) => void;
+    mockSubmitIntent.mockClear();
+    mockSubmitIntent.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveSubmit = res;
+        }),
+    );
+    mockFetchWorkflowDetail.mockResolvedValue({
+      workflow: { id: wfId, status: "PLANNING" },
+      steps: [],
+    });
+
+    let latestCtx: ReturnType<typeof useOptionalWorkflowCoordinator> = null;
+    function Harness() {
+      latestCtx = useOptionalWorkflowCoordinator();
+      return null;
+    }
+
+    renderWithProviders(
+      <WorkflowCoordinatorProvider>
+        <Harness />
+      </WorkflowCoordinatorProvider>,
+    );
+
+    const p1 = latestCtx!.submit("First concurrent objective");
+    const p2 = latestCtx!.submit("Second concurrent objective");
+
+    expect(await p2).toBeNull();
+    expect(mockSubmitIntent).toHaveBeenCalledTimes(1);
+
+    resolveSubmit({
+      workflowId: wfId,
+      workflowStatus: "PLANNING",
+      planningReady: false,
+      intent: { objectiveType: "SALES_COMPARISON", requestedOutputs: [] },
+    });
+    expect(await p1).toBe(wfId);
+    expect(mockSubmitIntent).toHaveBeenCalledTimes(1);
+  });
+
+  it("IF-111: protects active PENDING approval from silent replacement unless confirmReplace is passed", async () => {
+    const wfA = "00000000-0000-4000-8000-00000000111b";
+    const wfB = "00000000-0000-4000-8000-00000000111c";
+    mockSubmitIntent.mockClear();
+    mockSubmitIntent
+      .mockResolvedValueOnce({
+        workflowId: wfA,
+        workflowStatus: "PLANNING",
+        planningReady: true,
+        intent: { objectiveType: "BULK_PRICE_UPDATE", requestedOutputs: [] },
+      })
+      .mockResolvedValueOnce({
+        workflowId: wfB,
+        workflowStatus: "PLANNING",
+        planningReady: false,
+        intent: { objectiveType: "SALES_COMPARISON", requestedOutputs: [] },
+      });
+    mockPlanWorkflow.mockResolvedValueOnce({
+      workflowId: wfA,
+      workflowStatus: "VALIDATING",
+      planningOutcome: "PLANNED",
+      plan: { steps: [], totalCost: 2 },
+    });
+    mockExecuteWorkflow.mockResolvedValueOnce({
+      executionId: "00000000-0000-4000-8000-00000000e111",
+      requiresApproval: true,
+      readyForVerification: false,
+    });
+    mockFetchApprovals.mockResolvedValueOnce([
+      {
+        id: "00000000-0000-4000-8000-00000000a111",
+        status: "PENDING",
+        actionId: "products.update_price",
+        summary: "Pending approval",
+      },
+    ]);
+    mockFetchWorkflowDetail.mockImplementation(async (id: string) => ({
+      workflow: { id, status: id === wfA ? "AWAITING_APPROVAL" : "PLANNING" },
+      steps: [],
+    }));
+
+    let latestCtx: ReturnType<typeof useOptionalWorkflowCoordinator> = null;
+    function Harness() {
+      latestCtx = useOptionalWorkflowCoordinator();
+      return (
+        <div>
+          <span data-testid="wf">{latestCtx?.workflowId ?? "none"}</span>
+          <span data-testid="err">{latestCtx?.error ?? ""}</span>
+        </div>
+      );
+    }
+
+    renderWithProviders(
+      <WorkflowCoordinatorProvider>
+        <Harness />
+      </WorkflowCoordinatorProvider>,
+    );
+
+    await latestCtx!.submit("Increase skincare price by 10%");
+    await waitFor(() => expect(latestCtx?.hasPendingHumanDecision).toBe(true));
+
+    // Attempt replacement without confirmReplace -> blocked, preserves wfA
+    const blockedResult = await latestCtx!.submit("Compare November sales");
+    expect(blockedResult).toBeNull();
+    expect(mockSubmitIntent).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(screen.getByTestId("wf").textContent).toBe(wfA);
+      expect(screen.getByTestId("err").textContent).toMatch(/awaiting your approval/i);
+    });
+
+    // Explicit confirmReplace -> replaces cleanly
+    const replacedId = await latestCtx!.submit("Compare November sales", { confirmReplace: true });
+    expect(replacedId).toBe(wfB);
+    expect(mockSubmitIntent).toHaveBeenCalledTimes(2);
+  });
+
+  it("IF-112: preserves deferred terminal refresh on detail failure and converges via bounded retry", async () => {
+    const wfId = "00000000-0000-4000-8000-00000000112a";
+    const listeners = new Map<string, Array<() => void>>();
+    const OriginalEventSource = globalThis.EventSource;
+
+    class MockEventSource {
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener(type: string, cb: () => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(cb);
+        listeners.set(type, list);
+      }
+      close() {}
+    }
+    globalThis.EventSource = MockEventSource as unknown as typeof EventSource;
+
+    try {
+      let rejectExecute!: (err: Error) => void;
+      mockSubmitIntent.mockResolvedValueOnce({
+        workflowId: wfId,
+        workflowStatus: "PLANNING",
+        planningReady: true,
+        intent: { objectiveType: "SALES_COMPARISON", requestedOutputs: [] },
+      });
+      mockPlanWorkflow.mockResolvedValueOnce({
+        workflowId: wfId,
+        workflowStatus: "VALIDATING",
+        planningOutcome: "PLANNED",
+        plan: { steps: [], totalCost: 3 },
+      });
+      mockExecuteWorkflow.mockImplementationOnce(
+        () =>
+          new Promise((_, rej) => {
+            rejectExecute = rej;
+          }),
+      );
+      // 1st refresh (in submit catch) fails, 2nd refresh (deferred flush) fails, 3rd (bounded retry) succeeds!
+      mockFetchWorkflowDetail
+        .mockRejectedValueOnce(new Error("Transient 503 #1"))
+        .mockRejectedValueOnce(new Error("Transient 503 #2"))
+        .mockResolvedValueOnce({
+          workflow: { id: wfId, status: "COMPLETED", verificationStatus: "PASSED" },
+          steps: [],
+        });
+
+      renderWithProviders(<IntentWorkspacePage />);
+      const input = screen.getByLabelText(/natural-language objective/i);
+      fireEvent.change(input, { target: { value: "IF-112 retry convergence test" } });
+      fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+
+      await waitFor(() => expect(listeners.has("workflow.terminal")).toBe(true));
+      for (const cb of listeners.get("workflow.terminal") ?? []) cb();
+
+      rejectExecute(new Error("Execute dropped"));
+
+      await waitFor(
+        () => {
+          expect(screen.getByText(/COMPLETED/i)).toBeInTheDocument();
+        },
+        { timeout: 3000 },
+      );
+    } finally {
+      globalThis.EventSource = OriginalEventSource;
+    }
+  });
+
+  it("IF-112: does not let an older in-flight detail response clear a newer SSE event refresh", async () => {
+    const wfId = "00000000-0000-4000-8000-00000000112b";
+    const listeners = new Map<string, Array<() => void>>();
+    const OriginalEventSource = globalThis.EventSource;
+
+    class MockEventSource {
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener(type: string, cb: () => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(cb);
+        listeners.set(type, list);
+      }
+      close() {}
+    }
+    globalThis.EventSource = MockEventSource as unknown as typeof EventSource;
+
+    try {
+      let resolveSlowDetail!: (val: unknown) => void;
+      mockSubmitIntent.mockResolvedValueOnce({
+        workflowId: wfId,
+        workflowStatus: "PLANNING",
+        planningReady: false,
+        intent: { objectiveType: "SALES_COMPARISON", requestedOutputs: [] },
+      });
+      mockFetchWorkflowDetail
+        .mockImplementationOnce(
+          () =>
+            new Promise((res) => {
+              resolveSlowDetail = res;
+            }),
+        )
+        .mockResolvedValueOnce({
+          workflow: { id: wfId, status: "COMPLETED", verificationStatus: "PASSED" },
+          steps: [],
+        });
+
+      renderWithProviders(<IntentWorkspacePage />);
+      const input = screen.getByLabelText(/natural-language objective/i);
+      fireEvent.change(input, { target: { value: "IF-112 stale coalesce test" } });
+      fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+
+      await waitFor(() => expect(listeners.has("workflow.terminal")).toBe(true));
+
+      // Newer terminal event arrives while initial fetchWorkflowDetail is still in flight
+      for (const cb of listeners.get("workflow.terminal") ?? []) cb();
+
+      // Slow initial fetch resolves with stale EXECUTING status
+      resolveSlowDetail({
+        workflow: { id: wfId, status: "EXECUTING" },
+        steps: [],
+      });
+
+      // Coordinator must follow up with a second fetchWorkflowDetail and converge to COMPLETED
+      await waitFor(() => {
+        expect(mockFetchWorkflowDetail).toHaveBeenCalledTimes(2);
+        expect(screen.getByText(/COMPLETED/i)).toBeInTheDocument();
       });
     } finally {
       globalThis.EventSource = OriginalEventSource;

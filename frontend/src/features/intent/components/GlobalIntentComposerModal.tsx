@@ -62,11 +62,7 @@ export function GlobalIntentComposerModal() {
   }
 
   const hasActiveAttentionWorkflow = Boolean(
-    coordinator.workflowId &&
-    (coordinator.busy ||
-      coordinator.approval?.status === "PENDING" ||
-      coordinator.clarification?.status === "OPEN" ||
-      coordinator.clarification?.status === "PARTIALLY_ANSWERED"),
+    coordinator.workflowId && (coordinator.busy || coordinator.hasPendingHumanDecision),
   );
 
   const handleClose = () => {
@@ -86,16 +82,20 @@ export function GlobalIntentComposerModal() {
       setConfirmReplaceActive(true);
       return;
     }
-    if (submitting) return;
+    if (submitting || coordinator.busy) return;
     setLocalError("");
     setSubmitting(true);
     try {
-      const createdId = await coordinator.submit(trimmed);
-      setDraft("");
-      setConfirmReplaceActive(false);
-      coordinator.closeGlobalComposer();
-      if (createdId || coordinator.workflowId) {
+      const createdId = await coordinator.submit(trimmed, {
+        confirmReplace: confirmReplaceActive,
+      });
+      if (createdId) {
+        setDraft("");
+        setConfirmReplaceActive(false);
+        coordinator.closeGlobalComposer();
         navigate("/app/intent");
+      } else if (coordinator.error) {
+        setLocalError(coordinator.error);
       }
     } finally {
       setSubmitting(false);

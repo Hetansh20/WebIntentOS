@@ -92,7 +92,13 @@ interface AxeFindingSummary {
   serious: number;
   moderate: number;
   minor: number;
-  violations: Array<{ id: string; impact: string; nodes: number; help: string }>;
+  violations: Array<{
+    id: string;
+    impact: string;
+    nodes: number;
+    help: string;
+    targets?: string[];
+  }>;
 }
 
 async function runAxeScan(page: Page, routeLabel: string): Promise<AxeFindingSummary> {
@@ -109,7 +115,13 @@ async function runAxeScan(page: Page, routeLabel: string): Promise<AxeFindingSum
     else if (impact === "serious") serious++;
     else if (impact === "moderate") moderate++;
     else minor++;
-    return { id: v.id, impact, nodes: v.nodes.length, help: v.help };
+    return {
+      id: v.id,
+      impact,
+      nodes: v.nodes.length,
+      help: v.help,
+      targets: v.nodes.slice(0, 3).map((n) => n.target.join(" ")),
+    };
   });
   return { route: routeLabel, critical, serious, moderate, minor, violations };
 }

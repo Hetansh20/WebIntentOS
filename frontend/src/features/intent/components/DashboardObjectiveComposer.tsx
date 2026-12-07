@@ -15,6 +15,7 @@ export function DashboardObjectiveComposer() {
   const [draft, setDraft] = React.useState("");
   const [localError, setLocalError] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [confirmReplaceActive, setConfirmReplaceActive] = React.useState(false);
 
   const checkPermissions = React.useCallback(
     (perms: readonly PermissionCode[]) =>
@@ -30,20 +31,29 @@ export function DashboardObjectiveComposer() {
 
   const suggestions = COMMAND_SUGGESTIONS.filter((s) => checkPermissions(s.requiredPermissions));
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (forceReplace = false) => {
     const trimmed = draft.trim();
     if (trimmed.length < 3) {
       setLocalError("Enter a more descriptive business objective.");
       return;
     }
-    if (submitting) return;
+    if (submitting || coordinator.busy) return;
+    if (coordinator.hasPendingHumanDecision && !forceReplace && !confirmReplaceActive) {
+      setConfirmReplaceActive(true);
+      return;
+    }
     setLocalError("");
     setSubmitting(true);
     try {
-      const createdId = await coordinator.submit(trimmed);
-      setDraft("");
-      if (createdId || coordinator.workflowId) {
+      const createdId = await coordinator.submit(trimmed, {
+        confirmReplace: forceReplace || confirmReplaceActive,
+      });
+      if (createdId) {
+        setDraft("");
+        setConfirmReplaceActive(false);
         navigate("/app/intent");
+      } else if (coordinator.error) {
+        setLocalError(coordinator.error);
       }
     } finally {
       setSubmitting(false);
@@ -85,7 +95,7 @@ export function DashboardObjectiveComposer() {
             />
             <Button
               type="button"
-              disabled={submitting || draft.trim().length < 3}
+              disabled={submitting || coordinator.busy || draft.trim().length < 3}
               onClick={() => void handleSubmit()}
               className="shrink-0 sm:mt-0.5"
             >
@@ -93,6 +103,37 @@ export function DashboardObjectiveComposer() {
               {submitting ? "Running..." : "Run objective"}
             </Button>
           </div>
+          {confirmReplaceActive ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--warning)]/40 bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--text-primary)]"
+            >
+              <span>
+                An active workflow awaits your approval, clarification, or recovery decision.
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setConfirmReplaceActive(false);
+                    navigate("/app/intent");
+                  }}
+                >
+                  Open active workflow
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleSubmit(true)}
+                >
+                  Replace and run
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {localError ? (
             <div role="alert" className="flex items-center gap-1.5 text-xs text-[var(--danger)]">
               <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

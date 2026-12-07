@@ -48,6 +48,7 @@ export interface WorkflowCoordinatorState {
   liveStatus: LiveChannelStatus;
   error: string;
   busy: boolean;
+  hasPendingHumanDecision: boolean;
   generationRef: React.MutableRefObject<number>;
   activeExecutionIdRef: React.MutableRefObject<string | null>;
   clearWorkflowState: () => void;
@@ -57,7 +58,10 @@ export interface WorkflowCoordinatorState {
     gen: number,
     executionIdOverride?: string | null,
   ) => Promise<void>;
-  submit: (overrideObjective?: string) => Promise<string | null>;
+  submit: (
+    overrideObjective?: string,
+    options?: { confirmReplace?: boolean },
+  ) => Promise<string | null>;
   execute: () => Promise<void>;
   handleApprove: () => Promise<void>;
   handleReject: (reason: string) => Promise<void>;
@@ -89,15 +93,41 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
   const activeWorkflowIdRef = React.useRef<string | null>(null);
   const activeExecutionIdRef = React.useRef<string | null>(null);
   const detailRef = React.useRef<WorkflowDetailDto | null>(null);
+  const submitInFlightRef = React.useRef(false);
   const imperativeInFlightRef = React.useRef(false);
-  const pendingSseRefreshRef = React.useRef<{ wfId: string; gen: number } | null>(null);
+  const sseRevisionRef = React.useRef(0);
+  const pendingSseRefreshRef = React.useRef<{ wfId: string; gen: number; rev: number } | null>(
+    null,
+  );
+  const pendingRetryTimerRef = React.useRef<number | null>(null);
+  const pendingRetryCountRef = React.useRef(0);
   const executeInFlightRef = React.useRef<string | null>(null);
   const verifyInFlightRef = React.useRef<{ key: string; promise: Promise<void> } | null>(null);
   const verifiedExecutionsRef = React.useRef<Set<string>>(new Set());
   const detailInFlightRef = React.useRef<{
     key: string;
+    startRev: number;
     promise: Promise<WorkflowDetailDto | null>;
   } | null>(null);
+
+  const hasPendingHumanDecision = Boolean(
+    workflowId &&
+    (approval?.status === "PENDING" ||
+      detail?.workflow.status === "AWAITING_APPROVAL" ||
+      clarification?.status === "OPEN" ||
+      clarification?.status === "PARTIALLY_ANSWERED" ||
+      detail?.workflow.status === "AWAITING_CLARIFICATION" ||
+      detail?.workflow.status === "OUTCOME_UNKNOWN" ||
+      detail?.workflow.status === "RECOVERING"),
+  );
+  const hasPendingHumanDecisionRef = React.useRef(hasPendingHumanDecision);
+  React.useEffect(() => {
+    hasPendingHumanDecisionRef.current = hasPendingHumanDecision;
+  }, [hasPendingHumanDecision]);
+
+  const refreshDetailRef = React.useRef<
+    ((wfId: string, gen: number) => Promise<WorkflowDetailDto | null>) | null
+  >(null);
 
   React.useEffect(() => {
     return () => {
@@ -105,7 +135,13 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
       activeWorkflowIdRef.current = null;
       activeExecutionIdRef.current = null;
       detailRef.current = null;
+      submitInFlightRef.current = false;
+      imperativeInFlightRef.current = false;
       pendingSseRefreshRef.current = null;
+      if (pendingRetryTimerRef.current !== null) {
+        window.clearTimeout(pendingRetryTimerRef.current);
+        pendingRetryTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -114,8 +150,14 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
     activeWorkflowIdRef.current = null;
     activeExecutionIdRef.current = null;
     detailRef.current = null;
+    submitInFlightRef.current = false;
     imperativeInFlightRef.current = false;
     pendingSseRefreshRef.current = null;
+    pendingRetryCountRef.current = 0;
+    if (pendingRetryTimerRef.current !== null) {
+      window.clearTimeout(pendingRetryTimerRef.current);
+      pendingRetryTimerRef.current = null;
+    }
     executeInFlightRef.current = null;
     verifyInFlightRef.current = null;
     verifiedExecutionsRef.current.clear();
@@ -137,17 +179,31 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
   const refreshDetail = React.useCallback(async (wfId: string, gen: number) => {
     const key = `${wfId}:${gen}`;
     if (detailInFlightRef.current?.key === key) {
+      if (sseRevisionRef.current > detailInFlightRef.current.startRev) {
+        pendingSseRefreshRef.current = { wfId, gen, rev: sseRevisionRef.current };
+      }
       return detailInFlightRef.current.promise;
     }
+    const requestStartRev = sseRevisionRef.current;
     const promise = (async () => {
+      let needsFollowUp = false;
       try {
         const nextDetail = await fetchWorkflowDetail(wfId);
         if (generationRef.current !== gen || activeWorkflowIdRef.current !== wfId) return null;
+        pendingRetryCountRef.current = 0;
+        if (pendingRetryTimerRef.current !== null) {
+          window.clearTimeout(pendingRetryTimerRef.current);
+          pendingRetryTimerRef.current = null;
+        }
         if (
           pendingSseRefreshRef.current?.wfId === wfId &&
           pendingSseRefreshRef.current?.gen === gen
         ) {
-          pendingSseRefreshRef.current = null;
+          if (pendingSseRefreshRef.current.rev <= requestStartRev) {
+            pendingSseRefreshRef.current = null;
+          } else {
+            needsFollowUp = true;
+          }
         }
         detailRef.current = nextDetail;
         if (nextDetail.workflow.executionId) {
@@ -156,16 +212,54 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
         setDetail(nextDetail);
         return nextDetail;
       } catch {
+        if (
+          generationRef.current === gen &&
+          activeWorkflowIdRef.current === wfId &&
+          pendingSseRefreshRef.current?.wfId === wfId &&
+          pendingSseRefreshRef.current?.gen === gen &&
+          !imperativeInFlightRef.current &&
+          pendingRetryCountRef.current < 3
+        ) {
+          pendingRetryCountRef.current += 1;
+          const retryDelayMs = 400 * pendingRetryCountRef.current;
+          if (pendingRetryTimerRef.current !== null) {
+            window.clearTimeout(pendingRetryTimerRef.current);
+          }
+          pendingRetryTimerRef.current = window.setTimeout(() => {
+            pendingRetryTimerRef.current = null;
+            if (
+              generationRef.current === gen &&
+              activeWorkflowIdRef.current === wfId &&
+              pendingSseRefreshRef.current?.wfId === wfId &&
+              pendingSseRefreshRef.current?.gen === gen &&
+              !imperativeInFlightRef.current
+            ) {
+              void refreshDetailRef.current?.(wfId, gen);
+            }
+          }, retryDelayMs);
+        }
         return null;
       } finally {
         if (detailInFlightRef.current?.key === key) {
           detailInFlightRef.current = null;
         }
+        if (
+          needsFollowUp &&
+          !imperativeInFlightRef.current &&
+          generationRef.current === gen &&
+          activeWorkflowIdRef.current === wfId
+        ) {
+          void refreshDetailRef.current?.(wfId, gen);
+        }
       }
     })();
-    detailInFlightRef.current = { key, promise };
+    detailInFlightRef.current = { key, startRev: requestStartRev, promise };
     return promise;
   }, []);
+
+  React.useEffect(() => {
+    refreshDetailRef.current = refreshDetail;
+  }, [refreshDetail]);
 
   const flushPendingSseRefresh = React.useCallback(
     (wfId: string | null, gen: number) => {
@@ -176,7 +270,6 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
         pendingSseRefreshRef.current?.wfId === wfId &&
         pendingSseRefreshRef.current?.gen === gen
       ) {
-        pendingSseRefreshRef.current = null;
         void refreshDetail(wfId, gen);
       }
     },
@@ -280,14 +373,27 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
   );
 
   const submit = React.useCallback(
-    async (overrideObjective?: string): Promise<string | null> => {
+    async (
+      overrideObjective?: string,
+      options?: { confirmReplace?: boolean },
+    ): Promise<string | null> => {
       const targetObjective = (overrideObjective ?? objective).trim();
-      if (overrideObjective !== undefined) {
-        setObjective(overrideObjective);
-      }
       if (targetObjective.length < 3) {
         setError("Enter a more descriptive business objective.");
         return null;
+      }
+      if (submitInFlightRef.current || imperativeInFlightRef.current) {
+        return null;
+      }
+      if (hasPendingHumanDecisionRef.current && !options?.confirmReplace) {
+        setError(
+          "An active workflow is awaiting your approval, clarification, or recovery decision. Resolve it or confirm replacement.",
+        );
+        return null;
+      }
+      submitInFlightRef.current = true;
+      if (overrideObjective !== undefined) {
+        setObjective(overrideObjective);
       }
       clearWorkflowState();
       const gen = generationRef.current;
@@ -334,6 +440,7 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
         }
         return createdWfId;
       } finally {
+        submitInFlightRef.current = false;
         if (generationRef.current === gen) {
           imperativeInFlightRef.current = false;
           setBusy(false);
@@ -575,10 +682,13 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
 
     const handleSseRefresh = () => {
       if (disposed || generationRef.current !== gen) return;
+      sseRevisionRef.current += 1;
+      const rev = sseRevisionRef.current;
       if (imperativeInFlightRef.current) {
-        pendingSseRefreshRef.current = { wfId: workflowId, gen };
+        pendingSseRefreshRef.current = { wfId: workflowId, gen, rev };
         return;
       }
+      pendingSseRefreshRef.current = { wfId: workflowId, gen, rev };
       void refreshDetail(workflowId, gen);
     };
 
@@ -600,14 +710,17 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
       stopPolling();
       eventSource.close();
       setLiveStatus("closed");
+      sseRevisionRef.current += 1;
+      const rev = sseRevisionRef.current;
       if (imperativeInFlightRef.current) {
-        pendingSseRefreshRef.current = { wfId: workflowId, gen };
+        pendingSseRefreshRef.current = { wfId: workflowId, gen, rev };
         return;
       }
       if (!(
         detailRef.current?.workflow.id === workflowId &&
         TERMINAL_WORKFLOW_STATUSES.has(detailRef.current.workflow.status)
       )) {
+        pendingSseRefreshRef.current = { wfId: workflowId, gen, rev };
         void refreshDetail(workflowId, gen);
       }
     });
@@ -645,6 +758,7 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
     liveStatus,
     error,
     busy,
+    hasPendingHumanDecision,
     generationRef,
     activeExecutionIdRef,
     clearWorkflowState,
