@@ -1,15 +1,27 @@
 import * as React from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import { GlobalIntentComposerModal } from "../../features/intent/components/GlobalIntentComposerModal";
+import {
+  useOptionalWorkflowCoordinator,
+  WorkflowCoordinatorProvider,
+} from "../../features/intent/WorkflowCoordinatorContext";
 import { getPageTitleForPath } from "./navigation.config";
 import { Header } from "./Header";
 import { ModuleSearchPalette } from "./ModuleSearchPalette";
 import { Sidebar } from "./Sidebar";
 
-export function AppShell({ children }: { children?: React.ReactNode }) {
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
+function AppShellInner({ children }: { children?: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const { pathname } = useLocation();
+  const coordinator = useOptionalWorkflowCoordinator();
 
   React.useEffect(() => {
     document.title = getPageTitleForPath(pathname);
@@ -20,11 +32,20 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
+        return;
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === "j" &&
+        !isEditableElement(event.target)
+      ) {
+        event.preventDefault();
+        coordinator?.openGlobalComposer();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [coordinator]);
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
@@ -39,6 +60,7 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
         mobileMenuOpen={mobileMenuOpen}
         onOpenMobileMenu={() => setMobileMenuOpen(true)}
         onOpenSearchPalette={() => setPaletteOpen(true)}
+        onOpenGlobalComposer={() => coordinator?.openGlobalComposer()}
       />
 
       <div className="flex w-full">
@@ -55,6 +77,15 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
       </div>
 
       <ModuleSearchPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <GlobalIntentComposerModal />
     </div>
+  );
+}
+
+export function AppShell({ children }: { children?: React.ReactNode }) {
+  return (
+    <WorkflowCoordinatorProvider>
+      <AppShellInner>{children}</AppShellInner>
+    </WorkflowCoordinatorProvider>
   );
 }

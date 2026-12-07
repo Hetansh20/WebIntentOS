@@ -1,36 +1,12 @@
 import * as React from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import type {
-  ClarificationAnswerInput,
-  InterpretIntentData,
-  PermissionCode,
-  PlanWorkflowResponseData,
-  WorkflowApprovalDto,
-  WorkflowClarificationDto,
-  WorkflowDetailDto,
-  WorkflowRecoveryResponseDto,
-  WorkflowVerificationRunDto,
-} from "@intentflow/shared";
+import type { PermissionCode } from "@intentflow/shared";
 import { AlertCircle, CheckCircle2, Play, RotateCcw, Send } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
 import { PageHeader } from "../../../components/business/PageHeader";
 import { StatusBadge } from "../../../components/business/StatusBadge";
 import { useAuth } from "../../auth/useAuth";
-import { API_BASE_URL } from "../../../services/api-client";
-import { fetchWorkflowDetail } from "../../workflows/workflow.api";
-import {
-  approveWorkflow,
-  executeWorkflow,
-  fetchApprovals,
-  fetchClarificationsTyped,
-  planWorkflow,
-  recoverWorkflow,
-  rejectWorkflow,
-  submitClarification,
-  submitIntent,
-  verifyWorkflow,
-} from "../intent.api";
 import { ApprovalPanel } from "../components/ApprovalPanel";
 import { ClarificationPanel } from "../components/ClarificationPanel";
 import { ResultRenderer, type StepResultEntry } from "../components/ResultRenderer";
@@ -38,22 +14,71 @@ import { type GraphStepInfo } from "../components/WorkflowGraphPanel";
 import { ExplainableOptimizationPanel } from "../components/ExplainableOptimizationPanel";
 import { SavedObjectivesPanel } from "../components/SavedObjectivesPanel";
 import { COMMAND_SUGGESTIONS, DEMO_SCENARIOS } from "../data/demo-scenarios";
+import {
+  useOptionalWorkflowCoordinator,
+  useWorkflowCoordinatorState,
+  type WorkflowCoordinatorState,
+} from "../WorkflowCoordinatorContext";
 
 const LazyWorkflowGraphPanel = React.lazy(() =>
   import("../components/WorkflowGraphPanel").then((m) => ({ default: m.WorkflowGraphPanel })),
 );
 
-const TERMINAL_STATUSES = new Set(["COMPLETED", "FAILED", "BLOCKED", "CANCELLED"]);
-
 export function IntentWorkspacePage() {
   const { user } = useAuth();
-  return <IntentWorkspaceContent key={user?.id ?? "anon"} />;
+  const shared = useOptionalWorkflowCoordinator();
+  if (shared) {
+    return <IntentWorkspaceView key={user?.id ?? "anon"} coordinator={shared} />;
+  }
+  return <IntentWorkspaceStandalone key={user?.id ?? "anon"} />;
 }
 
-function IntentWorkspaceContent() {
+function IntentWorkspaceStandalone() {
+  const [searchParams] = useSearchParams();
+  const coordinator = useWorkflowCoordinatorState(searchParams.get("objective") ?? "");
+  return <IntentWorkspaceView coordinator={coordinator} />;
+}
+
+function IntentWorkspaceView({ coordinator }: { coordinator: WorkflowCoordinatorState }) {
   const { user, hasAllPermissions } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+
+  const {
+    objective,
+    setObjective,
+    workflowId,
+    interpretation,
+    plan,
+    detail,
+    approval,
+    clarification,
+    verification,
+    verificationFailed,
+    recovery,
+    selectedStepId,
+    setSelectedStepId,
+    liveStatus,
+    error,
+    busy,
+    generationRef,
+    activeExecutionIdRef,
+    refreshDetail,
+    triggerVerifyOnce,
+    submit,
+    execute,
+    handleApprove,
+    handleReject,
+    handleClarifySubmit,
+    handleRecover,
+  } = coordinator;
+
+  const queryObjective = searchParams.get("objective");
+  React.useEffect(() => {
+    if (queryObjective && !workflowId && objective === "") {
+      setObjective(queryObjective);
+    }
+  }, [queryObjective, workflowId, objective, setObjective]);
 
   const checkPermissions = React.useCallback(
     (perms: readonly PermissionCode[]) =>
@@ -62,497 +87,6 @@ function IntentWorkspaceContent() {
         : perms.every((p) => user?.permissions?.includes(p) ?? false),
     [hasAllPermissions, user],
   );
-
-  const [objective, setObjective] = React.useState(() => searchParams.get("objective") ?? "");
-  const [workflowId, setWorkflowId] = React.useState<string | null>(null);
-  const [interpretation, setInterpretation] = React.useState<InterpretIntentData | null>(null);
-  const [plan, setPlan] = React.useState<PlanWorkflowResponseData | null>(null);
-  const [detail, setDetail] = React.useState<WorkflowDetailDto | null>(null);
-  const [approval, setApproval] = React.useState<WorkflowApprovalDto | null>(null);
-  const [clarification, setClarification] = React.useState<WorkflowClarificationDto | null>(null);
-  const [verification, setVerification] = React.useState<WorkflowVerificationRunDto | null>(null);
-  const [verificationFailed, setVerificationFailed] = React.useState(false);
-  const [recovery, setRecovery] = React.useState<WorkflowRecoveryResponseDto | null>(null);
-  const [selectedStepId, setSelectedStepId] = React.useState<string | null>(null);
-  const [liveStatus, setLiveStatus] = React.useState<
-    "idle" | "connecting" | "connected" | "reconnecting" | "polling" | "closed"
-  >("idle");
-  const [error, setError] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-
-  const generationRef = React.useRef(0);
-  const activeWorkflowIdRef = React.useRef<string | null>(null);
-  const activeExecutionIdRef = React.useRef<string | null>(null);
-  const detailRef = React.useRef<WorkflowDetailDto | null>(null);
-  const imperativeInFlightRef = React.useRef(false);
-  const executeInFlightRef = React.useRef<string | null>(null);
-  const verifyInFlightRef = React.useRef<{ key: string; promise: Promise<void> } | null>(null);
-  const verifiedExecutionsRef = React.useRef<Set<string>>(new Set());
-  const detailInFlightRef = React.useRef<{
-    key: string;
-    promise: Promise<WorkflowDetailDto | null>;
-  } | null>(null);
-
-  React.useEffect(() => {
-    return () => {
-      generationRef.current += 1;
-      activeWorkflowIdRef.current = null;
-      activeExecutionIdRef.current = null;
-      detailRef.current = null;
-    };
-  }, []);
-
-  const clearWorkflowState = React.useCallback(() => {
-    generationRef.current += 1;
-    activeWorkflowIdRef.current = null;
-    activeExecutionIdRef.current = null;
-    detailRef.current = null;
-    imperativeInFlightRef.current = false;
-    executeInFlightRef.current = null;
-    verifyInFlightRef.current = null;
-    verifiedExecutionsRef.current.clear();
-    detailInFlightRef.current = null;
-    setWorkflowId(null);
-    setInterpretation(null);
-    setPlan(null);
-    setDetail(null);
-    setApproval(null);
-    setClarification(null);
-    setVerification(null);
-    setVerificationFailed(false);
-    setRecovery(null);
-    setSelectedStepId(null);
-    setLiveStatus("idle");
-    setError("");
-  }, []);
-
-  const refreshDetail = React.useCallback(async (wfId: string, gen: number) => {
-    const key = `${wfId}:${gen}`;
-    if (detailInFlightRef.current?.key === key) {
-      return detailInFlightRef.current.promise;
-    }
-    const promise = (async () => {
-      try {
-        const nextDetail = await fetchWorkflowDetail(wfId);
-        if (generationRef.current !== gen || activeWorkflowIdRef.current !== wfId) return null;
-        detailRef.current = nextDetail;
-        if (nextDetail.workflow.executionId) {
-          activeExecutionIdRef.current = nextDetail.workflow.executionId;
-        }
-        setDetail(nextDetail);
-        return nextDetail;
-      } catch {
-        return null;
-      } finally {
-        if (detailInFlightRef.current?.key === key) {
-          detailInFlightRef.current = null;
-        }
-      }
-    })();
-    detailInFlightRef.current = { key, promise };
-    return promise;
-  }, []);
-
-  const triggerVerifyOnce = React.useCallback(
-    async (wfId: string, gen: number, executionIdOverride?: string | null) => {
-      if (generationRef.current !== gen || activeWorkflowIdRef.current !== wfId) return;
-      const targetExecId =
-        executionIdOverride ??
-        activeExecutionIdRef.current ??
-        detailRef.current?.workflow.executionId ??
-        null;
-
-      if (detailRef.current && detailRef.current.workflow.id === wfId) {
-        if (detailRef.current.workflow.status === "COMPLETED") return;
-        if (
-          targetExecId &&
-          detailRef.current.workflow.executionId &&
-          detailRef.current.workflow.executionId !== targetExecId
-        ) {
-          return;
-        }
-      }
-
-      const key = `${wfId}:${targetExecId ?? "latest"}:${gen}`;
-      if (verifiedExecutionsRef.current.has(key)) return;
-      if (verifyInFlightRef.current?.key === key) {
-        return verifyInFlightRef.current.promise;
-      }
-
-      const promise = (async () => {
-        setVerificationFailed(false);
-        try {
-          const verified = await verifyWorkflow(
-            wfId,
-            targetExecId ? { executionId: targetExecId } : undefined,
-          );
-          if (generationRef.current !== gen || activeWorkflowIdRef.current !== wfId) return;
-          verifiedExecutionsRef.current.add(key);
-          setVerification(verified);
-          setVerificationFailed(verified.status !== "PASSED");
-          await refreshDetail(wfId, gen);
-        } catch (err) {
-          if (generationRef.current !== gen || activeWorkflowIdRef.current !== wfId) return;
-          setVerificationFailed(true);
-          setError(err instanceof Error ? err.message : "Unable to verify workflow.");
-          await refreshDetail(wfId, gen);
-        } finally {
-          if (verifyInFlightRef.current?.key === key) {
-            verifyInFlightRef.current = null;
-          }
-        }
-      })();
-      verifyInFlightRef.current = { key, promise };
-      return promise;
-    },
-    [refreshDetail],
-  );
-
-  const runExecutionAndFollowup = React.useCallback(
-    async (wfId: string, gen: number) => {
-      const execKey = `${wfId}:${gen}`;
-      if (executeInFlightRef.current === execKey) return;
-      executeInFlightRef.current = execKey;
-      try {
-        const result = await executeWorkflow(wfId);
-        if (generationRef.current !== gen || activeWorkflowIdRef.current !== wfId) return;
-        if (result.executionId) {
-          activeExecutionIdRef.current = result.executionId;
-        }
-        if (result.requiresApproval) {
-          const [approvals] = await Promise.all([fetchApprovals(wfId), refreshDetail(wfId, gen)]);
-          if (generationRef.current !== gen || activeWorkflowIdRef.current !== wfId) return;
-          setApproval(approvals.find((item) => item.status === "PENDING") ?? approvals[0] ?? null);
-        } else if (result.readyForVerification) {
-          await triggerVerifyOnce(wfId, gen, result.executionId);
-        } else {
-          await refreshDetail(wfId, gen);
-        }
-      } finally {
-        if (executeInFlightRef.current === execKey) {
-          executeInFlightRef.current = null;
-        }
-      }
-    },
-    [refreshDetail, triggerVerifyOnce],
-  );
-
-  const submit = async (overrideObjective?: string) => {
-    const targetObjective = (overrideObjective ?? objective).trim();
-    if (overrideObjective !== undefined) {
-      setObjective(overrideObjective);
-    }
-    if (targetObjective.length < 3) {
-      setError("Enter a more descriptive business objective.");
-      return;
-    }
-    clearWorkflowState();
-    const gen = generationRef.current;
-    let createdWfId: string | null = null;
-    imperativeInFlightRef.current = true;
-    setBusy(true);
-    try {
-      const result = await submitIntent(targetObjective);
-      if (generationRef.current !== gen) return;
-      createdWfId = result.workflowId;
-      activeWorkflowIdRef.current = result.workflowId;
-      setWorkflowId(result.workflowId);
-      setLiveStatus("connecting");
-      setInterpretation(result);
-
-      if (result.workflowStatus === "AWAITING_CLARIFICATION") {
-        const list = await fetchClarificationsTyped(result.workflowId);
-        if (generationRef.current !== gen || activeWorkflowIdRef.current !== result.workflowId) {
-          return;
-        }
-        const open = list.find((c) => c.status === "OPEN" || c.status === "PARTIALLY_ANSWERED");
-        setClarification(open ?? list[0] ?? null);
-        await refreshDetail(result.workflowId, gen);
-      } else if (result.planningReady) {
-        const planned = await planWorkflow(result.workflowId);
-        if (generationRef.current !== gen || activeWorkflowIdRef.current !== result.workflowId) {
-          return;
-        }
-        setPlan(planned);
-        if (planned.planningOutcome === "PLANNED") {
-          await runExecutionAndFollowup(result.workflowId, gen);
-        } else {
-          await refreshDetail(result.workflowId, gen);
-        }
-      } else {
-        await refreshDetail(result.workflowId, gen);
-      }
-    } catch (err) {
-      if (generationRef.current !== gen) return;
-      setError(err instanceof Error ? err.message : "Unable to submit the objective.");
-      if (createdWfId && activeWorkflowIdRef.current === createdWfId) {
-        await refreshDetail(createdWfId, gen);
-      }
-    } finally {
-      if (generationRef.current === gen) {
-        imperativeInFlightRef.current = false;
-        setBusy(false);
-      }
-    }
-  };
-
-  const execute = async () => {
-    if (!workflowId) return;
-    const gen = generationRef.current;
-    imperativeInFlightRef.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await runExecutionAndFollowup(workflowId, gen);
-    } catch (err) {
-      if (generationRef.current !== gen) return;
-      setError(err instanceof Error ? err.message : "Unable to execute the workflow.");
-      await refreshDetail(workflowId, gen);
-    } finally {
-      if (generationRef.current === gen) {
-        imperativeInFlightRef.current = false;
-        setBusy(false);
-      }
-    }
-  };
-
-  const handleApprove = async () => {
-    if (!workflowId || !approval) return;
-    const gen = generationRef.current;
-    imperativeInFlightRef.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const decision = await approveWorkflow(workflowId, approval);
-      if (generationRef.current !== gen) return;
-      setApproval(decision.approval);
-      await refreshDetail(workflowId, gen);
-      if (decision.continuedExecution?.executionId) {
-        activeExecutionIdRef.current = decision.continuedExecution.executionId;
-      }
-      if (decision.continuedExecution?.readyForVerification) {
-        await triggerVerifyOnce(workflowId, gen, decision.continuedExecution.executionId);
-      }
-    } catch (err) {
-      if (generationRef.current !== gen) return;
-      setError(err instanceof Error ? err.message : "Unable to approve the operation.");
-    } finally {
-      if (generationRef.current === gen) {
-        imperativeInFlightRef.current = false;
-        setBusy(false);
-      }
-    }
-  };
-
-  const handleReject = async (reason: string) => {
-    if (!workflowId || !approval) return;
-    const gen = generationRef.current;
-    imperativeInFlightRef.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const decision = await rejectWorkflow(workflowId, { ...approval, decisionComment: reason });
-      if (generationRef.current !== gen) return;
-      setApproval(decision.approval);
-      await refreshDetail(workflowId, gen);
-    } catch (err) {
-      if (generationRef.current !== gen) return;
-      setError(err instanceof Error ? err.message : "Unable to reject the operation.");
-    } finally {
-      if (generationRef.current === gen) {
-        imperativeInFlightRef.current = false;
-        setBusy(false);
-      }
-    }
-  };
-
-  const handleClarifySubmit = async (answers: ClarificationAnswerInput[]) => {
-    if (!workflowId || !clarification) return;
-    const gen = generationRef.current;
-    imperativeInFlightRef.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await submitClarification(workflowId, {
-        clarificationId: clarification.id,
-        expectedRevision: clarification.revision,
-        answers,
-        replanOnResolve: true,
-      });
-      if (generationRef.current !== gen) return;
-
-      const updatedClar = res.clarification as WorkflowClarificationDto | undefined;
-      const planningReady = Boolean(res.planningReady);
-      if (
-        updatedClar &&
-        (updatedClar.status === "OPEN" || updatedClar.status === "PARTIALLY_ANSWERED")
-      ) {
-        setClarification(updatedClar);
-      } else {
-        setClarification(null);
-      }
-      if (planningReady || updatedClar?.status === "RESOLVED") {
-        const rawPlan = res.plan as Record<string, unknown> | undefined;
-        let readyToExecute = false;
-        if (rawPlan && Array.isArray(rawPlan.steps)) {
-          setPlan({
-            workflowId,
-            workflowStatus: String(res.workflowStatus ?? "VALIDATING"),
-            planningOutcome: "PLANNED",
-            plan: rawPlan as unknown as PlanWorkflowResponseData["plan"],
-            planHash: (rawPlan.planHash as string | undefined) ?? null,
-            totalPlannedCost: Number(rawPlan.totalCost ?? 0),
-            pendingStepCount: rawPlan.steps.length,
-            requiresHumanApproval: true,
-            autonomousExecutionBlockedByPhase: true,
-            diagnostics: null,
-          });
-          readyToExecute = true;
-        } else {
-          const planned = await planWorkflow(workflowId);
-          if (generationRef.current !== gen) return;
-          setPlan(planned);
-          readyToExecute = planned.planningOutcome === "PLANNED";
-        }
-        if (readyToExecute) {
-          await runExecutionAndFollowup(workflowId, gen);
-        } else {
-          await refreshDetail(workflowId, gen);
-        }
-      } else {
-        await refreshDetail(workflowId, gen);
-      }
-    } catch (err) {
-      if (generationRef.current !== gen) return;
-      setError(err instanceof Error ? err.message : "Unable to submit clarification.");
-      const list = await fetchClarificationsTyped(workflowId).catch(() => []);
-      if (generationRef.current === gen && list.length > 0) {
-        setClarification(
-          list.find((c) => c.status === "OPEN" || c.status === "PARTIALLY_ANSWERED") ?? null,
-        );
-      }
-    } finally {
-      if (generationRef.current === gen) {
-        imperativeInFlightRef.current = false;
-        setBusy(false);
-      }
-    }
-  };
-
-  const handleRecover = async () => {
-    if (!workflowId) return;
-    const gen = generationRef.current;
-    imperativeInFlightRef.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const res = await recoverWorkflow(workflowId);
-      if (generationRef.current !== gen) return;
-      setRecovery(res);
-      await refreshDetail(workflowId, gen);
-      if (res.workflowStatus === "VERIFYING") {
-        await triggerVerifyOnce(workflowId, gen);
-      }
-    } catch (err) {
-      if (generationRef.current !== gen) return;
-      setError(err instanceof Error ? err.message : "Unable to recover workflow.");
-    } finally {
-      if (generationRef.current === gen) {
-        imperativeInFlightRef.current = false;
-        setBusy(false);
-      }
-    }
-  };
-
-  // SSE + Bounded Fallback Polling (IF-081)
-  React.useEffect(() => {
-    if (!workflowId) return;
-    const gen = generationRef.current;
-    let disposed = false;
-    let pollTimer: number | null = null;
-
-    const stopPolling = () => {
-      if (pollTimer !== null) {
-        window.clearInterval(pollTimer);
-        pollTimer = null;
-      }
-    };
-
-    const startPolling = () => {
-      if (disposed || pollTimer !== null) return;
-      setLiveStatus("polling");
-      pollTimer = window.setInterval(() => {
-        if (disposed || generationRef.current !== gen) {
-          stopPolling();
-          return;
-        }
-        void refreshDetail(workflowId, gen).then((next) => {
-          if (next && TERMINAL_STATUSES.has(next.workflow.status)) {
-            stopPolling();
-            setLiveStatus("closed");
-          }
-        });
-      }, 2000);
-    };
-
-    const eventSource = new EventSource(`${API_BASE_URL}/workflows/${workflowId}/events`, {
-      withCredentials: true,
-    });
-
-    eventSource.onopen = () => {
-      if (disposed) return;
-      stopPolling();
-      setLiveStatus("connected");
-    };
-
-    eventSource.addEventListener("workflow.snapshot", () => {
-      if (disposed || generationRef.current !== gen || imperativeInFlightRef.current) return;
-      void refreshDetail(workflowId, gen);
-    });
-
-    eventSource.addEventListener("workflow.state_changed", () => {
-      if (disposed || generationRef.current !== gen || imperativeInFlightRef.current) return;
-      void refreshDetail(workflowId, gen);
-    });
-
-    eventSource.addEventListener("workflow.unauthorized", () => {
-      disposed = true;
-      stopPolling();
-      eventSource.close();
-      if (generationRef.current === gen) {
-        setLiveStatus("closed");
-        setError("Workflow stream authorization ended.");
-      }
-    });
-
-    eventSource.addEventListener("workflow.terminal", () => {
-      if (disposed || generationRef.current !== gen) return;
-      stopPolling();
-      eventSource.close();
-      setLiveStatus("closed");
-      if (
-        !imperativeInFlightRef.current &&
-        !(
-          detailRef.current?.workflow.id === workflowId &&
-          TERMINAL_STATUSES.has(detailRef.current.workflow.status)
-        )
-      ) {
-        void refreshDetail(workflowId, gen);
-      }
-    });
-
-    eventSource.onerror = () => {
-      if (disposed) return;
-      setLiveStatus("reconnecting");
-      startPolling();
-    };
-
-    return () => {
-      disposed = true;
-      stopPolling();
-      eventSource.close();
-    };
-  }, [workflowId, refreshDetail]);
 
   const currentStatus =
     detail?.workflow.status ??
@@ -605,6 +139,11 @@ function IntentWorkspaceContent() {
         output: (ds.outputJson as Record<string, unknown> | null) ?? null,
       })),
     [detailSteps],
+  );
+
+  const hasResultOutput = React.useMemo(
+    () => resultEntries.some((entry) => entry.output !== null),
+    [resultEntries],
   );
 
   return (
@@ -737,7 +276,7 @@ function IntentWorkspaceContent() {
                 onSelectStep={setSelectedStepId}
               />
             </React.Suspense>
-            <ResultRenderer steps={resultEntries} />
+            {hasResultOutput ? <ResultRenderer steps={resultEntries} /> : null}
           </div>
 
           <div className="space-y-4">

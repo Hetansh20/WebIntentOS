@@ -43,6 +43,7 @@ import { useAuth } from "../auth/useAuth";
 import { businessQueryKeys } from "../business/query-keys";
 import { fetchLowStockInventory } from "../inventory/inventory.api";
 import { fetchSalesTrends } from "../sales/sales.api";
+import { DashboardObjectiveComposer } from "../intent/components/DashboardObjectiveComposer";
 import { fetchDashboardSummary } from "./dashboard.api";
 
 export function DashboardOverviewPage() {
@@ -126,6 +127,8 @@ export function DashboardOverviewPage() {
           onRetry={() => void summaryQuery.refetch()}
         />
       ) : null}
+
+      <DashboardObjectiveComposer />
 
       <section
         aria-label="Key business metrics"

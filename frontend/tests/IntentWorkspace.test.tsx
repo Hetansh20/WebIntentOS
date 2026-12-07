@@ -454,4 +454,134 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
       expect(mockFetchWorkflowDetail).not.toHaveBeenCalledWith(wfA);
     });
   });
+
+  it("IF-102A: allows retry when verifyWorkflow resolves with non-passing status (FAILED), and blocks repeat after PASSED", async () => {
+    const wfId = "00000000-0000-4000-8000-00000000102a";
+    const execId = "00000000-0000-4000-8000-00000000e102";
+
+    mockSubmitIntent.mockResolvedValueOnce({
+      workflowId: wfId,
+      workflowStatus: "PLANNING",
+      planningReady: true,
+      intent: { objectiveType: "SALES_COMPARISON", requestedOutputs: ["SALES_PERIOD_COMPARISON"] },
+    });
+    mockPlanWorkflow.mockResolvedValueOnce({
+      workflowId: wfId,
+      workflowStatus: "VALIDATING",
+      planningOutcome: "PLANNED",
+      plan: { steps: [], totalCost: 3 },
+    });
+    mockExecuteWorkflow.mockResolvedValueOnce({
+      workflowId: wfId,
+      executionId: execId,
+      requiresApproval: false,
+      readyForVerification: true,
+    });
+    mockVerifyWorkflow
+      .mockResolvedValueOnce({
+        workflowId: wfId,
+        status: "FAILED",
+        workflowStatus: "VERIFICATION_FAILED",
+        summary: "Oracle mismatch on first attempt",
+      })
+      .mockResolvedValueOnce({
+        workflowId: wfId,
+        status: "PASSED",
+        workflowStatus: "COMPLETED",
+        summary: "Verification passed on retry",
+      });
+
+    mockFetchWorkflowDetail
+      .mockResolvedValueOnce({
+        workflow: { id: wfId, status: "VERIFICATION_FAILED", executionId: execId },
+        steps: [],
+      })
+      .mockResolvedValue({
+        workflow: { id: wfId, status: "COMPLETED", executionId: execId },
+        steps: [],
+      });
+
+    renderWithProviders(<IntentWorkspacePage />);
+    const input = screen.getByLabelText(/natural-language objective/i);
+    fireEvent.change(input, { target: { value: "Verify non-passing retry" } });
+    fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Oracle mismatch on first attempt")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /retry verification/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /retry verification/i }));
+
+    await waitFor(() => {
+      expect(mockVerifyWorkflow).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Verification passed on retry")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /retry verification/i })).not.toBeInTheDocument();
+    });
+  });
+
+  it("IF-103A: flushes suppressed SSE terminal refresh after imperative operation settles with failure", async () => {
+    const wfId = "00000000-0000-4000-8000-00000000103a";
+    const listeners = new Map<string, Array<() => void>>();
+    const OriginalEventSource = globalThis.EventSource;
+
+    class MockEventSource {
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener(type: string, cb: () => void) {
+        const list = listeners.get(type) ?? [];
+        list.push(cb);
+        listeners.set(type, list);
+      }
+      close() {}
+    }
+    globalThis.EventSource = MockEventSource as unknown as typeof EventSource;
+
+    try {
+      let rejectExecute!: (err: Error) => void;
+      mockSubmitIntent.mockResolvedValueOnce({
+        workflowId: wfId,
+        workflowStatus: "PLANNING",
+        planningReady: true,
+        intent: { objectiveType: "SALES_COMPARISON", requestedOutputs: [] },
+      });
+      mockPlanWorkflow.mockResolvedValueOnce({
+        workflowId: wfId,
+        workflowStatus: "VALIDATING",
+        planningOutcome: "PLANNED",
+        plan: { steps: [], totalCost: 3 },
+      });
+      mockExecuteWorkflow.mockImplementationOnce(
+        () =>
+          new Promise((_, rej) => {
+            rejectExecute = rej;
+          }),
+      );
+      mockFetchWorkflowDetail.mockResolvedValue({
+        workflow: { id: wfId, status: "COMPLETED", verificationStatus: "PASSED" },
+        steps: [],
+      });
+
+      renderWithProviders(<IntentWorkspacePage />);
+      const input = screen.getByLabelText(/natural-language objective/i);
+      fireEvent.change(input, { target: { value: "SSE deferred flush test" } });
+      fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
+
+      await waitFor(() => expect(listeners.has("workflow.terminal")).toBe(true));
+
+      mockFetchWorkflowDetail.mockClear();
+      // Fire terminal event while executeWorkflow is still in-flight (imperativeInFlightRef = true)
+      for (const cb of listeners.get("workflow.terminal") ?? []) cb();
+      expect(mockFetchWorkflowDetail).not.toHaveBeenCalled();
+
+      // Now fail executeWorkflow — finally must flush the deferred SSE refresh!
+      rejectExecute(new Error("Transient network drop"));
+
+      await waitFor(() => {
+        expect(mockFetchWorkflowDetail).toHaveBeenCalledWith(wfId);
+      });
+    } finally {
+      globalThis.EventSource = OriginalEventSource;
+    }
+  });
 });

@@ -1060,27 +1060,19 @@ async function main() {
 
       try {
         await rec.performInteraction({
-          type: "NAVIGATION",
-          label: "Open Intent Workspace",
-          control: "/app/intent",
-          perform: async () => {
-            await p.goto(`http://127.0.0.1:${uiPort}/app/intent`, { waitUntil: "networkidle" });
-          },
-        });
-        await rec.performInteraction({
           type: "INPUT",
-          label: "Enter natural-language objective",
-          control: "#intent-objective",
+          label: "Enter dashboard business objective",
+          control: "#dashboard-intent-objective",
           perform: async () => {
-            await p.getByLabel(/natural-language objective/i).fill(objective);
+            await p.getByLabel(/dashboard business objective/i).fill(objective);
           },
         });
         await rec.performInteraction({
           type: "SUBMISSION",
-          label: "Submit intent",
-          control: "button:Submit intent",
+          label: "Run objective",
+          control: "button:Run objective",
           perform: async () => {
-            await p.getByRole("button", { name: /submit intent/i }).click();
+            await p.getByRole("button", { name: /^run objective$/i }).click();
             if (opts.requiresApproval) {
               await p.getByTestId("approval-panel").waitFor({ state: "visible" });
             } else {

@@ -1,7 +1,8 @@
-import { ArrowRight, Compass, Search } from "lucide-react";
+import { ArrowRight, Compass, Search, Send } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../features/auth/useAuth";
+import { useOptionalWorkflowCoordinator } from "../../features/intent/WorkflowCoordinatorContext";
 import { cn } from "../../lib/utils";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -16,6 +17,7 @@ export interface ModuleSearchPaletteProps {
 function ModuleSearchPaletteContent({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const { isAuthenticated, hasAllPermissions } = useAuth();
+  const coordinator = useOptionalWorkflowCoordinator();
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -54,8 +56,22 @@ function ModuleSearchPaletteContent({ onClose }: { onClose: () => void }) {
         ...s.title.toLowerCase().split(" "),
       ],
     }));
-    return [...navItems, ...demoItems];
-  }, [isAuthenticated, hasAllPermissions]);
+    const globalAction =
+      hasAllPermissions(["workflows:create"]) && coordinator
+        ? [
+            {
+              id: "global-intent-composer",
+              to: "/app/intent",
+              label: "Run a business objective",
+              shortDesc: "Open global objective composer (Ctrl+J)",
+              group: "Actions",
+              icon: Send,
+              keywords: ["intent", "objective", "run", "workflow", "global"],
+            },
+          ]
+        : [];
+    return [...globalAction, ...navItems, ...demoItems];
+  }, [isAuthenticated, hasAllPermissions, coordinator]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -71,9 +87,13 @@ function ModuleSearchPaletteContent({ onClose }: { onClose: () => void }) {
 
   const clampedIndex = filtered.length === 0 ? 0 : Math.min(activeIndex, filtered.length - 1);
 
-  const goToItem = (to: string) => {
+  const goToItem = (item: { id: string; to: string }) => {
     onClose();
-    navigate(to);
+    if (item.id === "global-intent-composer" && coordinator) {
+      coordinator.openGlobalComposer();
+      return;
+    }
+    navigate(item.to);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -91,7 +111,7 @@ function ModuleSearchPaletteContent({ onClose }: { onClose: () => void }) {
       event.preventDefault();
       const target = filtered[clampedIndex];
       if (target) {
-        goToItem(target.to);
+        goToItem(target);
       }
     }
   };
@@ -138,7 +158,7 @@ function ModuleSearchPaletteContent({ onClose }: { onClose: () => void }) {
                 role="option"
                 aria-selected={isSelected}
                 onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => goToItem(item.to)}
+                onClick={() => goToItem(item)}
                 className={cn(
                   "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer",
                   isSelected

@@ -1,0 +1,124 @@
+import * as React from "react";
+import { useNavigate } from "react-router-dom";
+import type { PermissionCode } from "@intentflow/shared";
+import { AlertCircle, Send } from "lucide-react";
+import { Button } from "../../../components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
+import { useAuth } from "../../auth/useAuth";
+import { COMMAND_SUGGESTIONS } from "../data/demo-scenarios";
+import { useOptionalWorkflowCoordinator } from "../WorkflowCoordinatorContext";
+
+export function DashboardObjectiveComposer() {
+  const coordinator = useOptionalWorkflowCoordinator();
+  const navigate = useNavigate();
+  const { user, hasAllPermissions } = useAuth();
+  const [draft, setDraft] = React.useState("");
+  const [localError, setLocalError] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
+
+  const checkPermissions = React.useCallback(
+    (perms: readonly PermissionCode[]) =>
+      typeof hasAllPermissions === "function"
+        ? hasAllPermissions(perms)
+        : perms.every((p) => user?.permissions?.includes(p) ?? false),
+    [hasAllPermissions, user],
+  );
+
+  if (!coordinator || !checkPermissions(["workflows:create"])) {
+    return null;
+  }
+
+  const suggestions = COMMAND_SUGGESTIONS.filter((s) => checkPermissions(s.requiredPermissions));
+
+  const handleSubmit = async () => {
+    const trimmed = draft.trim();
+    if (trimmed.length < 3) {
+      setLocalError("Enter a more descriptive business objective.");
+      return;
+    }
+    if (submitting) return;
+    setLocalError("");
+    setSubmitting(true);
+    try {
+      const createdId = await coordinator.submit(trimmed);
+      setDraft("");
+      if (createdId || coordinator.workflowId) {
+        navigate("/app/intent");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Card data-testid="dashboard-intent-composer">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Run a business objective</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="space-y-2">
+          <label
+            htmlFor="dashboard-intent-objective"
+            className="block text-xs font-medium text-[var(--text-secondary)]"
+          >
+            Describe an objective to run directly from the overview using authorized workflows
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+            <textarea
+              id="dashboard-intent-objective"
+              aria-label="Dashboard business objective"
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                if (localError) setLocalError("");
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (!event.shiftKey || event.ctrlKey || event.metaKey)) {
+                  event.preventDefault();
+                  void handleSubmit();
+                }
+              }}
+              rows={2}
+              maxLength={2000}
+              placeholder="Example: Find failed payments above ₹5,000 from the last seven days and generate a CSV report."
+              className="min-h-[60px] flex-1 resize-y rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            />
+            <Button
+              type="button"
+              disabled={submitting || draft.trim().length < 3}
+              onClick={() => void handleSubmit()}
+              className="shrink-0 sm:mt-0.5"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              {submitting ? "Running..." : "Run objective"}
+            </Button>
+          </div>
+          {localError ? (
+            <div role="alert" className="flex items-center gap-1.5 text-xs text-[var(--danger)]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{localError}</span>
+            </div>
+          ) : null}
+        </div>
+
+        {suggestions.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5" aria-label="Example objectives">
+            {suggestions.map((sug) => (
+              <button
+                key={sug.id}
+                type="button"
+                onClick={() => {
+                  setDraft(sug.objective);
+                  setLocalError("");
+                }}
+                className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                {sug.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

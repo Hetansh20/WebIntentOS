@@ -1,25 +1,25 @@
 trialId,scenarioId,scenarioName,method,trialNumber,elapsedMs,interactionCount,navigationCount,passed,verified,recordedAt
-scenario-01:MANUAL:1,scenario-01,Failed Payments Analysis & CSV,MANUAL,1,1380.88,6,1,true,true,2026-12-06T18:49:25.116Z
-scenario-01:INTENT:1,scenario-01,Failed Payments Analysis & CSV,INTENT,1,1875.18,4,1,true,true,2026-12-06T18:49:28.004Z
-scenario-02:MANUAL:1,scenario-02,Low-Stock Restock Draft POs,MANUAL,1,1282.79,6,1,true,true,2026-12-06T18:49:30.306Z
-scenario-02:INTENT:1,scenario-02,Low-Stock Restock Draft POs,INTENT,1,2152.74,4,1,true,true,2026-12-06T18:49:33.478Z
-scenario-03:MANUAL:1,scenario-03,Premium Skincare +10% Price Update,MANUAL,1,1245.62,7,1,true,true,2026-12-06T18:49:35.710Z
-scenario-03:INTENT:1,scenario-03,Premium Skincare +10% Price Update,INTENT,1,1553.38,4,1,true,true,2026-12-06T18:49:38.246Z
-scenario-04:MANUAL:1,scenario-04,Nov vs Oct 2026 Sales Comparison,MANUAL,1,1074.06,2,1,true,true,2026-12-06T18:49:40.364Z
-scenario-04:INTENT:1,scenario-04,Nov vs Oct 2026 Sales Comparison,INTENT,1,1758.20,3,1,true,true,2026-12-06T18:49:43.114Z
-scenario-01:MANUAL:2,scenario-01,Failed Payments Analysis & CSV,MANUAL,2,1180.33,6,1,true,true,2026-12-06T18:49:45.277Z
-scenario-01:INTENT:2,scenario-01,Failed Payments Analysis & CSV,INTENT,2,1850.79,4,1,true,true,2026-12-06T18:49:48.098Z
-scenario-02:MANUAL:2,scenario-02,Low-Stock Restock Draft POs,MANUAL,2,1286.95,6,1,true,true,2026-12-06T18:49:50.382Z
-scenario-02:INTENT:2,scenario-02,Low-Stock Restock Draft POs,INTENT,2,2071.77,4,1,true,true,2026-12-06T18:49:53.466Z
-scenario-03:MANUAL:2,scenario-03,Premium Skincare +10% Price Update,MANUAL,2,1228.12,7,1,true,true,2026-12-06T18:49:55.684Z
-scenario-03:INTENT:2,scenario-03,Premium Skincare +10% Price Update,INTENT,2,1549.88,4,1,true,true,2026-12-06T18:49:58.232Z
-scenario-04:MANUAL:2,scenario-04,Nov vs Oct 2026 Sales Comparison,MANUAL,2,1061.11,2,1,true,true,2026-12-06T18:50:00.304Z
-scenario-04:INTENT:2,scenario-04,Nov vs Oct 2026 Sales Comparison,INTENT,2,1756.27,3,1,true,true,2026-12-06T18:50:03.052Z
-scenario-01:MANUAL:3,scenario-01,Failed Payments Analysis & CSV,MANUAL,3,1195.04,6,1,true,true,2026-12-06T18:50:05.236Z
-scenario-01:INTENT:3,scenario-01,Failed Payments Analysis & CSV,INTENT,3,1825.31,4,1,true,true,2026-12-06T18:50:08.039Z
-scenario-02:MANUAL:3,scenario-02,Low-Stock Restock Draft POs,MANUAL,3,1168.42,6,1,true,true,2026-12-06T18:50:10.199Z
-scenario-02:INTENT:3,scenario-02,Low-Stock Restock Draft POs,INTENT,3,2063.17,4,1,true,true,2026-12-06T18:50:13.255Z
-scenario-03:MANUAL:3,scenario-03,Premium Skincare +10% Price Update,MANUAL,3,1240.37,7,1,true,true,2026-12-06T18:50:15.477Z
-scenario-03:INTENT:3,scenario-03,Premium Skincare +10% Price Update,INTENT,3,1476.67,4,1,true,true,2026-12-06T18:50:17.960Z
-scenario-04:MANUAL:3,scenario-04,Nov vs Oct 2026 Sales Comparison,MANUAL,3,1042.53,2,1,true,true,2026-12-06T18:50:19.991Z
-scenario-04:INTENT:3,scenario-04,Nov vs Oct 2026 Sales Comparison,INTENT,3,1755.54,3,1,true,true,2026-12-06T18:50:22.722Z
+scenario-01:MANUAL:1,scenario-01,Failed Payments Analysis & CSV,MANUAL,1,1348.24,6,1,true,true,2026-12-07T04:48:24.146Z
+scenario-01:INTENT:1,scenario-01,Failed Payments Analysis & CSV,INTENT,1,1565.70,3,0,true,true,2026-12-07T04:48:26.741Z
+scenario-02:MANUAL:1,scenario-02,Low-Stock Restock Draft POs,MANUAL,1,1274.07,6,1,true,true,2026-12-07T04:48:29.038Z
+scenario-02:INTENT:1,scenario-02,Low-Stock Restock Draft POs,INTENT,1,1192.61,3,0,true,true,2026-12-07T04:48:31.221Z
+scenario-03:MANUAL:1,scenario-03,Premium Skincare +10% Price Update,MANUAL,1,1225.80,7,1,true,true,2026-12-07T04:48:33.432Z
+scenario-03:INTENT:1,scenario-03,Premium Skincare +10% Price Update,INTENT,1,1107.30,3,0,true,true,2026-12-07T04:48:35.523Z
+scenario-04:MANUAL:1,scenario-04,Nov vs Oct 2026 Sales Comparison,MANUAL,1,1056.09,2,1,true,true,2026-12-07T04:48:37.582Z
+scenario-04:INTENT:1,scenario-04,Nov vs Oct 2026 Sales Comparison,INTENT,1,860.40,2,0,true,true,2026-12-07T04:48:39.425Z
+scenario-01:MANUAL:2,scenario-01,Failed Payments Analysis & CSV,MANUAL,2,1158.53,6,1,true,true,2026-12-07T04:48:41.560Z
+scenario-01:INTENT:2,scenario-01,Failed Payments Analysis & CSV,INTENT,2,959.51,3,0,true,true,2026-12-07T04:48:43.516Z
+scenario-02:MANUAL:2,scenario-02,Low-Stock Restock Draft POs,MANUAL,2,1156.57,6,1,true,true,2026-12-07T04:48:45.671Z
+scenario-02:INTENT:2,scenario-02,Low-Stock Restock Draft POs,INTENT,2,1154.91,3,0,true,true,2026-12-07T04:48:47.819Z
+scenario-03:MANUAL:2,scenario-03,Premium Skincare +10% Price Update,MANUAL,2,1224.57,7,1,true,true,2026-12-07T04:48:50.042Z
+scenario-03:INTENT:2,scenario-03,Premium Skincare +10% Price Update,INTENT,2,1084.98,3,0,true,true,2026-12-07T04:48:52.136Z
+scenario-04:MANUAL:2,scenario-04,Nov vs Oct 2026 Sales Comparison,MANUAL,2,1065.29,2,1,true,true,2026-12-07T04:48:54.207Z
+scenario-04:INTENT:2,scenario-04,Nov vs Oct 2026 Sales Comparison,INTENT,2,864.04,2,0,true,true,2026-12-07T04:48:56.051Z
+scenario-01:MANUAL:3,scenario-01,Failed Payments Analysis & CSV,MANUAL,3,1175.90,6,1,true,true,2026-12-07T04:48:58.192Z
+scenario-01:INTENT:3,scenario-01,Failed Payments Analysis & CSV,INTENT,3,934.20,3,0,true,true,2026-12-07T04:49:00.111Z
+scenario-02:MANUAL:3,scenario-02,Low-Stock Restock Draft POs,MANUAL,3,1176.67,6,1,true,true,2026-12-07T04:49:02.274Z
+scenario-02:INTENT:3,scenario-02,Low-Stock Restock Draft POs,INTENT,3,1149.80,3,0,true,true,2026-12-07T04:49:04.414Z
+scenario-03:MANUAL:3,scenario-03,Premium Skincare +10% Price Update,MANUAL,3,1235.77,7,1,true,true,2026-12-07T04:49:06.629Z
+scenario-03:INTENT:3,scenario-03,Premium Skincare +10% Price Update,INTENT,3,1165.03,3,0,true,true,2026-12-07T04:49:08.775Z
+scenario-04:MANUAL:3,scenario-04,Nov vs Oct 2026 Sales Comparison,MANUAL,3,1061.52,2,1,true,true,2026-12-07T04:49:10.825Z
+scenario-04:INTENT:3,scenario-04,Nov vs Oct 2026 Sales Comparison,INTENT,3,878.15,2,0,true,true,2026-12-07T04:49:12.699Z

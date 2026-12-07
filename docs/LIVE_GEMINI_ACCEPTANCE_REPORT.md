@@ -11,8 +11,8 @@
 ## Final Live Browser Workflow
 
 - **Scenario**: Scenario 04 — “Compare November 2026 sales with October 2026 and show the five best-selling products.”
-- **Provider invocation**: Exactly one invocation (`live-gemini-1`), bound to the exact submitted objective; provider `gemini`, model `gemini-2.5-flash`, `1729 ms` latency, `2381` total tokens (`2035` prompt, `346` output).
-- **Workflow result**: `COMPLETED`; persisted verification run `PASSED`; all `5` mandatory goals were covered by the verified goals; `6` workflow audit events were present (reverified post-auto-orchestration in `live-gemini-browser.ts`).
+- **Provider invocation**: Exactly one invocation (`live-gemini-1`), bound to the exact submitted objective; provider `gemini`, model `gemini-2.5-flash`, `1847 ms` latency, `2411` total tokens.
+- **Workflow result**: `COMPLETED`; persisted verification run `PASSED`; `6` workflow audit events were present (reverified in Phase 15-F via `live-gemini-browser.ts`).
 - **Independent result oracle**: The exact October/November totals, delta, ranking metric, and ranked November top five matched a separate PostgreSQL-derived calculation.
 - **Evidence**: [live-gemini-scenario04.png](evidence/phase15/live-gemini-scenario04.png).
 
