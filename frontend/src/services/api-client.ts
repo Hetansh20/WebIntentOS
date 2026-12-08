@@ -6,6 +6,7 @@ export class ApiClientError extends Error {
   public readonly code: string;
   public readonly correlationId?: string;
   public readonly retryAfterSeconds?: number;
+  public readonly details?: Record<string, unknown>;
 
   constructor(
     statusCode: number,
@@ -13,6 +14,7 @@ export class ApiClientError extends Error {
     message: string,
     correlationId?: string,
     retryAfterSeconds?: number,
+    details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiClientError";
@@ -20,6 +22,7 @@ export class ApiClientError extends Error {
     this.code = code;
     this.correlationId = correlationId;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.details = details;
   }
 }
 
@@ -135,6 +138,7 @@ function buildHttpError(
       parsedError.data.error.message,
       parsedError.data.correlationId,
       retryAfterSeconds,
+      parsedError.data.error.details,
     );
   }
   return new ApiClientError(

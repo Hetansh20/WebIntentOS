@@ -226,11 +226,15 @@ export class IntentsService {
           workflowId: workflow.id,
           code: mapped.code,
           classification: mapped.classification,
+          ...(mapped.details ?? {}),
         },
         "Intent interpretation failed",
       );
 
-      throw new AppError(mapped.statusCode, mapped.code, mapped.message, mapped.details);
+      throw new AppError(mapped.statusCode, mapped.code, mapped.message, {
+        workflowId: workflow.id,
+        ...(mapped.details ?? {}),
+      });
     }
   }
 }

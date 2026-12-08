@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { PermissionCode } from "@intentflow/shared";
 import { AlertCircle, CheckCircle2, Play, RotateCcw, Send } from "lucide-react";
 import { Button } from "../../../components/ui/button";
@@ -60,6 +60,7 @@ function IntentWorkspaceView({ coordinator }: { coordinator: WorkflowCoordinator
     setSelectedStepId,
     liveStatus,
     error,
+    errorInfo,
     busy,
     generationRef,
     activeExecutionIdRef,
@@ -203,9 +204,29 @@ function IntentWorkspaceView({ coordinator }: { coordinator: WorkflowCoordinator
             )}
           </div>
           {error ? (
-            <div role="alert" className="mt-3 flex items-center gap-2 text-sm text-[var(--danger)]">
-              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{error}</span>
+            <div
+              role="alert"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--danger)]"
+            >
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{error}</span>
+                </div>
+                {errorInfo?.correlationId ? (
+                  <div className="font-mono text-xs text-[var(--text-secondary)]">
+                    Correlation ID: {errorInfo.correlationId}
+                  </div>
+                ) : null}
+              </div>
+              {errorInfo?.workflowId ? (
+                <Link
+                  to={`/app/workflows/${errorInfo.workflowId}`}
+                  className="rounded border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                >
+                  View failed workflow
+                </Link>
+              ) : null}
             </div>
           ) : null}
         </CardContent>

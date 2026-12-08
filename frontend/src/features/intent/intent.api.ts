@@ -32,6 +32,7 @@ export async function submitIntent(objective: string): Promise<InterpretIntentDa
   const response = await mutateJsonAndValidate(`${API_BASE_URL}/intents`, intentResponseSchema, {
     method: "POST",
     body: { objective },
+    timeoutMs: 45_000,
   });
   return response.data.data;
 }

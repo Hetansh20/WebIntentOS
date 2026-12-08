@@ -260,8 +260,8 @@ describe("Gemini request boundaries", () => {
     await expect(
       gemini.interpret(req, { ...opts, signal: AbortSignal.abort(), onProviderCall: dispatched }),
     ).rejects.toMatchObject({ statusCode: 504 });
-    expect(sdk).toHaveBeenCalledTimes(2);
-    expect(dispatched).toHaveBeenCalledTimes(2);
+    expect(sdk).toHaveBeenCalledTimes(3);
+    expect(dispatched).toHaveBeenCalledTimes(3);
   });
   it.each([
     ["retry-after", "1"],
@@ -285,7 +285,7 @@ describe("Gemini request boundaries", () => {
           throw new Error("Expected the provider request to fail.");
         },
         (error: unknown) => {
-          expect(error).toMatchObject({ statusCode: 503 });
+          expect(error).toMatchObject({ statusCode: 502 });
         },
       );
 

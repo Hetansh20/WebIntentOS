@@ -8,8 +8,10 @@ import { ClarificationPanel } from "../src/features/intent/components/Clarificat
 import { ResultRenderer } from "../src/features/intent/components/ResultRenderer";
 import { WorkflowGraphPanel } from "../src/features/intent/components/WorkflowGraphPanel";
 import { IntentWorkspacePage } from "../src/features/intent/pages/IntentWorkspacePage";
+import { DashboardObjectiveComposer } from "../src/features/intent/components/DashboardObjectiveComposer";
 import { WorkflowCoordinatorProvider } from "../src/features/intent/WorkflowCoordinatorContext";
 import { useOptionalWorkflowCoordinator } from "../src/features/intent/useWorkflowCoordinator";
+import { ApiClientError } from "../src/services/api-client";
 
 const mockAuthState = {
   user: {
@@ -17,7 +19,13 @@ const mockAuthState = {
     name: "Admin User",
     email: "admin@intentflow.demo",
     role: "ADMIN" as const,
-    permissions: ["intents:submit", "workflows:read_all", "payments:read", "reports:generate"],
+    permissions: [
+      "workflows:create",
+      "intents:submit",
+      "workflows:read_all",
+      "payments:read",
+      "reports:generate",
+    ],
   },
   hasPermission: () => true,
 };
@@ -858,5 +866,44 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
     } finally {
       globalThis.EventSource = OriginalEventSource;
     }
+  });
+
+  it("IF-125: preserves objective and displays error, correlation ID, failed workflow link, and retry on DashboardObjectiveComposer failure", async () => {
+    mockSubmitIntent.mockRejectedValueOnce(
+      new ApiClientError(
+        503,
+        "AI_PROVIDER_UNAVAILABLE",
+        "AI provider is temporarily overloaded. Please retry shortly.",
+        "corr-fail-125",
+        undefined,
+        { workflowId: "00000000-0000-4000-8000-00000000f125" },
+      ),
+    );
+
+    renderWithProviders(
+      <WorkflowCoordinatorProvider>
+        <DashboardObjectiveComposer />
+      </WorkflowCoordinatorProvider>,
+    );
+
+    const textarea = screen.getByLabelText(/dashboard business objective/i);
+    fireEvent.change(textarea, { target: { value: "Compare November 2026 sales with October" } });
+    fireEvent.click(screen.getByRole("button", { name: /run objective/i }));
+
+    await waitFor(() => {
+      const alert = screen.getByTestId("dashboard-composer-error");
+      expect(alert).toHaveTextContent(/temporarily overloaded/i);
+      expect(alert).toHaveTextContent("corr-fail-125");
+      expect(screen.getByRole("link", { name: /view failed workflow/i })).toHaveAttribute(
+        "href",
+        "/app/workflows/00000000-0000-4000-8000-00000000f125",
+      );
+      expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    });
+
+    // Submitted objective text must be preserved on failure
+    expect((textarea as HTMLTextAreaElement).value).toBe(
+      "Compare November 2026 sales with October",
+    );
   });
 });

@@ -127,10 +127,10 @@ const aiEnvSchema = z
     AI_PROVIDER: z.enum(["gemini"]).default("gemini"),
     GEMINI_API_KEY: z.string().optional(),
     GEMINI_MODEL: z.string().trim().min(1).default("gemini-2.5-flash"),
-    AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(20_000),
+    AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(30_000),
     AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(8_192).default(2_048),
     AI_MAX_INPUT_CHARS: z.coerce.number().int().min(100).max(5_000).default(2_000),
-    AI_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
+    AI_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(2),
     AI_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1_000).default(20),
     AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
   })

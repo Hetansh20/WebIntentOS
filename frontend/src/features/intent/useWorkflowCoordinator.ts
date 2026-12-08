@@ -9,7 +9,7 @@ import type {
   WorkflowRecoveryResponseDto,
   WorkflowVerificationRunDto,
 } from "@intentflow/shared";
-import { API_BASE_URL } from "../../services/api-client";
+import { API_BASE_URL, ApiClientError } from "../../services/api-client";
 import { fetchWorkflowDetail } from "../workflows/workflow.api";
 import {
   approveWorkflow,
@@ -31,6 +31,12 @@ const VERIFIABLE_BACKEND_STATUSES = new Set(["VERIFYING", "EXECUTED", "VERIFICAT
 export type LiveChannelStatus =
   "idle" | "connecting" | "connected" | "reconnecting" | "polling" | "closed";
 
+export interface WorkflowErrorInfo {
+  message: string;
+  correlationId?: string;
+  workflowId?: string | null;
+}
+
 export interface WorkflowCoordinatorState {
   objective: string;
   setObjective: React.Dispatch<React.SetStateAction<string>>;
@@ -47,6 +53,8 @@ export interface WorkflowCoordinatorState {
   setSelectedStepId: React.Dispatch<React.SetStateAction<string | null>>;
   liveStatus: LiveChannelStatus;
   error: string;
+  errorInfo: WorkflowErrorInfo | null;
+  clearError: () => void;
   busy: boolean;
   hasPendingHumanDecision: boolean;
   generationRef: React.MutableRefObject<number>;
@@ -86,6 +94,7 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
   const [selectedStepId, setSelectedStepId] = React.useState<string | null>(null);
   const [liveStatus, setLiveStatus] = React.useState<LiveChannelStatus>("idle");
   const [error, setError] = React.useState("");
+  const [errorInfo, setErrorInfo] = React.useState<WorkflowErrorInfo | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [globalComposerOpen, setGlobalComposerOpen] = React.useState(false);
 
@@ -174,6 +183,12 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
     setSelectedStepId(null);
     setLiveStatus("idle");
     setError("");
+    setErrorInfo(null);
+  }, []);
+
+  const clearError = React.useCallback(() => {
+    setError("");
+    setErrorInfo(null);
   }, []);
 
   const refreshDetail = React.useCallback(async (wfId: string, gen: number) => {
@@ -434,7 +449,19 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
         return createdWfId;
       } catch (err) {
         if (generationRef.current !== gen) return null;
-        setError(err instanceof Error ? err.message : "Unable to submit the objective.");
+        const message = err instanceof Error ? err.message : "Unable to submit the objective.";
+        const correlationId = err instanceof ApiClientError ? err.correlationId : undefined;
+        const failedWorkflowId =
+          createdWfId ??
+          (err instanceof ApiClientError && typeof err.details?.workflowId === "string"
+            ? err.details.workflowId
+            : null);
+        setError(message);
+        setErrorInfo({
+          message,
+          ...(correlationId ? { correlationId } : {}),
+          ...(failedWorkflowId ? { workflowId: failedWorkflowId } : {}),
+        });
         if (createdWfId && activeWorkflowIdRef.current === createdWfId) {
           await refreshDetail(createdWfId, gen);
         }
@@ -757,6 +784,8 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
     setSelectedStepId,
     liveStatus,
     error,
+    errorInfo,
+    clearError,
     busy,
     hasPendingHumanDecision,
     generationRef,

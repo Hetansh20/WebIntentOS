@@ -137,6 +137,8 @@ export class IntentEngine {
         maxOutputTokens: this.aiConfig.aiMaxOutputTokens,
         maxRetries: this.aiConfig.aiMaxRetries,
         signal: resolvedCtx.signal,
+        correlationId: resolvedCtx.correlationId,
+        workflowId: params.workflowId,
       },
     );
 

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { PermissionCode } from "@intentflow/shared";
 import { AlertCircle, Send } from "lucide-react";
 import { Button } from "../../../components/ui/button";
@@ -43,6 +43,7 @@ export function DashboardObjectiveComposer() {
       return;
     }
     setLocalError("");
+    coordinator.clearError();
     setSubmitting(true);
     try {
       const createdId = await coordinator.submit(trimmed, {
@@ -52,8 +53,6 @@ export function DashboardObjectiveComposer() {
         setDraft("");
         setConfirmReplaceActive(false);
         navigate("/app/intent");
-      } else if (coordinator.error) {
-        setLocalError(coordinator.error);
       }
     } finally {
       setSubmitting(false);
@@ -134,10 +133,44 @@ export function DashboardObjectiveComposer() {
               </div>
             </div>
           ) : null}
-          {localError ? (
-            <div role="alert" className="flex items-center gap-1.5 text-xs text-[var(--danger)]">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{localError}</span>
+          {localError || coordinator.errorInfo ? (
+            <div
+              role="alert"
+              data-testid="dashboard-composer-error"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--danger)]"
+            >
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 font-medium">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{localError || coordinator.errorInfo?.message}</span>
+                </div>
+                {coordinator.errorInfo?.correlationId ? (
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                    Correlation ID: {coordinator.errorInfo.correlationId}
+                  </div>
+                ) : null}
+              </div>
+              <div className="flex items-center gap-2">
+                {coordinator.errorInfo?.workflowId ? (
+                  <Link
+                    to={`/app/workflows/${coordinator.errorInfo.workflowId}`}
+                    className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  >
+                    View failed workflow
+                  </Link>
+                ) : null}
+                {draft.trim().length >= 3 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={submitting || coordinator.busy}
+                    onClick={() => void handleSubmit()}
+                  >
+                    Retry
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </div>

@@ -5,6 +5,39 @@ import {
   type ProviderIntentOutput,
 } from "@intentflow/shared";
 
+export type ProviderErrorCategory =
+  | "INVALID_API_KEY"
+  | "AUTHENTICATION_FAILED"
+  | "PERMISSION_DENIED"
+  | "INVALID_MODEL"
+  | "INVALID_SCHEMA"
+  | "INVALID_REQUEST"
+  | "RATE_LIMITED"
+  | "QUOTA_EXHAUSTED"
+  | "PROVIDER_OVERLOAD"
+  | "NETWORK_FAILURE"
+  | "TIMEOUT"
+  | "OUTPUT_INVALID"
+  | "SAFETY_BLOCKED"
+  | "CONCURRENCY_LIMIT"
+  | "UNKNOWN_PROVIDER_FAILURE";
+
+export interface ProviderAttemptDiagnostic {
+  readonly provider: string;
+  readonly requestedModel: string;
+  readonly actualModel?: string;
+  readonly upstreamStatus?: number;
+  readonly errorCategory?: ProviderErrorCategory;
+  readonly retryable?: boolean;
+  readonly attempt: number;
+  readonly maxAttempts: number;
+  readonly elapsedMs: number;
+  readonly timeoutMs: number;
+  readonly correlationId?: string;
+  readonly workflowId?: string;
+  readonly providerRequestId?: string;
+}
+
 export interface IntentProviderRequest {
   readonly systemInstruction: string;
   readonly userObjective: string;
@@ -16,12 +49,18 @@ export interface IntentProviderOptions {
   readonly maxOutputTokens: number;
   readonly maxRetries: number;
   readonly signal?: AbortSignal;
+  readonly correlationId?: string;
+  readonly workflowId?: string;
   readonly onProviderCall?: () => void;
+  readonly onDiagnostic?: (diagnostic: ProviderAttemptDiagnostic) => void;
 }
 
 export interface IntentProviderResult {
   readonly providerId: string;
   readonly modelId: string;
+  readonly actualModelId?: string;
+  readonly attemptCount?: number;
+  readonly providerRequestId?: string;
   readonly rawText: string;
   readonly parsed: ProviderIntentOutput;
   readonly finishReason?: string;
