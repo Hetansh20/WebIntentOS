@@ -1,0 +1,25 @@
+warning: in the working copy of 'vercel.json', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/vercel.json b/vercel.json[m
+[1mindex 21eea0d..ee1f052 100644[m
+[1m--- a/vercel.json[m
+[1m+++ b/vercel.json[m
+[36m@@ -1,4 +1,4 @@[m
+[31m-{[m
+[32m+[m[32m﻿{[m
+   "$schema": "https://openapi.vercel.sh/vercel.json",[m
+   "buildCommand": "npm run build --workspace=@intentflow/shared && npm run build --workspace=@intentflow/frontend",[m
+   "outputDirectory": "frontend/dist",[m
+[36m@@ -15,7 +15,7 @@[m
+   "rewrites": [[m
+     {[m
+       "source": "/api/(.*)",[m
+[31m-      "destination": "https://api.intentflow.example.com/api/$1"[m
+[32m+[m[32m      "destination": "https://intentflow-backend-www1.onrender.com/api/$1"[m
+     },[m
+     {[m
+       "source": "/(.*)",[m
+[36m@@ -23,3 +23,4 @@[m
+     }[m
+   ][m
+ }[m
+[41m+[m
