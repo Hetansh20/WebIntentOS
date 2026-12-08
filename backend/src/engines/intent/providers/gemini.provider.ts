@@ -8,6 +8,7 @@ import type {
   IntentProviderResult,
   ProviderAttemptDiagnostic,
   ProviderErrorCategory,
+  RejectedProviderParameter,
 } from "./intent-provider.js";
 
 const BASE_RETRY_DELAY_MS = 300;
@@ -160,6 +161,7 @@ export class GeminiIntentProvider implements IntentProvider {
   private classifyAndMapError(err: unknown): {
     error: IntentEngineError;
     category: ProviderErrorCategory;
+    rejectedParameter?: RejectedProviderParameter;
     upstreamStatus?: number;
     providerRequestId?: string;
   } {
@@ -257,6 +259,42 @@ export class GeminiIntentProvider implements IntentProvider {
       };
     }
 
+    if (upstreamStatus === 400) {
+      const isSchema = /schema|response_schema|responseJsonSchema|additionalProperties/i.test(
+        message,
+      );
+      const isThinking = /thinking|thinkingConfig|thinking_budget|thinkingBudget/i.test(message);
+      const isSystemInstruction =
+        /system_instruction|systemInstruction|developer instruction/i.test(message);
+      const isRegion = /location|region|country/i.test(message);
+      const rejectedParameter: RejectedProviderParameter = isSchema
+        ? "responseJsonSchema"
+        : isThinking
+          ? "thinkingConfig"
+          : isSystemInstruction
+            ? "systemInstruction"
+            : isRegion
+              ? "region"
+              : "unknown";
+      const category: ProviderErrorCategory = isSchema ? "INVALID_SCHEMA" : "INVALID_REQUEST";
+      return {
+        category,
+        rejectedParameter,
+        upstreamStatus,
+        providerRequestId,
+        error: new IntentEngineError({
+          statusCode: 502,
+          code: INTENT_ERROR_CODES.AI_RESPONSE_INVALID,
+          message: isSchema
+            ? "AI structured output schema was rejected by the provider."
+            : "AI provider rejected the interpretation request.",
+          classification: "PERMANENT",
+          retryable: false,
+          details: { errorCategory: category, rejectedParameter, upstreamStatus },
+        }),
+      };
+    }
+
     if (
       upstreamStatus === 404 ||
       (/model/i.test(message) && /not found|unsupported|not supported|deprecated/i.test(message))
@@ -273,28 +311,6 @@ export class GeminiIntentProvider implements IntentProvider {
           classification: "CONFIGURATION",
           retryable: false,
           details: { errorCategory: category, ...(upstreamStatus ? { upstreamStatus } : {}) },
-        }),
-      };
-    }
-
-    if (upstreamStatus === 400) {
-      const isSchema = /schema|response_schema|responseJsonSchema|additionalProperties/i.test(
-        message,
-      );
-      const category: ProviderErrorCategory = isSchema ? "INVALID_SCHEMA" : "INVALID_REQUEST";
-      return {
-        category,
-        upstreamStatus,
-        providerRequestId,
-        error: new IntentEngineError({
-          statusCode: 502,
-          code: INTENT_ERROR_CODES.AI_RESPONSE_INVALID,
-          message: isSchema
-            ? "AI structured output schema was rejected by the provider."
-            : "AI provider rejected the interpretation request.",
-          classification: "PERMANENT",
-          retryable: false,
-          details: { errorCategory: category, upstreamStatus },
         }),
       };
     }
@@ -477,9 +493,6 @@ export class GeminiIntentProvider implements IntentProvider {
             responseJsonSchema: request.responseJsonSchema,
             temperature: 0,
             maxOutputTokens: options.maxOutputTokens,
-            ...(this.modelId.startsWith("gemini-2.5-")
-              ? { thinkingConfig: { thinkingBudget: 0 } }
-              : {}),
             abortSignal: controller.signal,
           },
         });
@@ -623,6 +636,9 @@ export class GeminiIntentProvider implements IntentProvider {
         this.emitDiagnostic(options, {
           upstreamStatus: classified.upstreamStatus,
           errorCategory: classified.category,
+          ...(classified.rejectedParameter
+            ? { rejectedParameter: classified.rejectedParameter }
+            : {}),
           retryable: classified.error.retryable,
           attempt,
           maxAttempts,

@@ -77,11 +77,11 @@ describe("Phase 16-C GeminiIntentProvider Diagnostics, Retries & Compatibility (
     expect(diagnostics[0]?.errorCategory).toBe("PROVIDER_OVERLOAD");
     expect(diagnostics[0]?.retryable).toBe(true);
     expect(diagnostics[2]?.upstreamStatus).toBe(200);
-    // Verify thinkingBudget: 0 is passed for gemini-2.5-*
+    // Verify thinkingConfig is not automatically injected (provider-default thinking)
     const callArg = spy.mock.calls[0]?.[0] as {
       config?: { thinkingConfig?: { thinkingBudget?: number } };
     };
-    expect(callArg?.config?.thinkingConfig?.thinkingBudget).toBe(0);
+    expect(callArg?.config?.thinkingConfig).toBeUndefined();
   });
 
   it("exhausts bounded 3 attempts on persistent 503 and exposes structured diagnostics", async () => {
@@ -138,6 +138,14 @@ describe("Phase 16-C GeminiIntentProvider Diagnostics, Retries & Compatibility (
       }),
       expectedCode: INTENT_ERROR_CODES.AI_RESPONSE_INVALID,
       expectedCategory: "INVALID_SCHEMA",
+    },
+    {
+      label: "400 rejected thinkingConfig",
+      err: Object.assign(new Error("thinkingBudget is not supported by this model"), {
+        status: 400,
+      }),
+      expectedCode: INTENT_ERROR_CODES.AI_RESPONSE_INVALID,
+      expectedCategory: "INVALID_REQUEST",
     },
     {
       label: "429 quota exhausted",

@@ -22,12 +22,16 @@ export type ProviderErrorCategory =
   | "CONCURRENCY_LIMIT"
   | "UNKNOWN_PROVIDER_FAILURE";
 
+export type RejectedProviderParameter =
+  "thinkingConfig" | "responseJsonSchema" | "systemInstruction" | "region" | "unknown";
+
 export interface ProviderAttemptDiagnostic {
   readonly provider: string;
   readonly requestedModel: string;
   readonly actualModel?: string;
   readonly upstreamStatus?: number;
   readonly errorCategory?: ProviderErrorCategory;
+  readonly rejectedParameter?: RejectedProviderParameter;
   readonly retryable?: boolean;
   readonly attempt: number;
   readonly maxAttempts: number;
