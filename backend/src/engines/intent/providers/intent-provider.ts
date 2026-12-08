@@ -25,6 +25,13 @@ export type ProviderErrorCategory =
 export type RejectedProviderParameter =
   "thinkingConfig" | "responseJsonSchema" | "systemInstruction" | "region" | "unknown";
 
+export type RejectedProviderParameter =
+  | "thinkingConfig"
+  | "responseJsonSchema"
+  | "systemInstruction"
+  | "region"
+  | "unknown";
+
 export interface ProviderAttemptDiagnostic {
   readonly provider: string;
   readonly requestedModel: string;
