@@ -1,4 +1,4 @@
-{
+﻿{
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build --workspace=@intentflow/shared && npm run build --workspace=@intentflow/frontend",
   "outputDirectory": "frontend/dist",
@@ -15,7 +15,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://api.intentflow.example.com/api/$1"
+      "destination": "https://intentflow-backend-www1.onrender.com/api/$1"
     },
     {
       "source": "/(.*)",
@@ -23,3 +23,4 @@
     }
   ]
 }
+
