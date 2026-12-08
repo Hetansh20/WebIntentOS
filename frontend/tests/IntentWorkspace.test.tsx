@@ -479,7 +479,9 @@ describe("Phase 13-V Intent Workspace Components & Isolation (IF-081..IF-087)", 
 
     mockFetchWorkflowDetail.mockClear();
 
-    fireEvent.change(input, { target: { value: "Second objective" } });
+    fireEvent.click(screen.getByRole("button", { name: /new objective/i }));
+    const nextInput = screen.getByLabelText(/natural-language objective/i);
+    fireEvent.change(nextInput, { target: { value: "Second objective" } });
     fireEvent.click(screen.getByRole("button", { name: /submit intent/i }));
 
     await waitFor(() => {

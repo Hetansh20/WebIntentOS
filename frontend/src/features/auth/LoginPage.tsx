@@ -5,13 +5,7 @@ import { useForm } from "react-hook-form";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../components/ui/card";
+import { Card, CardContent } from "../../components/ui/card";
 import { ApiClientError } from "../../services/api-client";
 import { loginRequestSchema, type LoginRequest } from "./auth.schemas";
 import { sanitizeRedirectTarget } from "./redirect.utils";
@@ -112,26 +106,22 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
-      <div className="w-full max-w-md space-y-6">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--background)] px-4 py-12 text-[var(--text-primary)]">
+      <div className="w-full max-w-[400px] space-y-6">
         <div className="flex flex-col items-center space-y-2 text-center">
-          <div className="flex h-10 w-10 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]">
             <ShieldCheck className="h-5 w-5" aria-hidden="true" />
           </div>
-          <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-            IntentFlow
+          <h1 className="text-[26px] leading-[1.2] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+            Sign in to IntentFlow
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-[14px] text-[var(--text-secondary)]">
             From human intent to verified action.
           </p>
         </div>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle>Sign in to Workspace</CardTitle>
-            <CardDescription>Enter your work email and password to continue.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
+        <Card className="rounded-xl border-[var(--border)] shadow-sm">
+          <CardContent className="space-y-5 pt-6">
             {submitError ? (
               <Alert variant="error" role="alert">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

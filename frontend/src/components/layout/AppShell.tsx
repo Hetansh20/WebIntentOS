@@ -54,14 +54,7 @@ function AppShellInner({ children }: { children?: React.ReactNode }) {
         Skip to main content
       </a>
 
-      <Header
-        mobileMenuOpen={mobileMenuOpen}
-        onOpenMobileMenu={() => setMobileMenuOpen(true)}
-        onOpenSearchPalette={() => setPaletteOpen(true)}
-        onOpenGlobalComposer={() => coordinator?.openGlobalComposer()}
-      />
-
-      <div className="flex w-full">
+      <div className="flex min-h-screen w-full">
         <Sidebar
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
@@ -69,9 +62,18 @@ function AppShellInner({ children }: { children?: React.ReactNode }) {
           onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
-        <main id="main-content" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-7xl">{children ?? <Outlet />}</div>
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Header
+            mobileMenuOpen={mobileMenuOpen}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+            onOpenSearchPalette={() => setPaletteOpen(true)}
+            onOpenGlobalComposer={() => coordinator?.openGlobalComposer()}
+          />
+
+          <main id="main-content" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-10">
+            <div className="mx-auto max-w-6xl">{children ?? <Outlet />}</div>
+          </main>
+        </div>
       </div>
 
       <ModuleSearchPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />

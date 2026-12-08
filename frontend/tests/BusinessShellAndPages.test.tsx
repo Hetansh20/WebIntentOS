@@ -143,13 +143,14 @@ describe("Phase 05 Shell, Permissions & Read Views", () => {
     renderInApp(["/app/overview"]);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Business Overview" })).toBeInTheDocument();
-      // Restricted KPI cards show "Restricted by Role" instead of fabricated zeros
-      expect(screen.getAllByText("Restricted by Role").length).toBeGreaterThanOrEqual(4);
+      expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
+      // Restricted KPI cells show "Restricted by Role" instead of fabricated zeros
+      expect(screen.getAllByText("Restricted by Role").length).toBeGreaterThanOrEqual(3);
       expect(screen.getByText("25")).toBeInTheDocument();
     });
 
-    // Viewer sees Products / Inventory / Suppliers, NOT Payments / Sales Analytics / Purchase Orders
+    // Expanding Catalogue shows Products & Pricing for Viewer, while Payments / Purchase Orders remain hidden
+    fireEvent.click(screen.getByRole("button", { name: "Catalogue" }));
     expect(screen.getAllByText("Products & Pricing").length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "Payments" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Purchase Orders" })).not.toBeInTheDocument();

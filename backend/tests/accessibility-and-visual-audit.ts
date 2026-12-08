@@ -376,7 +376,9 @@ async function main() {
     });
 
     // Dark theme: 15-dashboard-dark, 16-global-composer-dark, 17-intent-workspace-dark
+    await page.getByTestId("user-menu-trigger").click();
     await page.getByTestId("theme-toggle").click();
+    await page.keyboard.press("Escape");
     await page.goto(`http://127.0.0.1:${uiPort}/app/overview`, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(500);
     axeResults.push(await runAxeScan(page, "dashboard-dark"));
@@ -413,8 +415,10 @@ async function main() {
 
     // Mobile screenshots (390x844): 18-mobile-dashboard, 19-mobile-composer, 20-mobile-approval
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId("user-menu-trigger").click();
     await page.getByTestId("theme-toggle").click(); // back to system/light
     await page.getByTestId("theme-toggle").click(); // light
+    await page.keyboard.press("Escape");
     await page.goto(`http://127.0.0.1:${uiPort}/app/overview`, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(400);
     await checkOverflow(page, "mobile-dashboard-390");

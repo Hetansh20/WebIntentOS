@@ -1,16 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  ArrowRight,
-  BarChart3,
-  Boxes,
-  ClipboardList,
-  CreditCard,
-  FileSpreadsheet,
-  Package,
-  ShoppingCart,
-  Truck,
-} from "lucide-react";
+import { ArrowRight, BarChart3, FileSpreadsheet, Lock } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   Area,
@@ -22,7 +11,6 @@ import {
   YAxis,
 } from "recharts";
 import { ChartContainer } from "../../components/business/ChartContainer";
-import { MetricCard } from "../../components/business/MetricCard";
 import { PageHeader } from "../../components/business/PageHeader";
 import { ErrorState, PermissionRestrictedState } from "../../components/business/StateFeedback";
 import {
@@ -32,7 +20,7 @@ import {
 } from "../../components/business/StatusBadge";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
+import { Skeleton } from "../../components/ui/skeleton";
 import {
   deriveStockStatus,
   formatChartInrCompact,
@@ -45,6 +33,61 @@ import { fetchLowStockInventory } from "../inventory/inventory.api";
 import { fetchSalesTrends } from "../sales/sales.api";
 import { DashboardObjectiveComposer } from "../intent/components/DashboardObjectiveComposer";
 import { fetchDashboardSummary } from "./dashboard.api";
+
+function OverviewMetricCell({
+  label,
+  value,
+  sublabel,
+  restricted,
+  isLoading,
+  tone = "default",
+}: {
+  label: string;
+  value: string | null;
+  sublabel?: string | null;
+  restricted: boolean;
+  isLoading: boolean;
+  tone?: "default" | "success" | "warning" | "danger";
+}) {
+  const toneClass =
+    tone === "success"
+      ? "text-[var(--success)]"
+      : tone === "warning"
+        ? "text-[var(--warning)]"
+        : tone === "danger"
+          ? "text-[var(--danger)]"
+          : "text-[var(--text-primary)]";
+
+  return (
+    <div className="p-5">
+      <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--text-secondary)]">
+        <span>{label}</span>
+        {restricted ? (
+          <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+        ) : null}
+      </div>
+      {isLoading ? (
+        <div className="mt-3 space-y-2">
+          <Skeleton className="h-8 w-28" />
+          <Skeleton className="h-3 w-20" />
+        </div>
+      ) : restricted || value === null ? (
+        <div className="mt-3 text-sm font-medium text-[var(--text-muted)]">Restricted by Role</div>
+      ) : (
+        <div className="mt-2.5">
+          <div
+            className={`font-mono text-[30px] leading-[1.15] font-semibold tracking-[-0.02em] tabular-nums ${toneClass}`}
+          >
+            {value}
+          </div>
+          {sublabel ? (
+            <div className="mt-1.5 text-xs text-[var(--text-muted)]">{sublabel}</div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function DashboardOverviewPage() {
   const { user, hasPermission } = useAuth();
@@ -90,8 +133,8 @@ export function DashboardOverviewPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Business Overview"
-        description="Operational metrics, revenue trends, and direct objective execution."
+        title="Overview"
+        description="Operational performance, revenue trend, and items needing attention."
         badge={summary?.role ? <Badge variant="accent">{summary.role}</Badge> : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -127,27 +170,26 @@ export function DashboardOverviewPage() {
 
       <section
         aria-label="Key business metrics"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)]"
       >
-        <MetricCard
+        <OverviewMetricCell
           label="Qualifying Net Revenue"
           value={
             metrics?.qualifyingSalesRevenueInr
               ? formatInrString(metrics.qualifyingSalesRevenueInr)
               : null
           }
-          restricted={Boolean(metrics && metrics.qualifyingSalesRevenueInr === null)}
-          isLoading={summaryQuery.isLoading}
-          accent="success"
-          hint={
+          sublabel={
             metrics?.qualifyingSalesOrderCount !== null &&
             metrics?.qualifyingSalesOrderCount !== undefined
               ? `${metrics.qualifyingSalesOrderCount} qualifying orders`
-              : "Requires sales:read permission"
+              : null
           }
-          icon={<BarChart3 className="h-4 w-4 text-success" aria-hidden="true" />}
+          restricted={Boolean(metrics && metrics.qualifyingSalesRevenueInr === null)}
+          isLoading={summaryQuery.isLoading}
+          tone="success"
         />
-        <MetricCard
+        <OverviewMetricCell
           label="Orders (Total / Pending)"
           value={
             metrics && metrics.totalOrderCount !== null
@@ -156,83 +198,72 @@ export function DashboardOverviewPage() {
           }
           restricted={Boolean(metrics && metrics.totalOrderCount === null)}
           isLoading={summaryQuery.isLoading}
-          hint={
-            metrics && metrics.totalOrderCount === null
-              ? "Requires orders:read permission"
-              : "Total / pending customer orders"
-          }
-          icon={<ShoppingCart className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
         />
-        <MetricCard
+        <OverviewMetricCell
           label="Low-Stock Items (<= 10)"
           value={metrics ? formatNumberCount(metrics.lowStockProductCount) : null}
           restricted={Boolean(metrics && metrics.lowStockProductCount === null)}
           isLoading={summaryQuery.isLoading}
-          accent={
+          tone={
             metrics?.lowStockProductCount && metrics.lowStockProductCount > 0
               ? "warning"
               : "default"
           }
-          hint="Items below reorder threshold"
-          icon={<AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />}
         />
-        <MetricCard
+        <OverviewMetricCell
           label="Failed Payments"
           value={metrics ? formatNumberCount(metrics.failedPaymentCount) : null}
-          restricted={Boolean(metrics && metrics.failedPaymentCount === null)}
-          isLoading={summaryQuery.isLoading}
-          accent={
-            metrics?.failedPaymentCount && metrics.failedPaymentCount > 0 ? "error" : "default"
-          }
-          hint={
+          sublabel={
             metrics?.failedPaymentAmountInr
               ? `At risk: ${formatInrString(metrics.failedPaymentAmountInr)}`
-              : "Requires payments:read permission"
+              : null
           }
-          icon={<CreditCard className="h-4 w-4 text-error" aria-hidden="true" />}
+          restricted={Boolean(metrics && metrics.failedPaymentCount === null)}
+          isLoading={summaryQuery.isLoading}
+          tone={
+            metrics?.failedPaymentCount && metrics.failedPaymentCount > 0 ? "danger" : "default"
+          }
         />
       </section>
 
       <section
         aria-label="Operational catalog summary"
-        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-6 border-y border-[var(--border)] py-4 sm:grid-cols-4"
       >
-        <MetricCard
-          label="Active Products"
-          value={metrics ? formatNumberCount(metrics.activeProductCount) : null}
-          restricted={Boolean(metrics && metrics.activeProductCount === null)}
-          isLoading={summaryQuery.isLoading}
-          hint="Active catalog SKUs"
-          icon={<Package className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
-        />
-        <MetricCard
-          label="Total Inventory Units"
-          value={metrics ? formatNumberCount(metrics.totalInventoryUnits) : null}
-          restricted={Boolean(metrics && metrics.totalInventoryUnits === null)}
-          isLoading={summaryQuery.isLoading}
-          hint="Available units across catalog"
-          icon={<Boxes className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
-        />
-        <MetricCard
-          label="Active Suppliers"
-          value={metrics ? formatNumberCount(metrics.activeSupplierCount) : null}
-          restricted={Boolean(metrics && metrics.activeSupplierCount === null)}
-          isLoading={summaryQuery.isLoading}
-          hint="Verified suppliers"
-          icon={<Truck className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
-        />
-        <MetricCard
-          label="Draft Purchase Orders"
-          value={metrics ? formatNumberCount(metrics.draftPurchaseOrderCount) : null}
-          restricted={Boolean(metrics && metrics.draftPurchaseOrderCount === null)}
-          isLoading={summaryQuery.isLoading}
-          hint={
-            metrics?.generatedReportCount !== null && metrics?.generatedReportCount !== undefined
-              ? `${metrics.generatedReportCount} generated CSV reports`
-              : "Requires purchase_orders:create permission"
-          }
-          icon={<ClipboardList className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
-        />
+        <div>
+          <div className="text-xs font-medium text-[var(--text-secondary)]">Active Products</div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+            {metrics && metrics.activeProductCount !== null
+              ? formatNumberCount(metrics.activeProductCount)
+              : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs font-medium text-[var(--text-secondary)]">Inventory Units</div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+            {metrics && metrics.totalInventoryUnits !== null
+              ? formatNumberCount(metrics.totalInventoryUnits)
+              : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs font-medium text-[var(--text-secondary)]">Active Suppliers</div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+            {metrics && metrics.activeSupplierCount !== null
+              ? formatNumberCount(metrics.activeSupplierCount)
+              : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs font-medium text-[var(--text-secondary)]">
+            Draft Purchase Orders
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[var(--text-primary)]">
+            {metrics && metrics.draftPurchaseOrderCount !== null
+              ? formatNumberCount(metrics.draftPurchaseOrderCount)
+              : "—"}
+          </div>
+        </div>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-12">
@@ -298,11 +329,15 @@ export function DashboardOverviewPage() {
 
         <div className="lg:col-span-5">
           {canReadInventory ? (
-            <Card className="h-full">
-              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <section className="h-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <div className="flex items-center justify-between gap-2 pb-3">
                 <div>
-                  <CardTitle>Low-Stock Watchlist</CardTitle>
-                  <p className="mt-1 text-xs text-muted">Available stock at or below 10 units</p>
+                  <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+                    Needs Attention
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    Low-stock items at or below 10 units
+                  </p>
                 </div>
                 <Link to="/app/inventory?stockStatus=LOW_STOCK">
                   <Button variant="ghost" size="sm">
@@ -310,49 +345,49 @@ export function DashboardOverviewPage() {
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </Link>
-              </CardHeader>
-              <CardContent>
-                {lowStockQuery.isLoading ? (
-                  <p className="text-xs text-muted">Loading inventory thresholds...</p>
-                ) : lowStockQuery.isError ? (
-                  <ErrorState
-                    error={lowStockQuery.error}
-                    onRetry={() => void lowStockQuery.refetch()}
-                  />
-                ) : (lowStockQuery.data?.items.length ?? 0) === 0 ? (
-                  <p className="text-xs text-muted">
-                    No active products currently below threshold.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-border/70">
-                    {lowStockQuery.data?.items.map((item) => (
-                      <li
-                        key={item.productId}
-                        className="flex items-center justify-between gap-3 py-2.5 text-sm"
-                      >
-                        <div className="min-w-0">
-                          <Link
-                            to={`/app/products/${item.productId}`}
-                            className="block truncate font-medium text-foreground hover:text-primary-hover"
-                          >
-                            {item.productName}
-                          </Link>
-                          <div className="font-mono text-[11px] text-muted">{item.sku}</div>
+              </div>
+              {lowStockQuery.isLoading ? (
+                <p className="text-xs text-[var(--text-muted)]">Loading inventory thresholds...</p>
+              ) : lowStockQuery.isError ? (
+                <ErrorState
+                  error={lowStockQuery.error}
+                  onRetry={() => void lowStockQuery.refetch()}
+                />
+              ) : (lowStockQuery.data?.items.length ?? 0) === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No active products currently below threshold.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--border)]">
+                  {lowStockQuery.data?.items.map((item) => (
+                    <li
+                      key={item.productId}
+                      className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          to={`/app/products/${item.productId}`}
+                          className="block truncate font-medium text-[var(--text-primary)] hover:text-[var(--primary)]"
+                        >
+                          {item.productName}
+                        </Link>
+                        <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                          {item.sku}
                         </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span className="font-mono text-xs font-semibold tabular-nums text-warning">
-                            {item.availableStock} avail
-                          </span>
-                          <StatusBadge
-                            status={deriveStockStatus(item.availableStock, item.isLowStock)}
-                          />
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardContent>
-            </Card>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-mono text-xs font-semibold tabular-nums text-[var(--warning)]">
+                          {item.availableStock} avail
+                        </span>
+                        <StatusBadge
+                          status={deriveStockStatus(item.availableStock, item.isLowStock)}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           ) : (
             <PermissionRestrictedState
               title="Low-Stock Watchlist Restricted"
@@ -366,12 +401,14 @@ export function DashboardOverviewPage() {
       <section aria-label="Recent orders and quick actions" className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
           {canReadOrders && summary?.recentOrders ? (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+              <div className="flex items-center justify-between gap-2 pb-3">
                 <div>
-                  <CardTitle>Recent Orders</CardTitle>
-                  <p className="mt-1 text-xs text-muted">
-                    Latest customer orders stored in PostgreSQL
+                  <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+                    Recent Orders
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    Latest customer orders
                   </p>
                 </div>
                 <Link to="/app/orders">
@@ -380,53 +417,51 @@ export function DashboardOverviewPage() {
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </Link>
-              </CardHeader>
-              <CardContent>
-                {summary.recentOrders.length === 0 ? (
-                  <p className="text-xs text-muted">No recent orders recorded.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-border text-xs uppercase text-muted">
-                        <tr>
-                          <th className="py-2 pr-3 font-medium">Order</th>
-                          <th className="py-2 pr-3 font-medium">Customer</th>
-                          <th className="py-2 pr-3 font-medium">Status</th>
-                          <th className="py-2 pr-3 font-medium">Placed (IST)</th>
-                          <th className="py-2 text-right font-medium">Total</th>
+              </div>
+              {summary.recentOrders.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">No recent orders recorded.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
+                      <tr>
+                        <th className="py-2 pr-3 font-medium">Order</th>
+                        <th className="py-2 pr-3 font-medium">Customer</th>
+                        <th className="py-2 pr-3 font-medium">Status</th>
+                        <th className="py-2 pr-3 font-medium">Placed (IST)</th>
+                        <th className="py-2 text-right font-medium">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {summary.recentOrders.map((order) => (
+                        <tr key={order.id} className="hover:bg-[var(--surface-subtle)]/50">
+                          <td className="py-2.5 pr-3 font-mono text-xs">
+                            <Link
+                              to={`/app/orders/${order.id}`}
+                              className="text-[var(--primary)] hover:underline"
+                            >
+                              {order.orderNumber}
+                            </Link>
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs text-[var(--text-primary)]">
+                            {order.customer.fullName}
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <StatusBadge status={order.status} />
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <DateTimeDisplay iso={order.placedAt} />
+                          </td>
+                          <td className="py-2.5 text-right">
+                            <CurrencyDisplay value={order.totalInr} />
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/70">
-                        {summary.recentOrders.map((order) => (
-                          <tr key={order.id} className="hover:bg-surface/60">
-                            <td className="py-2.5 pr-3 font-mono text-xs">
-                              <Link
-                                to={`/app/orders/${order.id}`}
-                                className="text-primary-hover hover:underline"
-                              >
-                                {order.orderNumber}
-                              </Link>
-                            </td>
-                            <td className="py-2.5 pr-3 text-xs text-foreground">
-                              {order.customer.fullName}
-                            </td>
-                            <td className="py-2.5 pr-3">
-                              <StatusBadge status={order.status} />
-                            </td>
-                            <td className="py-2.5 pr-3">
-                              <DateTimeDisplay iso={order.placedAt} />
-                            </td>
-                            <td className="py-2.5 text-right">
-                              <CurrencyDisplay value={order.totalInr} />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           ) : (
             <PermissionRestrictedState
               title="Recent Orders Restricted"
@@ -437,56 +472,56 @@ export function DashboardOverviewPage() {
         </div>
 
         <div className="lg:col-span-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle>Available Workspace Modules</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+            <h2 className="pb-3 text-[16px] font-semibold text-[var(--text-primary)]">
+              Quick Navigation
+            </h2>
+            <div className="divide-y divide-[var(--border)]">
               <Link
                 to="/app/products"
-                className="flex items-center justify-between rounded-md border border-border bg-sidebar/60 px-3 py-2 text-sm text-foreground hover:border-primary/50"
+                className="flex items-center justify-between py-2.5 text-sm text-[var(--text-primary)] hover:text-[var(--primary)]"
               >
                 <span>Products & Price Catalog</span>
-                <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                <ArrowRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
               </Link>
               {canReadInventory ? (
                 <Link
                   to="/app/inventory"
-                  className="flex items-center justify-between rounded-md border border-border bg-sidebar/60 px-3 py-2 text-sm text-foreground hover:border-primary/50"
+                  className="flex items-center justify-between py-2.5 text-sm text-[var(--text-primary)] hover:text-[var(--primary)]"
                 >
                   <span>Inventory & Replenishment</span>
-                  <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
                 </Link>
               ) : null}
               {canReadPayments ? (
                 <Link
                   to="/app/payments"
-                  className="flex items-center justify-between rounded-md border border-border bg-sidebar/60 px-3 py-2 text-sm text-foreground hover:border-primary/50"
+                  className="flex items-center justify-between py-2.5 text-sm text-[var(--text-primary)] hover:text-[var(--primary)]"
                 >
                   <span>Payment Failures Analysis</span>
-                  <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
                 </Link>
               ) : null}
               {canCreatePo ? (
                 <Link
                   to="/app/purchase-orders"
-                  className="flex items-center justify-between rounded-md border border-border bg-sidebar/60 px-3 py-2 text-sm text-foreground hover:border-primary/50"
+                  className="flex items-center justify-between py-2.5 text-sm text-[var(--text-primary)] hover:text-[var(--primary)]"
                 >
                   <span>Draft Purchase Orders</span>
-                  <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
                 </Link>
               ) : null}
               {canReports ? (
                 <Link
                   to="/app/reports"
-                  className="flex items-center justify-between rounded-md border border-border bg-sidebar/60 px-3 py-2 text-sm text-foreground hover:border-primary/50"
+                  className="flex items-center justify-between py-2.5 text-sm text-[var(--text-primary)] hover:text-[var(--primary)]"
                 >
                   <span>CSV Report Exports</span>
-                  <ArrowRight className="h-4 w-4 text-muted" aria-hidden="true" />
+                  <ArrowRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
                 </Link>
               ) : null}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         </div>
       </section>
     </div>

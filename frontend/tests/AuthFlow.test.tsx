@@ -85,7 +85,7 @@ describe("Phase 03 Frontend Auth, Shell & PermissionGate Suite", () => {
     renderAppWithRouter(["/app"]);
 
     await waitFor(() => {
-      expect(screen.getByText("Sign in to Workspace")).toBeInTheDocument();
+      expect(screen.getByText("Sign in to IntentFlow")).toBeInTheDocument();
     });
 
     // Quick-fill selects email only without putting any secret into password
@@ -232,11 +232,12 @@ describe("Phase 03 Frontend Auth, Shell & PermissionGate Suite", () => {
     });
     expect(screen.getByText(/products:update_price/i)).toBeInTheDocument();
 
-    // Sign out via header button
+    // Sign out via account menu
+    fireEvent.click(screen.getByTestId("user-menu-trigger"));
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Sign in to Workspace")).toBeInTheDocument();
+      expect(screen.getByText("Sign in to IntentFlow")).toBeInTheDocument();
     });
 
     expect(client.getQueryData(["auth", "me"])).toBeNull();

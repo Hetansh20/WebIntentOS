@@ -303,6 +303,7 @@ async function main() {
 
     // Scenario 04: Sales Comparison
     activeSample = eval04.providerSample;
+    await page.locator("main").getByRole("button", { name: "New objective" }).click();
     await page.getByLabel(/natural-language objective/i).fill(eval04.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
     await page.getByTestId("verification-panel").waitFor({ state: "visible", timeout: 15_000 });
@@ -328,6 +329,7 @@ async function main() {
       where: { id: latestWf.id },
       data: { status: "FAILED" },
     });
+    await page.getByText("Technical & interpretation details").click();
     await page.getByRole("button", { name: "Refresh" }).click();
     await page
       .getByRole("button", { name: /run safe recovery check/i })
@@ -355,6 +357,7 @@ async function main() {
       orderBy: { sku: "asc" },
     });
     activeSample = eval03.providerSample;
+    await page.locator("main").getByRole("button", { name: "New objective" }).click();
     await page.getByLabel(/natural-language objective/i).fill(eval03.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
     await page.getByTestId("approval-panel").waitFor({ state: "visible", timeout: 15_000 });
@@ -395,6 +398,7 @@ async function main() {
     const beforeRejectPrice = Number(
       (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } })).priceInr,
     );
+    await page.locator("main").getByRole("button", { name: "New objective" }).click();
     await page.getByLabel(/natural-language objective/i).fill(eval03.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
     await page.getByTestId("approval-panel").waitFor({ state: "visible", timeout: 15_000 });
@@ -417,6 +421,7 @@ async function main() {
       (await prisma.product.findUniqueOrThrow({ where: { sku: "SKU-SKN-001" } })).priceInr,
     );
     activeSample = eval06.providerSample;
+    await page.locator("main").getByRole("button", { name: "New objective" }).click();
     await page.getByLabel(/natural-language objective/i).fill(eval06.objective);
     await page.getByRole("button", { name: /submit intent/i }).click();
     await page.getByTestId("clarification-panel").waitFor({ state: "visible" });

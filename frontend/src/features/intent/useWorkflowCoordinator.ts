@@ -182,6 +182,7 @@ export function useWorkflowCoordinatorState(initialObjective = ""): WorkflowCoor
     setRecovery(null);
     setSelectedStepId(null);
     setLiveStatus("idle");
+    setBusy(false);
     setError("");
     setErrorInfo(null);
   }, []);

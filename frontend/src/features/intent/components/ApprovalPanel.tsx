@@ -48,29 +48,49 @@ export function ApprovalPanel({
   const priceItems = Array.isArray(preview.items) ? (preview.items as PricePreviewItem[]) : null;
   const poGroups = Array.isArray(preview.groups) ? (preview.groups as PoPreviewGroup[]) : null;
 
+  const operationTitle =
+    approval.actionId === "products.update_price"
+      ? "Update product pricing"
+      : approval.actionId === "purchase_orders.create_draft"
+        ? "Create draft purchase orders"
+        : approval.actionId;
+
+  const impactSummary =
+    approval.actionId === "products.update_price" && priceItems
+      ? `${priceItems.length} product(s) will be updated`
+      : approval.actionId === "purchase_orders.create_draft" && poGroups
+        ? `${poGroups.length} supplier draft(s) · ${poGroups.reduce((acc, g) => acc + g.items.reduce((s, i) => s + i.orderQuantity, 0), 0)} total units`
+        : null;
+
   return (
-    <Card data-testid="approval-panel">
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ShieldAlert className="h-4 w-4 text-[var(--warning)]" aria-hidden="true" />
-          Human Approval Required
-        </CardTitle>
+    <Card data-testid="approval-panel" className="rounded-xl border-[var(--border)]">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--warning)]">
+            <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+            Human approval required
+          </div>
+          <CardTitle className="text-[18px] leading-snug">{operationTitle}</CardTitle>
+          {impactSummary ? (
+            <p className="text-xs text-[var(--text-secondary)]">{impactSummary}</p>
+          ) : null}
+        </div>
         <StatusBadge status={approval.status} />
       </CardHeader>
-      <CardContent className="space-y-4 text-sm">
-        <div className="grid gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--text-secondary)]">
+      <CardContent className="space-y-5 pt-4 text-sm">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs text-[var(--text-secondary)]">
           <div>
-            <span className="text-[var(--text-muted)]">Operation: </span>
+            <span className="text-[var(--text-muted)]">Action: </span>
             <span className="font-mono text-[var(--text-primary)]">{approval.actionId}</span>
           </div>
           <div>
-            <span className="text-[var(--text-muted)]">Approval version: </span>
+            <span className="text-[var(--text-muted)]">Version: </span>
             <span className="tabular-nums text-[var(--text-primary)]">
               v{approval.decisionVersion}
             </span>
           </div>
           <div>
-            <span className="text-[var(--text-muted)]">Expires at: </span>
+            <span className="text-[var(--text-muted)]">Expires: </span>
             <span className="tabular-nums text-[var(--text-primary)]">
               {formatIstDateTime(approval.expiresAt)}
             </span>
@@ -160,8 +180,8 @@ export function ApprovalPanel({
               maxLength={300}
               className="w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
             />
-            <div className="flex flex-col gap-2">
-              <Button disabled={busy} onClick={onApprove} className="w-full">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button disabled={busy} onClick={onApprove} className="sm:flex-1">
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                 Approve exact preview
               </Button>
@@ -172,7 +192,7 @@ export function ApprovalPanel({
                 onClick={() =>
                   onReject(rejectionReason.trim() || "Rejected by authenticated user.")
                 }
-                className="w-full border-[var(--danger)]/40 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
+                className="border-[var(--danger)]/40 text-[var(--danger)] hover:bg-[var(--danger-bg)] sm:flex-1"
               >
                 <XCircle className="h-4 w-4" aria-hidden="true" />
                 Reject operation

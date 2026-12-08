@@ -1,10 +1,19 @@
 import * as React from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { PermissionCode } from "@intentflow/shared";
-import { AlertCircle, CheckCircle2, Play, RotateCcw, Send } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Bookmark,
+  CheckCircle2,
+  ChevronDown,
+  Play,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { Button } from "../../../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/card";
-import { PageHeader } from "../../../components/business/PageHeader";
 import { StatusBadge } from "../../../components/business/StatusBadge";
 import { useAuth } from "../../auth/useAuth";
 import { ApprovalPanel } from "../components/ApprovalPanel";
@@ -31,6 +40,40 @@ const WORKFLOW_STAGE_LABELS = [
   "Verifying",
   "Done",
 ] as const;
+
+const IDLE_SUGGESTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  objective: string;
+  requiredPermissions: readonly PermissionCode[];
+}> = [
+  {
+    id: "sales-perf",
+    label: "Compare sales performance",
+    objective:
+      "Compare November 2026 sales with October 2026 and show the five best-selling products.",
+    requiredPermissions: ["workflows:create", "sales:read"],
+  },
+  {
+    id: "failed-payments",
+    label: "Investigate failed payments",
+    objective:
+      "Find failed payments above ₹5,000 from the last seven days and generate a CSV report.",
+    requiredPermissions: ["workflows:create", "payments:read", "reports:generate"],
+  },
+  {
+    id: "low-stock",
+    label: "Review low-stock inventory",
+    objective: "Find low-stock products below 10 units and prepare draft purchase orders.",
+    requiredPermissions: ["workflows:create", "inventory:read", "purchase_orders:create"],
+  },
+  {
+    id: "update-price",
+    label: "Update product pricing",
+    objective: "Increase the price of SKU-SKN-001 and SKU-HR-001 by 5%.",
+    requiredPermissions: ["workflows:create", "products:update_price"],
+  },
+];
 
 function resolveWorkflowStageIndex(status: string): {
   index: number;
@@ -67,74 +110,81 @@ export function IntentWorkspacePage() {
   const { user } = useAuth();
   const shared = useOptionalWorkflowCoordinator();
   if (shared) {
-    return <IntentWorkspaceView key={user?.id ?? "anon"} coordinator={shared} />;
+    return <IntentWorkspaceView coordinator={shared} user={user} />;
   }
-  return <IntentWorkspaceStandalone key={user?.id ?? "anon"} />;
+  return <StandaloneIntentWorkspace user={user} />;
 }
 
-function IntentWorkspaceStandalone() {
-  const [searchParams] = useSearchParams();
-  const coordinator = useWorkflowCoordinatorState(searchParams.get("objective") ?? "");
-  return <IntentWorkspaceView coordinator={coordinator} />;
+function StandaloneIntentWorkspace({
+  user,
+}: {
+  user: { role: string; permissions: PermissionCode[] } | null;
+}) {
+  const coordinator = useWorkflowCoordinatorState();
+  return <IntentWorkspaceView coordinator={coordinator} user={user} />;
 }
 
-function IntentWorkspaceView({ coordinator }: { coordinator: WorkflowCoordinatorState }) {
-  const { user, hasAllPermissions } = useAuth();
+function IntentWorkspaceView({
+  coordinator,
+  user,
+}: {
+  coordinator: WorkflowCoordinatorState;
+  user: { role: string; permissions: PermissionCode[] } | null;
+}) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-
+  const [searchParams, setSearchParams] = useSearchParams();
   const {
     objective,
     setObjective,
     workflowId,
+    detail,
     interpretation,
     plan,
-    detail,
     approval,
     clarification,
     verification,
     verificationFailed,
     recovery,
-    selectedStepId,
-    setSelectedStepId,
-    liveStatus,
+    busy,
     error,
     errorInfo,
-    busy,
+    liveStatus,
     generationRef,
     activeExecutionIdRef,
-    refreshDetail,
-    triggerVerifyOnce,
     submit,
     execute,
     handleApprove,
     handleReject,
     handleClarifySubmit,
     handleRecover,
+    refreshDetail,
+    triggerVerifyOnce,
+    clearWorkflowState,
   } = coordinator;
 
-  const queryObjective = searchParams.get("objective");
+  const [selectedStepId, setSelectedStepId] = React.useState<string | null>(null);
+  const [showSaved, setShowSaved] = React.useState(false);
+  const [showGuide, setShowGuide] = React.useState(false);
+
+  const checkPermissions = (required: readonly PermissionCode[]): boolean => {
+    if (!user) return false;
+    return required.every((perm) => user.permissions.includes(perm));
+  };
+
   React.useEffect(() => {
-    if (queryObjective && !workflowId && objective === "") {
-      setObjective(queryObjective);
+    const queryWorkflowId = searchParams.get("workflowId");
+    if (queryWorkflowId && queryWorkflowId !== workflowId) {
+      void refreshDetail(queryWorkflowId, generationRef.current);
+      return;
     }
-  }, [queryObjective, workflowId, objective, setObjective]);
+    const prefill = searchParams.get("objective");
+    if (prefill) {
+      setObjective(prefill);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams, setObjective, workflowId, refreshDetail, generationRef]);
 
-  const checkPermissions = React.useCallback(
-    (perms: readonly PermissionCode[]) =>
-      typeof hasAllPermissions === "function"
-        ? hasAllPermissions(perms)
-        : perms.every((p) => user?.permissions?.includes(p) ?? false),
-    [hasAllPermissions, user],
-  );
-
-  const currentStatus =
-    detail?.workflow.status ??
-    verification?.workflowStatus ??
-    plan?.workflowStatus ??
-    interpretation?.workflowStatus ??
-    "INTERPRETING";
-
+  const currentStatus = detail?.workflow.status ?? (workflowId ? "INTERPRETED" : "IDLE");
   const detailSteps = React.useMemo(
     () => (detail?.steps ?? []) as Array<Record<string, unknown>>,
     [detail?.steps],
@@ -186,76 +236,101 @@ function IntentWorkspaceView({ coordinator }: { coordinator: WorkflowCoordinator
     [resultEntries],
   );
 
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Intent Workspace"
-        description="Submit an objective to plan, approve, execute, and verify authorized actions."
-      />
+  const visibleIdleSuggestions = IDLE_SUGGESTIONS.filter((s) =>
+    checkPermissions(s.requiredPermissions),
+  );
+  const fallbackSuggestions =
+    visibleIdleSuggestions.length > 0
+      ? visibleIdleSuggestions
+      : COMMAND_SUGGESTIONS.filter((s) => checkPermissions(s.requiredPermissions)).slice(0, 4);
 
-      <Card>
-        <CardContent className="pt-5">
-          <label
-            htmlFor="intent-objective"
-            className="mb-2 block text-sm font-medium text-[var(--text-primary)]"
-          >
-            What would you like to accomplish?
-          </label>
-          <textarea
-            id="intent-objective"
-            aria-label="Natural-language objective"
-            value={objective}
-            onChange={(event) => setObjective(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && (!event.shiftKey || event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                if (!busy && objective.trim().length >= 3) {
-                  void submit();
-                }
-              }
-            }}
-            maxLength={2000}
-            rows={3}
-            className="w-full resize-y rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-            placeholder="Describe a business objective, for example: Find low-stock products and prepare purchase-order drafts."
-          />
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-[var(--text-muted)] tabular-nums">
-              {objective.length > 1500
-                ? `${objective.length}/2000 · Enter to submit, Shift+Enter for new line`
-                : "Enter to submit, Shift+Enter for new line"}
-            </span>
-            <Button disabled={busy || objective.trim().length < 3} onClick={() => void submit()}>
-              <Send className="h-4 w-4" aria-hidden="true" />
-              Submit intent
-            </Button>
-          </div>
-          <details className="mt-2.5">
-            <summary className="cursor-pointer select-none text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-              Quick examples
-            </summary>
-            <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Context-sensitive suggestions">
-              {COMMAND_SUGGESTIONS.filter((s) => checkPermissions(s.requiredPermissions)).map(
-                (sug) => (
-                  <button
-                    key={sug.id}
-                    type="button"
-                    onClick={() => setObjective(sug.objective)}
-                    className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    {sug.label}
-                  </button>
-                ),
-              )}
+  if (!workflowId) {
+    return (
+      <div className="flex min-h-[calc(100vh-9rem)] flex-col items-center justify-center py-6">
+        <div className="w-full max-w-[780px] space-y-6">
+          <div className="space-y-2.5 text-center">
+            <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--primary)]">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </div>
-          </details>
+            <h1 className="text-[32px] leading-[1.18] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
+              What can we accomplish today?
+            </h1>
+            <p className="mx-auto max-w-xl text-[14px] leading-[1.55] text-[var(--text-secondary)]">
+              Describe a business objective to analyze operations, prepare drafts, or update records
+              with verified execution.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm transition-colors focus-within:border-[var(--primary)]">
+            <textarea
+              id="intent-objective"
+              aria-label="Natural-language objective"
+              value={objective}
+              onChange={(e) => setObjective(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (!e.shiftKey || e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  if (!busy && objective.trim().length >= 3) {
+                    void submit();
+                  }
+                }
+              }}
+              rows={3}
+              maxLength={2000}
+              placeholder="Ask IntentFlow to compare sales, investigate failed payments, or prepare replenishment orders..."
+              className="w-full resize-none bg-transparent px-4 pt-4 pb-2 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/70 px-3.5 py-2.5">
+              <div className="flex items-center gap-1.5">
+                {checkPermissions(["workflows:create"]) ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowSaved((prev) => !prev)}
+                    aria-expanded={showSaved}
+                    className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                    Saved
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setShowGuide((prev) => !prev)}
+                  aria-expanded={showGuide}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Capabilities
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="hidden text-xs text-[var(--text-muted)] tabular-nums sm:inline">
+                  {objective.length > 1500
+                    ? `${objective.length}/2000 · Enter to submit`
+                    : "Enter to submit"}
+                </span>
+                <Button
+                  size="sm"
+                  disabled={busy || objective.trim().length < 3}
+                  onClick={() => void submit()}
+                  className="h-8 gap-1.5 px-3.5 text-xs"
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  Submit intent
+                </Button>
+              </div>
+            </div>
+          </div>
+
           {error ? (
             <div
               role="alert"
-              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--danger)]/40 bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--danger)]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger)]"
             >
               <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 font-medium">
                   <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{error}</span>
                 </div>
@@ -268,331 +343,405 @@ function IntentWorkspaceView({ coordinator }: { coordinator: WorkflowCoordinator
               {errorInfo?.workflowId ? (
                 <Link
                   to={`/app/workflows/${errorInfo.workflowId}`}
-                  className="rounded border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                 >
                   View failed workflow
                 </Link>
               ) : null}
             </div>
           ) : null}
-        </CardContent>
-      </Card>
 
-      {!workflowId ? (
-        <div className="space-y-5">
-          <div>
-            <h2 className="mb-2.5 text-sm font-semibold text-[var(--text-primary)]">
-              Supported Workflows
-            </h2>
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {DEMO_SCENARIOS.filter((s) => checkPermissions(s.requiredPermissions)).map(
-                (scenario) => (
-                  <button
-                    key={scenario.id}
-                    type="button"
-                    onClick={() => setObjective(scenario.objective)}
-                    className="rounded-md border border-[var(--border)] bg-[var(--surface)] p-4 text-left text-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] cursor-pointer"
-                  >
-                    <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--primary)]">
-                      <span className="font-mono font-semibold">{scenario.code}</span>
-                      <span className="text-[var(--text-muted)]">{scenario.category}</span>
-                    </div>
-                    <div className="font-medium text-[var(--text-primary)]">{scenario.title}</div>
-                    <div className="mt-1 text-xs text-[var(--text-secondary)]">
-                      {scenario.expectedOutcome}
-                    </div>
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {scenario.requiresApproval ? (
-                        <span className="rounded border border-[var(--warning)]/30 bg-[var(--warning-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--warning)]">
-                          Human Approval
-                        </span>
-                      ) : null}
-                      {scenario.requiresClarification ? (
-                        <span className="rounded border border-[var(--primary)]/30 bg-[var(--selected)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
-                          Guided Clarification
-                        </span>
-                      ) : null}
-                    </div>
-                  </button>
-                ),
-              )}
+          {fallbackSuggestions.length > 0 ? (
+            <div
+              className="flex flex-wrap items-center justify-center gap-2"
+              aria-label="Context-sensitive suggestions"
+            >
+              {fallbackSuggestions.map((sug) => (
+                <button
+                  key={sug.id}
+                  type="button"
+                  onClick={() => setObjective(sug.objective)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {sug.label}
+                  <ArrowUpRight className="h-3 w-3 text-[var(--text-muted)]" aria-hidden="true" />
+                </button>
+              ))}
             </div>
-          </div>
-          {checkPermissions(["workflows:create"]) ? (
-            <SavedObjectivesPanel
-              currentObjective={objective}
-              onRunObjective={(obj) => void submit(obj)}
-            />
+          ) : null}
+
+          {showSaved && checkPermissions(["workflows:create"]) ? (
+            <div className="pt-2">
+              <SavedObjectivesPanel
+                currentObjective={objective}
+                onRunObjective={(obj) => void submit(obj)}
+              />
+            </div>
+          ) : null}
+
+          {showGuide ? (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Authorized Workflow Capabilities
+                </h2>
+                <span className="text-xs text-[var(--text-muted)]">
+                  Click any example to load it into the composer
+                </span>
+              </div>
+              <div className="divide-y divide-[var(--border)]">
+                {DEMO_SCENARIOS.filter((s) => checkPermissions(s.requiredPermissions)).map(
+                  (scenario) => (
+                    <button
+                      key={scenario.id}
+                      type="button"
+                      onClick={() => {
+                        setObjective(scenario.objective);
+                        setShowGuide(false);
+                      }}
+                      className="flex w-full items-center justify-between gap-4 py-2.5 text-left transition-colors hover:bg-[var(--surface-subtle)]/60 px-2 rounded cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[var(--text-primary)]">
+                          {scenario.title}
+                        </div>
+                        <div className="truncate text-xs text-[var(--text-secondary)]">
+                          {scenario.expectedOutcome}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-[11px] font-medium text-[var(--text-muted)]">
+                        {scenario.requiresApproval
+                          ? "Approval required"
+                          : scenario.requiresClarification
+                            ? "Guided input"
+                            : "Read-only"}
+                      </span>
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {user ? (
+            <div className="sr-only" aria-live="polite">
+              Signed in as {user.role}
+            </div>
           ) : null}
         </div>
-      ) : (
-        <div className="space-y-4">
-          {(() => {
-            const stage = resolveWorkflowStageIndex(currentStatus);
-            return (
-              <nav
-                aria-label="Workflow progress"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5"
-              >
-                <ol className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-                  {WORKFLOW_STAGE_LABELS.map((label, idx) => {
-                    const isDone = stage.tone === "done" || idx < stage.index;
-                    const isActive = idx === stage.index && stage.tone !== "done";
-                    const dotClass = isDone
-                      ? "bg-[var(--success)] text-white"
-                      : isActive && stage.tone === "failed"
-                        ? "bg-[var(--danger)] text-white"
-                        : isActive && stage.tone === "paused"
-                          ? "bg-[var(--warning)] text-white"
-                          : isActive
-                            ? "bg-[var(--primary)] text-white"
-                            : "border border-[var(--border-strong)] text-[var(--text-muted)]";
-                    const textClass =
-                      isDone || isActive
-                        ? "font-medium text-[var(--text-primary)]"
-                        : "text-[var(--text-muted)]";
-                    return (
-                      <li key={label} className="flex items-center gap-1.5">
-                        <span
-                          className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold ${dotClass}`}
-                        >
-                          {isDone ? "✓" : idx + 1}
-                        </span>
-                        <span className={textClass}>{label}</span>
-                      </li>
-                    );
-                  })}
-                </ol>
-                <StatusBadge status={currentStatus} />
-              </nav>
-            );
-          })()}
+      </div>
+    );
+  }
 
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-            <div className="space-y-4">
-              <React.Suspense
-                fallback={
-                  <Card>
-                    <CardContent className="py-8 text-center text-xs text-[var(--text-secondary)]">
-                      Loading workflow graph…
-                    </CardContent>
-                  </Card>
-                }
-              >
-                <LazyWorkflowGraphPanel
-                  steps={graphSteps}
-                  selectedStepId={selectedStepId}
-                  onSelectStep={setSelectedStepId}
-                />
-              </React.Suspense>
-              {hasResultOutput ? <ResultRenderer steps={resultEntries} /> : null}
-            </div>
+  const stage = resolveWorkflowStageIndex(currentStatus);
 
-            <div className="space-y-4">
-              {clarification ? (
-                <ClarificationPanel
-                  clarification={clarification}
-                  busy={busy}
-                  onSubmit={(answers) => void handleClarifySubmit(answers)}
-                />
-              ) : null}
-
-              {approval ? (
-                <ApprovalPanel
-                  approval={approval}
-                  busy={busy}
-                  onApprove={() => void handleApprove()}
-                  onReject={(reason) => void handleReject(reason)}
-                />
-              ) : null}
-
-              {plan && currentStatus !== "COMPLETED" && !approval && !clarification ? (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>Plan</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--text-secondary)]">Planned cost</span>
-                      <span className="font-mono tabular-nums text-[var(--text-primary)]">
-                        {plan.plan?.totalCost ?? "—"}
-                      </span>
-                    </div>
-                    <Button className="w-full" disabled={busy} onClick={() => void execute()}>
-                      <Play className="h-4 w-4" aria-hidden="true" />
-                      Execute workflow
-                    </Button>
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              {currentStatus === "FAILED" || currentStatus === "BLOCKED" || recovery ? (
-                <Card data-testid="recovery-panel">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-base">
-                      <RotateCcw className="h-4 w-4 text-[var(--warning)]" aria-hidden="true" />
-                      Recovery
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-xs text-[var(--text-secondary)]">
-                    {recovery ? (
-                      <div className="space-y-1">
-                        <div>
-                          <span className="text-[var(--text-muted)]">Decision: </span>
-                          <span className="font-medium text-[var(--text-primary)]">
-                            {recovery.latestDecision ?? "—"}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[var(--text-muted)]">Reconciliation: </span>
-                          <span className="text-[var(--text-primary)]">
-                            {recovery.reconciliationStatus ?? "—"}
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div>
-                        Workflow paused or failed. Inspect recovery eligibility before retrying.
-                      </div>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void handleRecover()}
-                      className="w-full"
-                    >
-                      Run safe recovery check
-                    </Button>
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              {verification ||
-              verificationFailed ||
-              currentStatus === "VERIFYING" ||
-              currentStatus === "VERIFICATION_FAILED" ? (
-                <Card data-testid="verification-panel">
-                  <CardHeader className="flex flex-row items-center justify-between gap-2">
-                    <CardTitle>Independent verification</CardTitle>
-                    <StatusBadge
-                      status={
-                        verification?.status ?? (verificationFailed ? "FAILED" : currentStatus)
-                      }
-                    />
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-xs text-[var(--text-secondary)]">
-                    {verification ? (
-                      <>
-                        <div className="flex items-center gap-2 text-[var(--text-primary)]">
-                          {verification.status === "PASSED" ? (
-                            <CheckCircle2
-                              className="h-4 w-4 shrink-0 text-[var(--success)]"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <AlertCircle
-                              className="h-4 w-4 shrink-0 text-[var(--warning)]"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span>{verification.summary}</span>
-                        </div>
-                        <details className="text-[var(--text-secondary)]">
-                          <summary className="cursor-pointer">Verification details</summary>
-                          <pre className="mt-1 max-h-44 overflow-auto rounded border border-[var(--border)] bg-[var(--surface-subtle)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
-                            {JSON.stringify(verification, null, 2)}
-                          </pre>
-                        </details>
-                      </>
-                    ) : (
-                      <div className="text-[var(--text-secondary)]">
-                        {verificationFailed
-                          ? "Verification did not complete. Retry verification if the workflow is in a verifiable state."
-                          : "Verification pending."}
-                      </div>
-                    )}
-                    {workflowId &&
-                    currentStatus !== "COMPLETED" &&
-                    verification?.status !== "PASSED" &&
-                    (currentStatus === "VERIFYING" ||
-                      currentStatus === "EXECUTED" ||
-                      currentStatus === "VERIFICATION_FAILED") ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() =>
-                          void triggerVerifyOnce(
-                            workflowId,
-                            generationRef.current,
-                            activeExecutionIdRef.current,
-                          )
-                        }
-                        className="w-full"
-                      >
-                        Retry verification
-                      </Button>
-                    ) : null}
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              <Card>
-                <CardHeader className="flex flex-row items-center justify-between gap-2">
-                  <CardTitle>Interpretation</CardTitle>
-                  {workflowId ? (
-                    <button
-                      type="button"
-                      onClick={() => void refreshDetail(workflowId, generationRef.current)}
-                      className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer"
-                    >
-                      Refresh
-                    </button>
-                  ) : null}
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs text-[var(--text-secondary)]">
-                  {interpretation?.intent ? (
-                    <div className="space-y-1 rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
-                      <div>
-                        <span className="text-[var(--text-muted)]">Objective type: </span>
-                        <span className="font-medium text-[var(--text-primary)]">
-                          {interpretation.intent.objectiveType}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[var(--text-muted)]">Requested outputs: </span>
-                        <span className="text-[var(--text-primary)]">
-                          {interpretation.intent.requestedOutputs.join(", ") || "—"}
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
-                  <details className="text-[var(--text-secondary)]">
-                    <summary className="cursor-pointer">Technical details</summary>
-                    <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-                      Progress channel: {liveStatus}
-                    </div>
-                    <pre className="mt-1 max-h-48 overflow-auto rounded border border-[var(--border)] bg-[var(--surface-subtle)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
-                      {JSON.stringify(interpretation?.intent ?? interpretation, null, 2)}
-                    </pre>
-                  </details>
-                </CardContent>
-              </Card>
-
-              {detail?.optimizationExplanation ? (
-                <ExplainableOptimizationPanel explanation={detail.optimizationExplanation} />
-              ) : null}
-            </div>
+  return (
+    <div className="mx-auto max-w-[1040px] space-y-6">
+      <div className="border-b border-[var(--border)] pb-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="text-xs font-medium text-[var(--text-muted)]">Active objective</div>
+            <h1 className="text-[22px] leading-[1.3] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+              {detail?.workflow.rawObjective ?? objective}
+            </h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusBadge status={currentStatus} />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                clearWorkflowState();
+                setObjective("");
+                setSearchParams({}, { replace: true });
+              }}
+            >
+              New objective
+            </Button>
           </div>
         </div>
-      )}
 
-      {workflowId ? (
-        <Button variant="ghost" onClick={() => navigate(`/app/workflows/${workflowId}`)}>
+        <nav aria-label="Workflow progress" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <ol className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            {WORKFLOW_STAGE_LABELS.map((label, idx) => {
+              const isDone = stage.tone === "done" || idx < stage.index;
+              const isActive = idx === stage.index && stage.tone !== "done";
+              const dotClass = isDone
+                ? "bg-[var(--success)] text-white"
+                : isActive && stage.tone === "failed"
+                  ? "bg-[var(--danger)] text-white"
+                  : isActive && stage.tone === "paused"
+                    ? "bg-[var(--warning)] text-white"
+                    : isActive
+                      ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                      : "border border-[var(--border-strong)] text-[var(--text-muted)]";
+              const textClass =
+                isDone || isActive
+                  ? "font-medium text-[var(--text-primary)]"
+                  : "text-[var(--text-muted)]";
+              return (
+                <li key={label} className="flex items-center gap-1.5">
+                  <span
+                    className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold ${dotClass}`}
+                  >
+                    {isDone ? "✓" : idx + 1}
+                  </span>
+                  <span className={textClass}>{label}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      </div>
+
+      {error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger)]"
+        >
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 font-medium">
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+            {errorInfo?.correlationId ? (
+              <div className="font-mono text-xs text-[var(--text-secondary)]">
+                Correlation ID: {errorInfo.correlationId}
+              </div>
+            ) : null}
+          </div>
+          {errorInfo?.workflowId ? (
+            <Link
+              to={`/app/workflows/${errorInfo.workflowId}`}
+              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+            >
+              View failed workflow
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+
+      {clarification ? (
+        <ClarificationPanel
+          clarification={clarification}
+          busy={busy}
+          onSubmit={(answers) => void handleClarifySubmit(answers)}
+        />
+      ) : null}
+
+      {approval ? (
+        <ApprovalPanel
+          approval={approval}
+          busy={busy}
+          onApprove={() => void handleApprove()}
+          onReject={(reason) => void handleReject(reason)}
+        />
+      ) : null}
+
+      {plan && currentStatus !== "COMPLETED" && !approval && !clarification ? (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-5 py-4">
+          <div className="space-y-0.5">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">
+              Execution plan ready
+            </div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              {planSteps.length} authorized step(s) · Planned cost{" "}
+              <span className="font-mono tabular-nums">{plan.plan?.totalCost ?? "—"}</span>
+            </div>
+          </div>
+          <Button disabled={busy} onClick={() => void execute()}>
+            <Play className="h-4 w-4" aria-hidden="true" />
+            Execute workflow
+          </Button>
+        </div>
+      ) : null}
+
+      {currentStatus === "FAILED" || currentStatus === "BLOCKED" || recovery ? (
+        <div
+          data-testid="recovery-panel"
+          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <RotateCcw className="h-4 w-4 text-[var(--warning)]" aria-hidden="true" />
+              Recovery
+            </div>
+            <StatusBadge status={currentStatus} />
+          </div>
+          {recovery ? (
+            <div className="flex flex-wrap gap-6 text-xs text-[var(--text-secondary)]">
+              <div>
+                <span className="text-[var(--text-muted)]">Decision: </span>
+                <span className="font-medium text-[var(--text-primary)]">
+                  {recovery.latestDecision ?? "—"}
+                </span>
+              </div>
+              <div>
+                <span className="text-[var(--text-muted)]">Reconciliation: </span>
+                <span className="text-[var(--text-primary)]">
+                  {recovery.reconciliationStatus ?? "—"}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--text-secondary)]">
+              Workflow paused or failed. Inspect recovery eligibility before retrying.
+            </p>
+          )}
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void handleRecover()}
+            >
+              Run safe recovery check
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {hasResultOutput ? <ResultRenderer steps={resultEntries} /> : null}
+
+      {verification ||
+      verificationFailed ||
+      currentStatus === "VERIFYING" ||
+      currentStatus === "VERIFICATION_FAILED" ? (
+        <section
+          data-testid="verification-panel"
+          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+              Independent verification
+            </h2>
+            <StatusBadge
+              status={verification?.status ?? (verificationFailed ? "FAILED" : currentStatus)}
+            />
+          </div>
+          {verification ? (
+            <>
+              <div className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
+                {verification.status === "PASSED" ? (
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0 text-[var(--success)]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertCircle
+                    className="h-4 w-4 shrink-0 text-[var(--warning)]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{verification.summary}</span>
+              </div>
+              <details className="text-xs text-[var(--text-secondary)]">
+                <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
+                  Verification details
+                </summary>
+                <pre className="mt-2 max-h-48 overflow-auto rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-3 font-mono text-[11px] text-[var(--text-primary)]">
+                  {JSON.stringify(verification, null, 2)}
+                </pre>
+              </details>
+            </>
+          ) : (
+            <p className="text-xs text-[var(--text-secondary)]">
+              {verificationFailed
+                ? "Verification did not complete. Retry verification if the workflow is in a verifiable state."
+                : "Verification pending."}
+            </p>
+          )}
+          {workflowId &&
+          currentStatus !== "COMPLETED" &&
+          verification?.status !== "PASSED" &&
+          (currentStatus === "VERIFYING" ||
+            currentStatus === "EXECUTED" ||
+            currentStatus === "VERIFICATION_FAILED") ? (
+            <div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void triggerVerifyOnce(
+                    workflowId,
+                    generationRef.current,
+                    activeExecutionIdRef.current,
+                  )
+                }
+              >
+                Retry verification
+              </Button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      <React.Suspense
+        fallback={
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] py-8 text-center text-xs text-[var(--text-secondary)]">
+            Loading workflow graph…
+          </div>
+        }
+      >
+        <LazyWorkflowGraphPanel
+          steps={graphSteps}
+          selectedStepId={selectedStepId}
+          onSelectStep={setSelectedStepId}
+        />
+      </React.Suspense>
+
+      <details className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5 text-xs text-[var(--text-secondary)]">
+        <summary className="flex cursor-pointer items-center justify-between font-medium text-[var(--text-primary)] select-none">
+          <span>Technical & interpretation details</span>
+          <span className="text-[11px] font-normal text-[var(--text-muted)]">
+            Channel: {liveStatus}
+          </span>
+        </summary>
+        <div className="mt-4 space-y-4 border-t border-[var(--border)] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {interpretation?.intent ? (
+              <div className="flex flex-wrap gap-6">
+                <div>
+                  <span className="text-[var(--text-muted)]">Objective type: </span>
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {interpretation.intent.objectiveType}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[var(--text-muted)]">Requested outputs: </span>
+                  <span className="text-[var(--text-primary)]">
+                    {interpretation.intent.requestedOutputs.join(", ") || "—"}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              onClick={() => void refreshDetail(workflowId, generationRef.current)}
+              className="font-medium text-[var(--primary)] hover:underline cursor-pointer"
+            >
+              Refresh
+            </button>
+          </div>
+          <pre className="max-h-48 overflow-auto rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-3 font-mono text-[11px] text-[var(--text-primary)]">
+            {JSON.stringify(interpretation?.intent ?? interpretation, null, 2)}
+          </pre>
+          {detail?.optimizationExplanation ? (
+            <ExplainableOptimizationPanel explanation={detail.optimizationExplanation} />
+          ) : null}
+        </div>
+      </details>
+
+      <div className="flex items-center justify-between border-t border-[var(--border)] pt-3">
+        <Button variant="ghost" size="sm" onClick={() => navigate(`/app/workflows/${workflowId}`)}>
           Open workflow history detail
         </Button>
-      ) : null}
+      </div>
+
       {user ? (
         <div className="sr-only" aria-live="polite">
           Signed in as {user.role}
