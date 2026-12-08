@@ -14,8 +14,8 @@
   ],
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "https://intentflow-backend-www1.onrender.com/api/$1"
+      "source": "/api/:path*",
+      "destination": "https://intentflow-backend-www1.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
@@ -23,4 +23,3 @@
     }
   ]
 }
-
