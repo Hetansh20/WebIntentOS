@@ -91,13 +91,8 @@ export function DashboardOverviewPage() {
     <div className="space-y-6">
       <PageHeader
         title="Business Overview"
-        description="Live PostgreSQL operational summary tailored to your active RBAC permissions."
-        badge={
-          <div className="flex flex-wrap items-center gap-1.5">
-            {summary?.role ? <Badge variant="accent">{summary.role}</Badge> : null}
-            <Badge variant="default">INR · Asia/Kolkata</Badge>
-          </div>
-        }
+        description="Operational metrics, revenue trends, and direct objective execution."
+        badge={summary?.role ? <Badge variant="accent">{summary.role}</Badge> : undefined}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {canReadSales ? (
@@ -135,44 +130,6 @@ export function DashboardOverviewPage() {
         className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
         <MetricCard
-          label="Active Products"
-          value={metrics ? formatNumberCount(metrics.activeProductCount) : null}
-          restricted={Boolean(metrics && metrics.activeProductCount === null)}
-          isLoading={summaryQuery.isLoading}
-          hint="Live catalog SKUs available"
-          icon={<Package className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
-        />
-        <MetricCard
-          label="Total Inventory Units"
-          value={metrics ? formatNumberCount(metrics.totalInventoryUnits) : null}
-          restricted={Boolean(metrics && metrics.totalInventoryUnits === null)}
-          isLoading={summaryQuery.isLoading}
-          hint="Net available units across catalog"
-          icon={<Boxes className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
-        />
-        <MetricCard
-          label="Low-Stock Items (<= 10)"
-          value={metrics ? formatNumberCount(metrics.lowStockProductCount) : null}
-          restricted={Boolean(metrics && metrics.lowStockProductCount === null)}
-          isLoading={summaryQuery.isLoading}
-          accent={
-            metrics?.lowStockProductCount && metrics.lowStockProductCount > 0
-              ? "warning"
-              : "default"
-          }
-          hint="Items below reorder threshold"
-          icon={<AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />}
-        />
-        <MetricCard
-          label="Active Suppliers"
-          value={metrics ? formatNumberCount(metrics.activeSupplierCount) : null}
-          restricted={Boolean(metrics && metrics.activeSupplierCount === null)}
-          isLoading={summaryQuery.isLoading}
-          hint="Verified vendor profiles"
-          icon={<Truck className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
-        />
-
-        <MetricCard
           label="Qualifying Net Revenue"
           value={
             metrics?.qualifyingSalesRevenueInr
@@ -202,9 +159,22 @@ export function DashboardOverviewPage() {
           hint={
             metrics && metrics.totalOrderCount === null
               ? "Requires orders:read permission"
-              : "Customer orders tracked in PostgreSQL"
+              : "Total / pending customer orders"
           }
           icon={<ShoppingCart className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
+        />
+        <MetricCard
+          label="Low-Stock Items (<= 10)"
+          value={metrics ? formatNumberCount(metrics.lowStockProductCount) : null}
+          restricted={Boolean(metrics && metrics.lowStockProductCount === null)}
+          isLoading={summaryQuery.isLoading}
+          accent={
+            metrics?.lowStockProductCount && metrics.lowStockProductCount > 0
+              ? "warning"
+              : "default"
+          }
+          hint="Items below reorder threshold"
+          icon={<AlertTriangle className="h-4 w-4 text-warning" aria-hidden="true" />}
         />
         <MetricCard
           label="Failed Payments"
@@ -220,6 +190,36 @@ export function DashboardOverviewPage() {
               : "Requires payments:read permission"
           }
           icon={<CreditCard className="h-4 w-4 text-error" aria-hidden="true" />}
+        />
+      </section>
+
+      <section
+        aria-label="Operational catalog summary"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <MetricCard
+          label="Active Products"
+          value={metrics ? formatNumberCount(metrics.activeProductCount) : null}
+          restricted={Boolean(metrics && metrics.activeProductCount === null)}
+          isLoading={summaryQuery.isLoading}
+          hint="Active catalog SKUs"
+          icon={<Package className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
+        />
+        <MetricCard
+          label="Total Inventory Units"
+          value={metrics ? formatNumberCount(metrics.totalInventoryUnits) : null}
+          restricted={Boolean(metrics && metrics.totalInventoryUnits === null)}
+          isLoading={summaryQuery.isLoading}
+          hint="Available units across catalog"
+          icon={<Boxes className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
+        />
+        <MetricCard
+          label="Active Suppliers"
+          value={metrics ? formatNumberCount(metrics.activeSupplierCount) : null}
+          restricted={Boolean(metrics && metrics.activeSupplierCount === null)}
+          isLoading={summaryQuery.isLoading}
+          hint="Verified suppliers"
+          icon={<Truck className="h-4 w-4 text-primary-hover" aria-hidden="true" />}
         />
         <MetricCard
           label="Draft Purchase Orders"

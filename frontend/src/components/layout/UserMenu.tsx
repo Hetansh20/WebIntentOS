@@ -1,8 +1,9 @@
-import { ChevronDown, LogOut, Shield, UserCog } from "lucide-react";
+import { ChevronDown, LogOut, Monitor, Moon, Shield, Sun, UserCog } from "lucide-react";
 import * as React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { RoleCode } from "../../features/auth/auth.schemas";
 import { useAuth } from "../../features/auth/useAuth";
+import { useTheme } from "../theme/theme-context";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
@@ -14,6 +15,7 @@ function getRoleBadgeVariant(role: RoleCode): "accent" | "warning" | "default" {
 
 export function UserMenu() {
   const { user, logout } = useAuth();
+  const { mode, cycleTheme } = useTheme();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
@@ -80,12 +82,12 @@ export function UserMenu() {
               <div className="text-sm font-semibold text-foreground">{user.name}</div>
               <div className="truncate text-xs text-muted">{user.email}</div>
             </div>
-            <div className="py-2.5">
-              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
+            <details className="py-2.5 text-xs">
+              <summary className="flex cursor-pointer items-center gap-1.5 font-medium text-muted select-none hover:text-foreground">
                 <Shield className="h-3.5 w-3.5 text-primary-hover" aria-hidden="true" />
-                Granted Permissions ({user.permissions.length})
-              </div>
-              <div className="flex max-h-36 flex-wrap gap-1 overflow-y-auto">
+                Permissions ({user.permissions.length})
+              </summary>
+              <div className="mt-2 flex max-h-36 flex-wrap gap-1 overflow-y-auto">
                 {user.permissions.map((perm) => (
                   <span
                     key={perm}
@@ -95,8 +97,25 @@ export function UserMenu() {
                   </span>
                 ))}
               </div>
-            </div>
+            </details>
             <div className="space-y-2 border-t border-border pt-2.5">
+              <button
+                type="button"
+                onClick={cycleTheme}
+                className="flex w-full items-center justify-between rounded-md border border-border bg-sidebar px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary-hover cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {mode === "dark" ? (
+                    <Moon className="h-3.5 w-3.5 text-primary-hover" aria-hidden="true" />
+                  ) : mode === "system" ? (
+                    <Monitor className="h-3.5 w-3.5 text-primary-hover" aria-hidden="true" />
+                  ) : (
+                    <Sun className="h-3.5 w-3.5 text-primary-hover" aria-hidden="true" />
+                  )}
+                  Theme
+                </span>
+                <span className="capitalize text-muted">{mode}</span>
+              </button>
               <Link
                 to="/app/account"
                 onClick={() => setMenuOpen(false)}

@@ -1,8 +1,7 @@
-import { Menu, Monitor, Moon, Search, Send, ShieldCheck, Sun } from "lucide-react";
+import { Menu, Monitor, Moon, Plus, Search, ShieldCheck, Sun } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../features/auth/useAuth";
 import { useTheme } from "../theme/theme-context";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Breadcrumbs } from "./Breadcrumbs";
 import { UserMenu } from "./UserMenu";
@@ -48,14 +47,9 @@ export function Header({
             <div className="flex h-7 w-7 items-center justify-center rounded border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--primary)]">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-                IntentFlow
-              </span>
-              <Badge variant="default" className="hidden xl:inline-flex">
-                IST
-              </Badge>
-            </div>
+            <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+              IntentFlow
+            </span>
           </Link>
 
           <div className="hidden h-4 w-px bg-[var(--border)] lg:block" aria-hidden="true" />
@@ -74,8 +68,8 @@ export function Header({
               aria-label="Run a business objective"
               className="gap-1.5 px-2.5 sm:px-3"
             >
-              <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden text-xs sm:inline">Run objective</span>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden text-xs sm:inline">New objective</span>
             </Button>
           ) : null}
 

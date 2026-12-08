@@ -70,7 +70,7 @@ export function DashboardObjectiveComposer() {
             htmlFor="dashboard-intent-objective"
             className="block text-xs font-medium text-[var(--text-secondary)]"
           >
-            Describe an objective to run directly from the overview using authorized workflows
+            Describe a business objective to run
           </label>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
             <textarea
@@ -176,21 +176,29 @@ export function DashboardObjectiveComposer() {
         </div>
 
         {suggestions.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5" aria-label="Example objectives">
-            {suggestions.map((sug) => (
-              <button
-                key={sug.id}
-                type="button"
-                onClick={() => {
-                  setDraft(sug.objective);
-                  setLocalError("");
-                }}
-                className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {sug.label}
-              </button>
-            ))}
-          </div>
+          <details className="pt-0.5">
+            <summary className="cursor-pointer select-none text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              Examples ({suggestions.length})
+            </summary>
+            <div
+              className="mt-2 flex flex-wrap items-center gap-1.5"
+              aria-label="Example objectives"
+            >
+              {suggestions.map((sug) => (
+                <button
+                  key={sug.id}
+                  type="button"
+                  onClick={() => {
+                    setDraft(sug.objective);
+                    setLocalError("");
+                  }}
+                  className="rounded border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {sug.label}
+                </button>
+              ))}
+            </div>
+          </details>
         ) : null}
       </CardContent>
     </Card>

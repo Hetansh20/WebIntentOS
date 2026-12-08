@@ -1,4 +1,4 @@
-import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import * as React from "react";
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../features/auth/useAuth";
@@ -15,6 +15,11 @@ export interface SidebarProps {
 
 export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }: SidebarProps) {
   const { isAuthenticated, hasAllPermissions } = useAuth();
+  const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>({});
+
+  const toggleGroup = (group: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [group]: !prev[group] }));
+  };
 
   const visibleItems = React.useMemo(() => {
     if (!isAuthenticated) return [];
@@ -38,39 +43,53 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
         const items: AppNavItem[] = visibleItems.filter((item) => item.group === group);
         if (items.length === 0) return null;
 
+        const isGroupCollapsed = Boolean(collapsedGroups[group]);
+
         return (
           <div key={group} className="space-y-0.5">
             {!isCollapsed ? (
-              <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-[var(--text-muted)]">
-                {group}
-              </div>
+              <button
+                type="button"
+                onClick={() => toggleGroup(group)}
+                aria-expanded={!isGroupCollapsed}
+                className="flex min-h-6 w-full items-center justify-between px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <span>{group}</span>
+                {isGroupCollapsed ? (
+                  <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                )}
+              </button>
             ) : (
               <div className="mx-2 border-t border-[var(--border)] pt-2" />
             )}
-            {items.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.id}
-                  to={item.to}
-                  onClick={onSelect}
-                  title={isCollapsed ? item.label : undefined}
-                  aria-label={isCollapsed ? item.label : undefined}
-                  className={({ isActive }) =>
-                    cn(
-                      "flex h-9 items-center rounded-md text-[13px] font-medium transition-colors",
-                      isCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5",
-                      isActive
-                        ? "bg-[var(--selected)] text-[var(--text-primary)]"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--surface)]/70 hover:text-[var(--text-primary)]",
-                    )
-                  }
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  {!isCollapsed ? <span className="truncate">{item.label}</span> : null}
-                </NavLink>
-              );
-            })}
+            {isCollapsed || !isGroupCollapsed
+              ? items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.id}
+                      to={item.to}
+                      onClick={onSelect}
+                      title={isCollapsed ? item.label : undefined}
+                      aria-label={isCollapsed ? item.label : undefined}
+                      className={({ isActive }) =>
+                        cn(
+                          "flex h-9 items-center rounded-md text-[13px] font-medium transition-colors",
+                          isCollapsed ? "justify-center px-2" : "gap-2.5 px-2.5",
+                          isActive
+                            ? "bg-[var(--selected)] text-[var(--text-primary)]"
+                            : "text-[var(--text-secondary)] hover:bg-[var(--surface)]/70 hover:text-[var(--text-primary)]",
+                        )
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {!isCollapsed ? <span className="truncate">{item.label}</span> : null}
+                    </NavLink>
+                  );
+                })
+              : null}
           </div>
         );
       })}

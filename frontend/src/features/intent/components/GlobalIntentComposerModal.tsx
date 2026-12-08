@@ -183,7 +183,9 @@ export function GlobalIntentComposerModal() {
           />
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
             <span className="tabular-nums">
-              {draft.length}/2000 · Enter to submit, Shift+Enter for new line
+              {draft.length > 1500
+                ? `${draft.length}/2000 · Enter to submit, Shift+Enter for new line`
+                : "Enter to submit, Shift+Enter for new line"}
             </span>
           </div>
           {localError || coordinator.errorInfo ? (
@@ -235,11 +237,11 @@ export function GlobalIntentComposerModal() {
         </div>
 
         {suggestions.length > 0 ? (
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-[var(--text-secondary)]">
-              Supported examples
-            </div>
-            <div className="flex flex-wrap gap-1.5">
+          <details className="space-y-1.5">
+            <summary className="cursor-pointer select-none text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              Examples ({suggestions.length})
+            </summary>
+            <div className="flex flex-wrap gap-1.5 pt-1">
               {suggestions.map((sug) => (
                 <button
                   key={sug.id}
@@ -255,7 +257,7 @@ export function GlobalIntentComposerModal() {
                 </button>
               ))}
             </div>
-          </div>
+          </details>
         ) : null}
 
         {savedItems.length > 0 ? (
